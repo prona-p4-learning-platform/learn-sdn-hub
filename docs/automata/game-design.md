@@ -383,12 +383,12 @@ Players have 100 HP. There is no combat and there are no creatures (spec non-goa
 - **Hazard zones (#143).** Heat in the deep desert caves where pyrelith lies (tier 4), cold in the deep tundra caves where rimeglass lies (tier 5). Without the matching suit a player loses 5 HP/s there, about 20 s from full health. Zones are computed from biome and depth, like the deposits; a warning with an icon shows on entering one.
 - **Nothing else hurts:** no hunger, no drowning (players swim at the surface, #132), no damage from machines, belts or the reactor.
 - **Regeneration (#144).** 0.5 HP/s once a player has taken no damage for 10 s; full in about 3.5 min.
-- **Healing items (#144).** Selected in the hotbar and used with the right mouse button; using one takes 1 s. Names are placeholders; recipes and amounts come with the catalogue.
+- **Healing items (#144).** Selected in the hotbar and used with the right mouse button; using one takes 1 s. Names are placeholders; recipes in catalogue section 3.
 
   | Item | Tier | Made from | Heals |
   |---|---|---|---|
-  | Salve | 0 (workbench) | resin, which felled trees and the tree farm yield | 40 HP |
-  | Medkit | 4 | with the catalogue | to full |
+  | Salve | 0 (workbench) | 2 resin, which felled trees and the tree farm yield | 40 HP |
+  | Medkit | 4 (workbench or assembler) | 2 salve + 1 plastic | to full |
 
 - **Suits (#145).** One suit slot next to the inventory; a suit protects while worn. The heat suit is one of tier 4's entry recipes, the cold suit one of tier 5's (it may be lined with pyrelith, which holds heat). Suits have no durability (#13) and use up nothing. Healing items and suits from a locked tier neither heal nor protect (#141).
 - **Death and respawn (#146).** At 0 HP the player comes back after 5 s at their team's engine link, or at the world spawn if the team has none; from tier 3 they may pick a powered teleport beacon of the team instead (#105). The world setting *items on death* decides what is kept:

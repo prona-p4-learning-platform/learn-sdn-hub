@@ -1,6 +1,6 @@
 # Automata — Decision Log
 
-Decisions taken while reviewing the Automata spec (`docs/superpowers/specs/2026-11-13-automata-design.md`) and its stage plans. The spec, the stage plans and the game design document are updated from this log. Newest entries at the bottom.
+Decisions taken while reviewing the Automata spec of 2026-11-13 and its stage plans (replaced on 2026-12-02, kept in git history; the current spec is `docs/superpowers/specs/2026-12-02-automata-design.md`). The spec, the stage plans and the game design document are updated from this log. Newest entries at the bottom.
 
 Status: **decided** = confirmed by the author; **proposed** = suggested in review, not confirmed yet; **open** = needs a decision.
 
@@ -814,11 +814,38 @@ The author answered open questions 81 and 83–90 and the energy assumption of #
 | 160 | Pipe T2's tier | As proposed (open question 90): pipe T2 moves from tier 4 to tier 5. | Arrives with natural gas, where two gas extractors already exceed pipe T1; tier 6's reactor water keeps it in use. |
 | 161 | Energy draft | The assumption of #123 confirmed: GDD section 12 (generators, fuels, batteries, dispatch, fuse, poles) is the working basis, its numbers starting values. | Section 12 drops its **Draft** marker. |
 
+## 2026-12-02 — Plan rewrite
+
+The author asked for a last scan of the design, an analysis of the codebase and a new spec and plan that fully replace the old ones, and delegated the technical decisions that follow from the code. The new spec is [`2026-12-02-automata-design.md`](../superpowers/specs/2026-12-02-automata-design.md) (section 3 gives the reasons for each decision below); the six stage plans sit next to it in `docs/superpowers/plans/`. The 2026-11-13 spec and plans are deleted (#54).
+
+**Scan findings.** The GDD's healing table still said "with the catalogue"; it now names the salve and medkit recipes. Otherwise the GDD, the catalogue and this log agree.
+
+### Decided (delegated to the rewrite; each can be revisited)
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 162 | Connection | One WebSocket per game session, `/ws/game/:assignment`, carries the main menu and, after entering a world, the world traffic. The backend checks access and pipes bytes; it does not import `automata-core`. | Review A1 and A3 shrink to the frontend; the backend image build stays as it is. Supersedes the old spec's REST world list and per-world WS path. |
+| 163 | Game assignment shape | A game assignment carries only type, description and lab sheet; the loader rejects steps, terminals, editable files, stop commands, provider and submission fields, `isExam` and instance lab sheets for it, in the file loader and in the MongoDB path (A6). The frontend parses assignment types tolerantly. | Removes the deploy-order trap of `z.enum` (review, smaller findings). |
+| 164 | Builds | The frontend and all-in-one images build from the repo root; core is declared as `file:../automata/core`; CI path filters gain `automata/**`, a core and server job and an `automata-server` image. | Answers review A1 and A2. |
+| 165 | Server runtime | `automata-server` runs on ts-node like the backend, worker threads with `ts-node/register/transpile-only`; core is consumed as TypeScript source. Fallback: a `tsc -b` build, if Stage 1 Task 1's check fails. | — |
+| 166 | Messages | JSON control messages and binary hot-path messages in one framing; guards in core, no schema library; the server sends reason codes, never text. | Keeps core and server free of new dependencies; texts come from the string table (#135). |
+| 167 | Runs | Belts, pipes and wires are stored as runs between two anchors (belts and pipes at most 16 m, #60; wires pole to pole); a run counts as one building. | Keeps endgame factories under the entity cap and the tick budget (#139). |
+| 168 | Heights | Sea level y = 0, bedrock −160 m, build ceiling +192 m. | — |
+| 169 | Persistence | Collections as in spec section 8.4: worlds, profiles, teams, team progress, players, entities, sim state, world objects, stats. | Replaces the old list (no course, group or sandbox worlds, no grading metrics). |
+| 170 | Statistics | Minute buckets per team and item kept 24 h; totals kept for the world's life; catch-up adds to the totals and shows a summary, without minute buckets. | Completes #80. |
+| 171 | MongoDB-mode bug | `Configuration.ts` exports a copy of the assignment map, so assignments loaded from MongoDB never reach the routes (verified on 2026-12-02: 26 entries before and after `updateEnvironments(new Map())`). Raised as an issue and fixed in its own PR, not in Automata. | Review A6's premise does not hold today; game validation runs in both paths (#163), so a later fix cannot open a hole. |
+| 172 | Frontend tests | Vitest, React Testing Library and jsdom as dev dependencies, as AGENTS.md prescribes. | — |
+| 173 | String table | In the frontend (`frontend/src/automata/i18n/`), keyed by catalogue ids, UI keys and reason codes; a test checks every key has an English text. | Completes #135. |
+| 174 | Models | GLB through a small in-repo parser; placeholders built in code until a model exists. | No glTF library needed (#51, #111). |
+| 175 | Write ownership | The server's main thread writes metadata of unloaded worlds; a loaded world's worker owns every write for it. | No locks between threads. |
+| 176 | Plan granularity | Stage 1 is planned to step level; Stages 2–6 to task level, refined at each stage's start. | Same approach as the old plans. |
+
 ## Where things stand (end of 2026-12-02)
 
-The catalogue review is done: every open question up to 90 is answered.
+The design is complete and the plan is rewritten. Every open question up to 90 is answered; #162–#176 record the technical decisions of the rewrite.
 
-1. **Rewrite the spec and stage plans** in `docs/superpowers/` (#54) from this log, the GDD and the catalogue: fold in the plan review findings that are still open (first entry: A1–A3, A6, B5, B7, B8 and the smaller ones, including the `AGENTS.md` architecture map), and give every feature added since #49 a stage (#117), including sea and lakes (#132), drops and public containers (#133, #140, #142), sink and vent (#134), the string table (#135), cosmetic pieces (#136), the settings menu (#138) and player health (#143–#147). Weather is listed as optional (#137). The catalogue moves into `automata/core/src/catalog/` with Stage 4.
+1. **Review the new spec and plans:** [`docs/superpowers/specs/2026-12-02-automata-design.md`](../superpowers/specs/2026-12-02-automata-design.md) and the six `2026-12-02-automata-stage-*.md` plans. The schedule in spec section 22 is a proposal.
+2. **Start Stage 1** (`2026-12-02-automata-stage-1-platform.md`, target 2026-12-20), beginning with Task 1's ts-node check (#165). Before Task 3, open the issue for #171.
 
-- **Re-checking numbers:** the reference factories (catalogue section 9) and the belt and pipe tables (section 6) come from a throwaway recipe model outside the repo. When a recipe, a machine rate or a phase quantity changes, re-check them from the recipe tables in section 4.
+- **Re-checking numbers:** the reference factories (catalogue section 9) and the belt and pipe tables (section 6) come from a throwaway recipe model outside the repo. When a recipe, a machine rate or a phase quantity changes, re-check them from the recipe tables in section 4; from Stage 4 on, core tests do this (Stage 4 Task 1).
 - **Known thin spot:** tier 4's biggest line (256 items/min) is only 7 % above belt T3 (#150), because phase 4's lines grow little; playtests decide whether phase 4 or the belts change.
