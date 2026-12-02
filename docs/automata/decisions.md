@@ -840,12 +840,22 @@ The author asked for a last scan of the design, an analysis of the codebase and 
 | 175 | Write ownership | The server's main thread writes metadata of unloaded worlds; a loaded world's worker owns every write for it. | No locks between threads. |
 | 176 | Plan granularity | Stage 1 is planned to step level; Stages 2–6 to task level, refined at each stage's start. | Same approach as the old plans. |
 
+## 2026-12-02 — Stage 1 implementation
+
+Stage 1 started with Tasks 1 and 2 (workspaces, protocol in core). Task 1's check for #165 passed: ts-node compiles and type-checks the linked core sources without an `ignore` override, and a worker thread started with `ts-node/register/transpile-only` imports core in about 100–160 ms on Node 22, so the `tsc -b` fallback is not needed. While writing the lobby messages, the plan's `userId` turned out to conflict with #108: the plaintext auth provider uses the username as the user id.
+
+### Decided
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 177 | Member ids | Lobby messages address world members by an opaque, world-scoped member id (`memberId`), never by the platform user id; the world server maps member ids to user ids. Bans stay stored by user id (#108). | Platform user ids never leave the world server, so no username reaches world admins of public worlds through an id. Replaces `userId` in SetWorldRole, Kick, Ban, Unban and TransferOwnership (Stage 1 Task 2); Stage 1 Task 6 generates and stores the ids. |
+
 ## Where things stand (end of 2026-12-02)
 
 The design is complete and the plan is rewritten. Every open question up to 90 is answered; #162–#176 record the technical decisions of the rewrite.
 
 1. **Review the new spec and plans:** [`docs/superpowers/specs/2026-12-02-automata-design.md`](../superpowers/specs/2026-12-02-automata-design.md) and the six `2026-12-02-automata-stage-*.md` plans. The schedule in spec section 22 is a proposal.
-2. **Start Stage 1** (`2026-12-02-automata-stage-1-platform.md`, target 2026-12-20), beginning with Task 1's ts-node check (#165). Before Task 3, open the issue for #171.
+2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`, target 2026-12-20): Tasks 1 and 2 are done (workspaces, protocol in core; #165's check passed; #177). Next: open the issue for #171, then Task 3.
 
 - **Re-checking numbers:** the reference factories (catalogue section 9) and the belt and pipe tables (section 6) come from a throwaway recipe model outside the repo. When a recipe, a machine rate or a phase quantity changes, re-check them from the recipe tables in section 4; from Stage 4 on, core tests do this (Stage 4 Task 1).
 - **Known thin spot:** tier 4's biggest line (256 items/min) is only 7 % above belt T3 (#150), because phase 4's lines grow little; playtests decide whether phase 4 or the belts change.

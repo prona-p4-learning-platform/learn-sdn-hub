@@ -46,18 +46,18 @@
 ### Task 2: Core — framing, control messages, presence protocol
 
 **Files:**
-- Create: `automata/core/src/util/utf8.ts`, `automata/core/src/protocol/{framing.ts,control.ts,binary.ts,codes.ts,index.ts}`
+- Create: `automata/core/src/util/utf8.ts`, `automata/core/src/protocol/{framing.ts,control.ts,binary.ts,codes.ts,fields.ts,index.ts}` (`fields.ts`: limits and checks shared by control and binary messages)
 - Test: `automata/core/test/protocol/{utf8,framing,control,binary}.test.ts`
 
 **Interfaces:**
 - Framing (#166): `encodeFrame(tag, payload)`, `decodeFrame(bytes) → { tag, payload }`; tags `0x00–0x3F` JSON control, `0x40–0xFF` binary; max 64 KiB; `ProtocolError` on unknown tag, truncation, oversize.
-- Control messages (JSON, guarded): `Hello{protocolVersion}`; lobby: `ListWorlds{scope: "mine"|"public"}`, `WorldList{worlds[]}`, `CreateWorld{name, settings}`, `JoinWithCode{code}`, `EnterWorld{worldId}`, `LeaveWorld`, `UpdateWorldSettings{worldId, changes}`, `CreateInvite{worldId, expiresInHours}`, `RevokeInvite{worldId, code}`, `ListInvites`, `ListMembers`, `SetWorldRole{worldId, userId, role}`, `Kick`, `Ban`, `Unban`, `TransferOwnership`, `DeleteWorld{worldId, confirmName}`, `RestoreWorld`, `SetDisplayName{name}`, `Result{requestId, code, data?}`, `Notice{code}`. Every request carries a `requestId`.
+- Control messages (JSON, guarded): `Hello{protocolVersion}`; lobby: `ListWorlds{scope: "mine"|"public"}`, `WorldList{requestId, scope, worlds[]}`, `CreateWorld{name, visibility, settings}`, `JoinWithCode{code}`, `EnterWorld{worldId}`, `LeaveWorld`, `UpdateWorldSettings{worldId, changes}`, `CreateInvite{worldId, expiresInHours}`, `RevokeInvite{worldId, code}`, `ListInvites`, `ListMembers`, `SetWorldRole{worldId, memberId, role}`, `Kick`, `Ban`, `Unban`, `TransferOwnership` (members addressed by world-scoped `memberId`, #177), `DeleteWorld{worldId, confirmName}`, `RestoreWorld`, `SetDisplayName{name}`, `Result{requestId, code, data?}`, `Notice{code}`. Every request carries a `requestId`. `isClientMessage` / `isServerMessage` say which side may send a message.
 - Binary messages: `Welcome{protocolVersion, worldId, playerId, tick}`, `Move{seq, x, y, z, yaw}` (positions `i32` in 1/256 m, yaw `u16`), `PlayerStates{tick, entries[]}`, `PlayerJoined{playerId, displayName}`, `PlayerLeft{playerId}`.
 - `codes.ts`: every reason code as a string constant (e.g. `world.notFound`, `world.full`, `invite.expired`, `permission.denied`, `rate.limited`, `protocol.version`), shared by server and client.
 
-- [ ] **Step 1:** Failing tests: UTF-8 round trip incl. multi-byte and invalid sequences; frame round trip and every `ProtocolError` case; for each control message a valid example passes its guard and malformed variants (missing field, wrong type, extra large strings) fail; binary round trips; display names with umlauts.
-- [ ] **Step 2:** Implement with `DataView`; guards as plain functions returning a typed message or `null`; string length limits in the guards (names ≤ 32, codes ≤ 16).
-- [ ] **Step 3:** Gates (core). **Commit** `feat(automata): protocol framing, control and presence messages`
+- [x] **Step 1:** Failing tests: UTF-8 round trip incl. multi-byte and invalid sequences; frame round trip and every `ProtocolError` case; for each control message a valid example passes its guard and malformed variants (missing field, wrong type, extra large strings) fail; binary round trips; display names with umlauts.
+- [x] **Step 2:** Implement with `DataView`; guards as plain functions returning a typed message or `null`; string length limits in the guards (names ≤ 32, codes ≤ 16).
+- [x] **Step 3:** Gates (core). **Commit** `feat(automata): protocol framing, control and presence messages`
 
 ### Task 3: Backend — game type and loader validation
 
@@ -130,7 +130,7 @@ Rules to implement and test, each with an allowed and a refused case:
 - [ ] **Step 2 — Lists (#42):** "mine" = owned and joined; "public" = public worlds with name, player count and preset, no usernames; private worlds never listed for non-members.
 - [ ] **Step 3 — Invite codes (#22, #26, #46):** created by owner and world admins; reusable until expiry or revocation; unguessable; redemption rate-limited per user; a redeemer stays a member; banned users are refused.
 - [ ] **Step 4 — Entering:** members only (platform admins always, GDD section 4); `world.full` at max players; bans refuse.
-- [ ] **Step 5 — Roles, kick, ban (#46, #82):** world admins act against players, the owner against admins, platform admins against the owner; kick removes membership, ban also blocks codes and stores the user id (#108); unban. (Team effects of a ban follow in Stage 3; record the ban now.)
+- [ ] **Step 5 — Roles, kick, ban (#46, #82, #177):** each member gets a world-scoped `memberId` (CSPRNG) that the protocol uses instead of the user id; world admins act against players, the owner against admins, platform admins against the owner; kick removes membership, ban also blocks codes and stores the user id (#108); unban. (Team effects of a ban follow in Stage 3; record the ban now.)
 - [ ] **Step 6 — Settings changes (#87, #139, #146):** name, visibility, max players, building limits, items on death; only the owner; within server caps.
 - [ ] **Step 7 — Transfer and deletion (#44, #82):** transfer to a world admin; the owner cannot leave without transferring; deletion needs the typed world name, keeps the world for the grace period, notifies members on their next lobby visit, restore by the owner; the purge job deletes after the grace period (fake timers).
 - [ ] **Step 8 — Display names (#108):** chosen at the first start (username suggested); length and character rules; other players only ever receive display names; usernames go only to the owner and admins of private worlds and to platform admins.

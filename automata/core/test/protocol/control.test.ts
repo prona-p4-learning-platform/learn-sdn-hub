@@ -1,0 +1,452 @@
+import {
+  type ControlMessage,
+  type ControlType,
+  ProtocolError,
+  REASON_CODES,
+  Tag,
+  controlGuards,
+  decodeMessage,
+  encodeMessage,
+  isClientMessage,
+  isServerMessage,
+} from "../../src/protocol";
+import { encodeUtf8 } from "../../src/util/utf8";
+
+const examples: ControlMessage[] = [
+  { type: "Hello", protocolVersion: 1 },
+  { type: "Notice", code: "server.unavailable" },
+  { type: "Result", requestId: 1, code: "ok" },
+  {
+    type: "Result",
+    requestId: 2,
+    code: "ok",
+    data: {
+      invites: [{ code: "K7QF-2M9X-HT4P", expiresAt: 1_767_225_600_000 }],
+      revoked: false,
+      note: null,
+    },
+  },
+  { type: "ListWorlds", requestId: 3, scope: "mine" },
+  {
+    type: "WorldList",
+    requestId: 3,
+    scope: "mine",
+    worlds: [
+      {
+        worldId: "w_3Fz9-kQ2xYb7",
+        name: "Ölmühle",
+        playerCount: 3,
+        maxPlayers: 32,
+        preset: "standard",
+        role: "owner",
+      },
+    ],
+  },
+  {
+    type: "WorldList",
+    requestId: 4,
+    scope: "public",
+    worlds: [
+      {
+        worldId: "w2",
+        name: "Café Plains",
+        playerCount: 0,
+        maxPlayers: 64,
+        preset: "scarce",
+      },
+    ],
+  },
+  { type: "WorldList", requestId: 5, scope: "public", worlds: [] },
+  {
+    type: "CreateWorld",
+    requestId: 6,
+    name: "Class 3b",
+    visibility: "private",
+    settings: { preset: "standard", seed: "Grüße", worldSize: 1 },
+  },
+  { type: "JoinWithCode", requestId: 7, code: "K7QF-2M9X-HT4P" },
+  { type: "EnterWorld", requestId: 8, worldId: "w1" },
+  { type: "LeaveWorld", requestId: 9 },
+  {
+    type: "UpdateWorldSettings",
+    requestId: 10,
+    worldId: "w1",
+    changes: {
+      name: "Renamed",
+      visibility: "public",
+      maxPlayers: 40,
+      buildingLimits: { perPlayer: 2_000, perTeam: 6_000, perWorld: 20_000 },
+      itemsOnDeath: "keepEverything",
+    },
+  },
+  { type: "CreateInvite", requestId: 11, worldId: "w1", expiresInHours: 48 },
+  {
+    type: "RevokeInvite",
+    requestId: 12,
+    worldId: "w1",
+    code: "K7QF-2M9X-HT4P",
+  },
+  { type: "ListInvites", requestId: 13, worldId: "w1" },
+  { type: "ListMembers", requestId: 14, worldId: "w1" },
+  {
+    type: "SetWorldRole",
+    requestId: 15,
+    worldId: "w1",
+    memberId: "m_8sKq2",
+    role: "admin",
+  },
+  { type: "Kick", requestId: 16, worldId: "w1", memberId: "m_8sKq2" },
+  { type: "Ban", requestId: 17, worldId: "w1", memberId: "m_8sKq2" },
+  { type: "Unban", requestId: 18, worldId: "w1", memberId: "m_8sKq2" },
+  {
+    type: "TransferOwnership",
+    requestId: 19,
+    worldId: "w1",
+    memberId: "m_8sKq2",
+  },
+  {
+    type: "DeleteWorld",
+    requestId: 20,
+    worldId: "w1",
+    confirmName: "Ölmühle",
+  },
+  { type: "RestoreWorld", requestId: 21, worldId: "w1" },
+  { type: "SetDisplayName", requestId: 22, name: "Jürgen Müßig" },
+];
+
+// optional top-level fields; every other field is required
+const optional: Partial<Record<ControlType, string[]>> = { Result: ["data"] };
+
+type Payload = Record<string, unknown>;
+
+function payloadOf(message: ControlMessage): Payload {
+  const { type: _type, ...payload } = message;
+  return payload;
+}
+
+function guard(type: ControlType): (payload: unknown) => ControlMessage | null {
+  return controlGuards[type];
+}
+
+function check(type: ControlType, payload: unknown): ControlMessage | null {
+  return guard(type)(payload);
+}
+
+function withField(
+  message: ControlMessage,
+  field: string,
+  value: unknown,
+): Payload {
+  return { ...payloadOf(message), [field]: value };
+}
+
+function wrongType(value: unknown): unknown {
+  if (typeof value === "string") return 1;
+  if (typeof value === "number") return String(value);
+  if (Array.isArray(value)) return {};
+  return "x";
+}
+
+function controlFrame(tag: number, json: string): Uint8Array {
+  const payload = encodeUtf8(json);
+  const frame = new Uint8Array(1 + payload.length);
+  frame[0] = tag;
+  frame.set(payload, 1);
+  return frame;
+}
+
+const cases = examples.map((message) => [message.type, message] as const);
+
+describe("control messages", () => {
+  it("has an example for every control message", () => {
+    expect(new Set(examples.map((message) => message.type))).toEqual(
+      new Set(Object.keys(controlGuards)),
+    );
+  });
+
+  it.each(cases)("accepts and round-trips a valid %s", (type, message) => {
+    expect(check(type, payloadOf(message))).toEqual(message);
+    expect(decodeMessage(encodeMessage(message))).toEqual(message);
+  });
+
+  it.each(cases)("rejects %s without a required field", (type, message) => {
+    for (const field of Object.keys(payloadOf(message))) {
+      const payload = payloadOf(message);
+      delete payload[field];
+      const result = check(type, payload);
+
+      if (optional[type]?.includes(field)) {
+        expect(result).not.toBeNull();
+      } else {
+        expect(result).toBeNull();
+      }
+    }
+  });
+
+  it.each(cases)("rejects %s with a mistyped field", (type, message) => {
+    for (const [field, value] of Object.entries(payloadOf(message))) {
+      expect(
+        check(type, withField(message, field, wrongType(value))),
+      ).toBeNull();
+    }
+  });
+
+  it.each(cases)("rejects %s with an extra large string", (type, message) => {
+    for (const [field, value] of Object.entries(payloadOf(message))) {
+      if (typeof value !== "string") continue;
+      expect(
+        check(type, withField(message, field, "x".repeat(10_000))),
+      ).toBeNull();
+    }
+  });
+
+  it.each(cases)("rejects %s that is not a JSON object", (type) => {
+    for (const payload of [null, [], "x", 1, true]) {
+      expect(check(type, payload)).toBeNull();
+    }
+  });
+
+  it("drops fields it does not know", () => {
+    expect(
+      check("EnterWorld", { requestId: 1, worldId: "w1", admin: true }),
+    ).toEqual({ type: "EnterWorld", requestId: 1, worldId: "w1" });
+  });
+
+  describe("field rules", () => {
+    const hello = { type: "Hello", protocolVersion: 1 } as const;
+    const displayName = {
+      type: "SetDisplayName",
+      requestId: 1,
+      name: "a",
+    } as const;
+
+    it.each([-1, 1.5, 65_536, Number.NaN])(
+      "rejects protocol version %p",
+      (version) => {
+        expect(
+          check("Hello", withField(hello, "protocolVersion", version)),
+        ).toBeNull();
+      },
+    );
+
+    it.each([-1, 2 ** 32, 0.5])("rejects request id %p", (requestId) => {
+      expect(
+        check("SetDisplayName", withField(displayName, "requestId", requestId)),
+      ).toBeNull();
+    });
+
+    it("counts display names in characters, umlauts and emoji once each", () => {
+      for (const name of ["ü".repeat(32), "🙂".repeat(32), "Jürgen Müßig"]) {
+        expect(
+          check("SetDisplayName", withField(displayName, "name", name)),
+        ).not.toBeNull();
+      }
+      for (const name of ["ü".repeat(33), "🙂".repeat(33), "", "a\ud800b"]) {
+        expect(
+          check("SetDisplayName", withField(displayName, "name", name)),
+        ).toBeNull();
+      }
+    });
+
+    it("accepts only known reason codes", () => {
+      for (const code of REASON_CODES) {
+        expect(check("Notice", { code })).toEqual({ type: "Notice", code });
+      }
+      expect(check("Notice", { code: "world.unknownCode" })).toBeNull();
+    });
+
+    it("limits invite codes to 16 letters, digits and dashes", () => {
+      const join = { type: "JoinWithCode", requestId: 1, code: "x" } as const;
+
+      expect(
+        check("JoinWithCode", withField(join, "code", "ABCD-EFGH-JKLM-N")),
+      ).not.toBeNull();
+      for (const code of ["ABCD-EFGH-JKLM-NP", "ABCD EFGH", "ÄBCD", ""]) {
+        expect(check("JoinWithCode", withField(join, "code", code))).toBeNull();
+      }
+    });
+
+    it("limits world and member ids to 32 letters, digits, - and _", () => {
+      const kick = {
+        type: "Kick",
+        requestId: 1,
+        worldId: "w1",
+        memberId: "m1",
+      } as const;
+
+      expect(
+        check("Kick", withField(kick, "memberId", "a".repeat(32))),
+      ).not.toBeNull();
+      for (const id of ["a".repeat(33), "a b", "a/b", "", "ü"]) {
+        expect(check("Kick", withField(kick, "memberId", id))).toBeNull();
+        expect(check("Kick", withField(kick, "worldId", id))).toBeNull();
+      }
+    });
+
+    it("lets SetWorldRole grant admin or player, never owner", () => {
+      const setRole = {
+        type: "SetWorldRole",
+        requestId: 1,
+        worldId: "w1",
+        memberId: "m1",
+        role: "admin",
+      } as const;
+
+      expect(
+        check("SetWorldRole", withField(setRole, "role", "player")),
+      ).not.toBeNull();
+      expect(
+        check("SetWorldRole", withField(setRole, "role", "owner")),
+      ).toBeNull();
+    });
+
+    it("checks world summaries entry by entry", () => {
+      const list = examples[5];
+      const world = {
+        worldId: "w1",
+        name: "World",
+        playerCount: 1,
+        maxPlayers: 32,
+        preset: "standard",
+      };
+
+      expect(
+        check("WorldList", withField(list, "worlds", [world])),
+      ).not.toBeNull();
+      for (const broken of [
+        { ...world, name: "x".repeat(33) },
+        { ...world, role: "king" },
+        { ...world, playerCount: -1 },
+        { worldId: "w1", name: "World", playerCount: 1, maxPlayers: 32 },
+      ]) {
+        expect(
+          check("WorldList", withField(list, "worlds", [world, broken])),
+        ).toBeNull();
+      }
+    });
+
+    it("needs at least one valid settings change", () => {
+      const update = examples[12];
+
+      for (const changes of [
+        { maxPlayers: 10 },
+        { buildingLimits: { perTeam: 0 } },
+        { itemsOnDeath: "deathCrate" },
+      ]) {
+        expect(
+          check("UpdateWorldSettings", withField(update, "changes", changes)),
+        ).not.toBeNull();
+      }
+      for (const changes of [
+        {},
+        { maxPlayers: 0 },
+        { visibility: "hidden" },
+        { buildingLimits: {} },
+        { buildingLimits: { perWorld: -1 } },
+        { itemsOnDeath: "destroy" },
+        { name: "" },
+      ]) {
+        expect(
+          check("UpdateWorldSettings", withField(update, "changes", changes)),
+        ).toBeNull();
+      }
+    });
+
+    it("takes creation settings as a flat object of integers and short strings", () => {
+      const create = examples[8];
+      const many = Object.fromEntries(
+        Array.from({ length: 17 }, (_value, i) => [`s${i}`, i]),
+      );
+
+      for (const settings of [
+        { nested: { a: 1 } },
+        { size: 1.5 },
+        { seed: "x".repeat(65) },
+        { seed: true },
+        many,
+      ]) {
+        expect(
+          check("CreateWorld", withField(create, "settings", settings)),
+        ).toBeNull();
+      }
+      expect(
+        check("CreateWorld", withField(create, "visibility", "secret")),
+      ).toBeNull();
+    });
+  });
+
+  describe("decoding", () => {
+    it("pins the Notice frame the backend proxy writes by hand (#162)", () => {
+      const frame = controlFrame(0x02, '{"code":"server.unavailable"}');
+
+      expect(
+        encodeMessage({ type: "Notice", code: "server.unavailable" }),
+      ).toEqual(frame);
+      expect(decodeMessage(frame)).toEqual({
+        type: "Notice",
+        code: "server.unavailable",
+      });
+    });
+
+    it.each([
+      ["invalid JSON", controlFrame(Tag.Hello, '{"protocolVersion":')],
+      ["a JSON array", controlFrame(Tag.Hello, "[1]")],
+      ["a guard failure", controlFrame(Tag.Hello, '{"protocolVersion":"1"}')],
+      ["an empty payload", controlFrame(Tag.LeaveWorld, "")],
+      ["invalid UTF-8", Uint8Array.from([Tag.Hello, 0x7b, 0xc3, 0x7d])],
+    ])("throws a ProtocolError for %s", (_name, frame) => {
+      expect(() => decodeMessage(frame)).toThrow(ProtocolError);
+    });
+
+    it("refuses to encode a message its guard rejects", () => {
+      expect(() =>
+        encodeMessage({
+          type: "SetDisplayName",
+          requestId: 1,
+          name: "x".repeat(33),
+        }),
+      ).toThrow(ProtocolError);
+    });
+  });
+
+  describe("direction", () => {
+    it("knows who sends each message", () => {
+      expect(isClientMessage({ type: "Hello", protocolVersion: 1 })).toBe(true);
+      expect(isServerMessage({ type: "Hello", protocolVersion: 1 })).toBe(true);
+      expect(
+        isClientMessage({
+          type: "Kick",
+          requestId: 1,
+          worldId: "w",
+          memberId: "m",
+        }),
+      ).toBe(true);
+      expect(
+        isServerMessage({
+          type: "Kick",
+          requestId: 1,
+          worldId: "w",
+          memberId: "m",
+        }),
+      ).toBe(false);
+      expect(
+        isClientMessage({ type: "Result", requestId: 1, code: "ok" }),
+      ).toBe(false);
+      expect(
+        isClientMessage({ type: "Move", seq: 0, x: 0, y: 0, z: 0, yaw: 0 }),
+      ).toBe(true);
+      expect(isServerMessage({ type: "PlayerLeft", playerId: 1 })).toBe(true);
+      expect(isClientMessage({ type: "PlayerLeft", playerId: 1 })).toBe(false);
+    });
+
+    it("assigns every message type to at least one side", () => {
+      for (const type of Object.keys(Tag) as (keyof typeof Tag)[]) {
+        const sides = [
+          isClientMessage({ type } as never),
+          isServerMessage({ type } as never),
+        ];
+        expect(sides).toContain(true);
+      }
+    });
+  });
+});

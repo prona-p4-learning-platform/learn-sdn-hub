@@ -2,3 +2,5 @@
 // both sides exchange it in Hello and refuse to talk on a mismatch (spec
 // section 7)
 export const AUTOMATA_PROTOCOL_VERSION = 1;
+
+export * from "./protocol";

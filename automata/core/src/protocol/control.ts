@@ -1,0 +1,612 @@
+// Control messages: the rare, varied traffic (session, main menu, later
+// building and chat), a UTF-8 JSON object per frame (#166). The tag names the
+// message, so the JSON carries only its fields. Guards check every field and
+// build a fresh object, so unknown fields never reach the receiver.
+// Every request carries a requestId; the server answers it with a Result (or,
+// for ListWorlds, a WorldList) carrying the same requestId.
+
+import { decodeUtf8, encodeUtf8 } from "../util/utf8";
+import { type ReasonCode, isReasonCode } from "./codes";
+import {
+  MAX_NAME_LENGTH,
+  U16_MAX,
+  U32_MAX,
+  isId,
+  isInteger,
+  isInviteCode,
+  isName,
+  isRecord,
+  isRequestId,
+  isText,
+} from "./fields";
+import {
+  type MessageType,
+  ProtocolError,
+  Tag,
+  encodeFrame,
+  isControlTag,
+  messageTypeOf,
+} from "./framing";
+
+export type JsonValue =
+  null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+
+export type WorldRole = "owner" | "admin" | "player";
+export type Visibility = "public" | "private";
+export type ItemsOnDeath = "deathCrate" | "keepEverything"; // #146
+export type WorldListScope = "mine" | "public"; // #42
+
+// --- session ---------------------------------------------------------------
+
+// client → server first; the server answers with its own Hello, or with
+// Notice{protocol.version} and closes on a mismatch
+export interface Hello {
+  type: "Hello";
+  protocolVersion: number;
+}
+
+// server → client, unrequested (also written by the backend proxy, see Tag)
+export interface Notice {
+  type: "Notice";
+  code: ReasonCode;
+}
+
+// server → client, the answer to a request; data depends on the request
+export interface Result {
+  type: "Result";
+  requestId: number;
+  code: ReasonCode;
+  data?: { [key: string]: JsonValue };
+}
+
+// --- lobby -----------------------------------------------------------------
+
+// public lists show no usernames (#42); role only in the "mine" list
+export interface WorldSummary {
+  worldId: string;
+  name: string;
+  playerCount: number;
+  maxPlayers: number;
+  preset: string;
+  role?: WorldRole;
+}
+
+export interface ListWorlds {
+  type: "ListWorlds";
+  requestId: number;
+  scope: WorldListScope;
+}
+
+export interface WorldList {
+  type: "WorldList";
+  requestId: number;
+  scope: WorldListScope;
+  worlds: WorldSummary[];
+}
+
+// the generation settings of #45: their fields and bounds come with
+// core/src/world/settings.ts (Stage 1 Task 6); until then a flat object of
+// integers and short strings
+export type WorldSettingsInput = { [key: string]: number | string };
+
+export interface CreateWorld {
+  type: "CreateWorld";
+  requestId: number;
+  name: string;
+  visibility: Visibility;
+  settings: WorldSettingsInput;
+}
+
+export interface JoinWithCode {
+  type: "JoinWithCode";
+  requestId: number;
+  code: string;
+}
+
+export interface EnterWorld {
+  type: "EnterWorld";
+  requestId: number;
+  worldId: string;
+}
+
+export interface LeaveWorld {
+  type: "LeaveWorld";
+  requestId: number;
+}
+
+// #87, #139: the server applies its caps
+export interface BuildingLimits {
+  perPlayer?: number;
+  perTeam?: number;
+  perWorld?: number;
+}
+
+// the settings the owner may change after creation; at least one
+export interface WorldSettingsChanges {
+  name?: string;
+  visibility?: Visibility;
+  maxPlayers?: number;
+  buildingLimits?: BuildingLimits;
+  itemsOnDeath?: ItemsOnDeath;
+}
+
+export interface UpdateWorldSettings {
+  type: "UpdateWorldSettings";
+  requestId: number;
+  worldId: string;
+  changes: WorldSettingsChanges;
+}
+
+export interface CreateInvite {
+  type: "CreateInvite";
+  requestId: number;
+  worldId: string;
+  expiresInHours: number;
+}
+
+export interface RevokeInvite {
+  type: "RevokeInvite";
+  requestId: number;
+  worldId: string;
+  code: string;
+}
+
+export interface ListInvites {
+  type: "ListInvites";
+  requestId: number;
+  worldId: string;
+}
+
+export interface ListMembers {
+  type: "ListMembers";
+  requestId: number;
+  worldId: string;
+}
+
+// members are addressed by their world-scoped member id, never by the
+// platform user id (#177); the owner role changes only by transfer
+export interface SetWorldRole {
+  type: "SetWorldRole";
+  requestId: number;
+  worldId: string;
+  memberId: string;
+  role: "admin" | "player";
+}
+
+export interface Kick {
+  type: "Kick";
+  requestId: number;
+  worldId: string;
+  memberId: string;
+}
+
+export interface Ban {
+  type: "Ban";
+  requestId: number;
+  worldId: string;
+  memberId: string;
+}
+
+export interface Unban {
+  type: "Unban";
+  requestId: number;
+  worldId: string;
+  memberId: string;
+}
+
+export interface TransferOwnership {
+  type: "TransferOwnership";
+  requestId: number;
+  worldId: string;
+  memberId: string;
+}
+
+// the world name typed as confirmation (#44)
+export interface DeleteWorld {
+  type: "DeleteWorld";
+  requestId: number;
+  worldId: string;
+  confirmName: string;
+}
+
+export interface RestoreWorld {
+  type: "RestoreWorld";
+  requestId: number;
+  worldId: string;
+}
+
+// length here; character rules with the lobby (#108, Stage 1 Task 6)
+export interface SetDisplayName {
+  type: "SetDisplayName";
+  requestId: number;
+  name: string;
+}
+
+export type ControlMessage =
+  | Hello
+  | Notice
+  | Result
+  | ListWorlds
+  | WorldList
+  | CreateWorld
+  | JoinWithCode
+  | EnterWorld
+  | LeaveWorld
+  | UpdateWorldSettings
+  | CreateInvite
+  | RevokeInvite
+  | ListInvites
+  | ListMembers
+  | SetWorldRole
+  | Kick
+  | Ban
+  | Unban
+  | TransferOwnership
+  | DeleteWorld
+  | RestoreWorld
+  | SetDisplayName;
+
+export type ControlType = ControlMessage["type"];
+
+// a guard takes the parsed JSON payload (the fields without type) and returns
+// the typed message, or null if anything is missing, mistyped or too large
+export type ControlGuard<T extends ControlType> = (
+  payload: unknown,
+) => Extract<ControlMessage, { type: T }> | null;
+
+// --- field checks ------------------------------------------------------------
+
+const MAX_SETTINGS_ENTRIES = 16;
+const MAX_SETTING_TEXT_LENGTH = 64;
+const MAX_PRESET_LENGTH = 16;
+
+function isOneOf<T extends string>(
+  value: unknown,
+  options: readonly T[],
+): value is T {
+  return (
+    typeof value === "string" && (options as readonly string[]).includes(value)
+  );
+}
+
+const isVisibility = (value: unknown): value is Visibility =>
+  isOneOf(value, ["public", "private"] as const);
+
+const isScope = (value: unknown): value is WorldListScope =>
+  isOneOf(value, ["mine", "public"] as const);
+
+const isWorldRole = (value: unknown): value is WorldRole =>
+  isOneOf(value, ["owner", "admin", "player"] as const);
+
+function summary(value: unknown): WorldSummary | null {
+  if (
+    !isRecord(value) ||
+    !isId(value.worldId) ||
+    !isName(value.name) ||
+    !isInteger(value.playerCount, 0, U16_MAX) ||
+    !isInteger(value.maxPlayers, 0, U16_MAX) ||
+    !isText(value.preset, MAX_PRESET_LENGTH) ||
+    (value.role !== undefined && !isWorldRole(value.role))
+  ) {
+    return null;
+  }
+  const world: WorldSummary = {
+    worldId: value.worldId,
+    name: value.name,
+    playerCount: value.playerCount,
+    maxPlayers: value.maxPlayers,
+    preset: value.preset,
+  };
+  if (isWorldRole(value.role)) world.role = value.role;
+  return world;
+}
+
+function settingsInput(value: unknown): WorldSettingsInput | null {
+  if (!isRecord(value)) return null;
+  const entries = Object.entries(value);
+  if (entries.length > MAX_SETTINGS_ENTRIES) return null;
+
+  const settings: WorldSettingsInput = {};
+  for (const [key, setting] of entries) {
+    if (!isText(key, MAX_NAME_LENGTH)) return null;
+    if (typeof setting === "number" && Number.isSafeInteger(setting)) {
+      settings[key] = setting;
+    } else if (isText(setting, MAX_SETTING_TEXT_LENGTH)) {
+      settings[key] = setting;
+    } else {
+      return null;
+    }
+  }
+  return settings;
+}
+
+function buildingLimits(value: unknown): BuildingLimits | null {
+  if (!isRecord(value)) return null;
+  const limits: BuildingLimits = {};
+  for (const key of ["perPlayer", "perTeam", "perWorld"] as const) {
+    const limit = value[key];
+    if (limit === undefined) continue;
+    if (!isInteger(limit, 0, U32_MAX)) return null;
+    limits[key] = limit;
+  }
+  return Object.keys(limits).length > 0 ? limits : null;
+}
+
+function settingsChanges(value: unknown): WorldSettingsChanges | null {
+  if (!isRecord(value)) return null;
+  const changes: WorldSettingsChanges = {};
+
+  if (value.name !== undefined) {
+    if (!isName(value.name)) return null;
+    changes.name = value.name;
+  }
+  if (value.visibility !== undefined) {
+    if (!isVisibility(value.visibility)) return null;
+    changes.visibility = value.visibility;
+  }
+  if (value.maxPlayers !== undefined) {
+    if (!isInteger(value.maxPlayers, 1, U16_MAX)) return null;
+    changes.maxPlayers = value.maxPlayers;
+  }
+  if (value.buildingLimits !== undefined) {
+    const limits = buildingLimits(value.buildingLimits);
+    if (!limits) return null;
+    changes.buildingLimits = limits;
+  }
+  if (value.itemsOnDeath !== undefined) {
+    if (
+      !isOneOf(value.itemsOnDeath, ["deathCrate", "keepEverything"] as const)
+    ) {
+      return null;
+    }
+    changes.itemsOnDeath = value.itemsOnDeath;
+  }
+
+  return Object.keys(changes).length > 0 ? changes : null;
+}
+
+// requests that only name a world, or a world and one of its members
+function worldRequest<T extends ControlType>(type: T) {
+  return (value: unknown) =>
+    isRecord(value) && isRequestId(value.requestId) && isId(value.worldId)
+      ? { type, requestId: value.requestId, worldId: value.worldId }
+      : null;
+}
+
+function memberRequest<T extends ControlType>(type: T) {
+  return (value: unknown) =>
+    isRecord(value) &&
+    isRequestId(value.requestId) &&
+    isId(value.worldId) &&
+    isId(value.memberId)
+      ? {
+          type,
+          requestId: value.requestId,
+          worldId: value.worldId,
+          memberId: value.memberId,
+        }
+      : null;
+}
+
+// --- guards --------------------------------------------------------------------
+
+export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
+  Hello: (value) =>
+    isRecord(value) && isInteger(value.protocolVersion, 0, U16_MAX)
+      ? { type: "Hello", protocolVersion: value.protocolVersion }
+      : null,
+
+  Notice: (value) =>
+    isRecord(value) && isReasonCode(value.code)
+      ? { type: "Notice", code: value.code }
+      : null,
+
+  Result: (value) => {
+    if (
+      !isRecord(value) ||
+      !isRequestId(value.requestId) ||
+      !isReasonCode(value.code) ||
+      (value.data !== undefined && !isRecord(value.data))
+    ) {
+      return null;
+    }
+    const result: Result = {
+      type: "Result",
+      requestId: value.requestId,
+      code: value.code,
+    };
+    // parsed JSON, so every value in it is a JsonValue
+    if (value.data !== undefined) result.data = value.data as Result["data"];
+    return result;
+  },
+
+  ListWorlds: (value) =>
+    isRecord(value) && isRequestId(value.requestId) && isScope(value.scope)
+      ? { type: "ListWorlds", requestId: value.requestId, scope: value.scope }
+      : null,
+
+  WorldList: (value) => {
+    if (
+      !isRecord(value) ||
+      !isRequestId(value.requestId) ||
+      !isScope(value.scope) ||
+      !Array.isArray(value.worlds)
+    ) {
+      return null;
+    }
+    const worlds: WorldSummary[] = [];
+    for (const entry of value.worlds) {
+      const world = summary(entry);
+      if (!world) return null;
+      worlds.push(world);
+    }
+    return {
+      type: "WorldList",
+      requestId: value.requestId,
+      scope: value.scope,
+      worlds,
+    };
+  },
+
+  CreateWorld: (value) => {
+    if (
+      !isRecord(value) ||
+      !isRequestId(value.requestId) ||
+      !isName(value.name) ||
+      !isVisibility(value.visibility)
+    ) {
+      return null;
+    }
+    const settings = settingsInput(value.settings);
+    return settings
+      ? {
+          type: "CreateWorld",
+          requestId: value.requestId,
+          name: value.name,
+          visibility: value.visibility,
+          settings,
+        }
+      : null;
+  },
+
+  JoinWithCode: (value) =>
+    isRecord(value) && isRequestId(value.requestId) && isInviteCode(value.code)
+      ? { type: "JoinWithCode", requestId: value.requestId, code: value.code }
+      : null,
+
+  EnterWorld: worldRequest("EnterWorld"),
+
+  LeaveWorld: (value) =>
+    isRecord(value) && isRequestId(value.requestId)
+      ? { type: "LeaveWorld", requestId: value.requestId }
+      : null,
+
+  UpdateWorldSettings: (value) => {
+    if (
+      !isRecord(value) ||
+      !isRequestId(value.requestId) ||
+      !isId(value.worldId)
+    ) {
+      return null;
+    }
+    const changes = settingsChanges(value.changes);
+    return changes
+      ? {
+          type: "UpdateWorldSettings",
+          requestId: value.requestId,
+          worldId: value.worldId,
+          changes,
+        }
+      : null;
+  },
+
+  CreateInvite: (value) =>
+    isRecord(value) &&
+    isRequestId(value.requestId) &&
+    isId(value.worldId) &&
+    isInteger(value.expiresInHours, 1, U16_MAX)
+      ? {
+          type: "CreateInvite",
+          requestId: value.requestId,
+          worldId: value.worldId,
+          expiresInHours: value.expiresInHours,
+        }
+      : null,
+
+  RevokeInvite: (value) =>
+    isRecord(value) &&
+    isRequestId(value.requestId) &&
+    isId(value.worldId) &&
+    isInviteCode(value.code)
+      ? {
+          type: "RevokeInvite",
+          requestId: value.requestId,
+          worldId: value.worldId,
+          code: value.code,
+        }
+      : null,
+
+  ListInvites: worldRequest("ListInvites"),
+  ListMembers: worldRequest("ListMembers"),
+
+  SetWorldRole: (value) => {
+    const request = memberRequest("SetWorldRole")(value);
+    return request &&
+      isRecord(value) &&
+      isOneOf(value.role, ["admin", "player"] as const)
+      ? { ...request, role: value.role }
+      : null;
+  },
+
+  Kick: memberRequest("Kick"),
+  Ban: memberRequest("Ban"),
+  Unban: memberRequest("Unban"),
+  TransferOwnership: memberRequest("TransferOwnership"),
+
+  DeleteWorld: (value) =>
+    isRecord(value) &&
+    isRequestId(value.requestId) &&
+    isId(value.worldId) &&
+    isName(value.confirmName)
+      ? {
+          type: "DeleteWorld",
+          requestId: value.requestId,
+          worldId: value.worldId,
+          confirmName: value.confirmName,
+        }
+      : null,
+
+  RestoreWorld: worldRequest("RestoreWorld"),
+
+  SetDisplayName: (value) =>
+    isRecord(value) && isRequestId(value.requestId) && isName(value.name)
+      ? { type: "SetDisplayName", requestId: value.requestId, name: value.name }
+      : null,
+};
+
+function guardFor(
+  type: MessageType,
+): ((payload: unknown) => ControlMessage | null) | undefined {
+  return (
+    controlGuards as Partial<
+      Record<MessageType, (payload: unknown) => ControlMessage | null>
+    >
+  )[type];
+}
+
+// --- codec ---------------------------------------------------------------------
+
+// checks the message with its own guard first, so a bug on the sending side
+// fails here instead of at the receiver
+export function encodeControl(message: ControlMessage): Uint8Array {
+  const { type, ...payload } = message;
+  if (guardFor(type)?.(payload) == null) {
+    throw new ProtocolError(`invalid ${type}`);
+  }
+  return encodeFrame(Tag[type], encodeUtf8(JSON.stringify(payload)));
+}
+
+export function decodeControl(
+  tag: number,
+  payload: Uint8Array,
+): ControlMessage {
+  const type = messageTypeOf(tag);
+  const guard =
+    type !== undefined && isControlTag(tag) ? guardFor(type) : undefined;
+  if (type === undefined || guard === undefined) {
+    throw new ProtocolError(`tag 0x${tag.toString(16)} is no control message`);
+  }
+
+  let value: unknown;
+  try {
+    value = JSON.parse(decodeUtf8(payload));
+  } catch {
+    throw new ProtocolError(`${type} is not UTF-8 JSON`);
+  }
+
+  const message = guard(value);
+  if (message === null) {
+    throw new ProtocolError(`malformed ${type}`);
+  }
+  return message;
+}

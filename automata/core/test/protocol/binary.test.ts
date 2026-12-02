@@ -1,0 +1,172 @@
+import {
+  type BinaryMessage,
+  ProtocolError,
+  Tag,
+  decodeMessage,
+  encodeMessage,
+} from "../../src/protocol";
+import { encodeUtf8 } from "../../src/util/utf8";
+
+const examples: BinaryMessage[] = [
+  {
+    type: "Welcome",
+    protocolVersion: 1,
+    worldId: "w_3Fz9-kQ2xYb7",
+    playerId: 7,
+    tick: 123_456,
+  },
+  { type: "Move", seq: 0, x: 0, y: 0, z: 0, yaw: 0 },
+  {
+    type: "Move",
+    seq: 0xffff_ffff,
+    x: -0x8000_0000,
+    y: 0x7fff_ffff,
+    z: 16_384 * 256,
+    yaw: 0xffff,
+  },
+  { type: "PlayerStates", tick: 42, entries: [] },
+  {
+    type: "PlayerStates",
+    tick: 0xffff_ffff,
+    entries: [
+      { playerId: 1, x: 256, y: -512, z: 1_024, yaw: 16_384 },
+      { playerId: 2, x: -1, y: 0, z: 1, yaw: 65_535 },
+      { playerId: 0xffff_ffff, x: 0, y: 0, z: 0, yaw: 0 },
+    ],
+  },
+  { type: "PlayerJoined", playerId: 3, displayName: "Jürgen Müßig" },
+  { type: "PlayerJoined", playerId: 4, displayName: "東京の🙂" },
+  { type: "PlayerLeft", playerId: 3 },
+];
+
+// a binary frame built by hand: tag, then little-endian fields
+function frame(tag: number, ...fields: [number, number][]): Uint8Array {
+  const size = fields.reduce((sum, [bytes]) => sum + bytes, 1);
+  const out = new Uint8Array(size);
+  const view = new DataView(out.buffer);
+  out[0] = tag;
+  let offset = 1;
+  for (const [bytes, value] of fields) {
+    if (bytes === 1) view.setUint8(offset, value);
+    if (bytes === 2) view.setUint16(offset, value, true);
+    if (bytes === 4) view.setInt32(offset, value, true);
+    offset += bytes;
+  }
+  return out;
+}
+
+function playerJoinedFrame(nameBytes: Uint8Array): Uint8Array {
+  const head = frame(Tag.PlayerJoined, [4, 9], [1, nameBytes.length]);
+  const out = new Uint8Array(head.length + nameBytes.length);
+  out.set(head);
+  out.set(nameBytes, head.length);
+  return out;
+}
+
+describe("binary messages", () => {
+  it.each(examples.map((message) => [message.type, message]))(
+    "round-trips %s",
+    (_type, message) => {
+      const encoded = encodeMessage(message);
+
+      expect(encoded[0]).toBe(Tag[message.type]);
+      expect(decodeMessage(encoded)).toEqual(message);
+    },
+  );
+
+  it("lays out Move as little-endian fields (positions in 1/256 m)", () => {
+    const encoded = encodeMessage({
+      type: "Move",
+      seq: 5,
+      x: -256,
+      y: 512,
+      z: 1,
+      yaw: 0x1234,
+    });
+
+    expect(encoded).toEqual(
+      frame(Tag.Move, [4, 5], [4, -256], [4, 512], [4, 1], [2, 0x1234]),
+    );
+  });
+
+  it.each(examples.map((message) => [message.type, message]))(
+    "rejects a truncated %s",
+    (_type, message) => {
+      const encoded = encodeMessage(message);
+
+      expect(() =>
+        decodeMessage(encoded.subarray(0, encoded.length - 1)),
+      ).toThrow(ProtocolError);
+    },
+  );
+
+  it.each(examples.map((message) => [message.type, message]))(
+    "rejects %s with trailing bytes",
+    (_type, message) => {
+      const encoded = encodeMessage(message);
+      const longer = new Uint8Array(encoded.length + 1);
+      longer.set(encoded);
+
+      expect(() => decodeMessage(longer)).toThrow(ProtocolError);
+    },
+  );
+
+  it("rejects PlayerStates whose count exceeds its entries", () => {
+    const encoded = encodeMessage({
+      type: "PlayerStates",
+      tick: 1,
+      entries: [{ playerId: 1, x: 0, y: 0, z: 0, yaw: 0 }],
+    });
+    new DataView(encoded.buffer).setUint16(5, 2, true);
+
+    expect(() => decodeMessage(encoded)).toThrow(ProtocolError);
+  });
+
+  it("checks display names on decode: length, emptiness and UTF-8", () => {
+    const valid = encodeUtf8("ä".repeat(32));
+    const tooLong = encodeUtf8("ä".repeat(33));
+
+    expect(decodeMessage(playerJoinedFrame(valid))).toEqual({
+      type: "PlayerJoined",
+      playerId: 9,
+      displayName: "ä".repeat(32),
+    });
+    expect(() => decodeMessage(playerJoinedFrame(tooLong))).toThrow(
+      ProtocolError,
+    );
+    expect(() => decodeMessage(playerJoinedFrame(new Uint8Array(0)))).toThrow(
+      ProtocolError,
+    );
+    expect(() =>
+      decodeMessage(playerJoinedFrame(Uint8Array.from([0x41, 0xc3]))),
+    ).toThrow(ProtocolError);
+  });
+
+  it.each<[string, BinaryMessage]>([
+    ["x beyond i32", { type: "Move", seq: 0, x: 2 ** 31, y: 0, z: 0, yaw: 0 }],
+    ["a fractional y", { type: "Move", seq: 0, x: 0, y: 1.5, z: 0, yaw: 0 }],
+    ["yaw beyond u16", { type: "Move", seq: 0, x: 0, y: 0, z: 0, yaw: 65_536 }],
+    ["a negative seq", { type: "Move", seq: -1, x: 0, y: 0, z: 0, yaw: 0 }],
+    ["NaN in z", { type: "Move", seq: 0, x: 0, y: 0, z: Number.NaN, yaw: 0 }],
+    [
+      "a display name over 32 characters",
+      { type: "PlayerJoined", playerId: 1, displayName: "x".repeat(33) },
+    ],
+    [
+      "an empty display name",
+      { type: "PlayerJoined", playerId: 1, displayName: "" },
+    ],
+    [
+      "a world id with spaces",
+      {
+        type: "Welcome",
+        protocolVersion: 1,
+        worldId: "a b",
+        playerId: 1,
+        tick: 0,
+      },
+    ],
+  ])("refuses to encode %s", (_name, message) => {
+    expect(() => encodeMessage(message)).toThrow(ProtocolError);
+  });
+});

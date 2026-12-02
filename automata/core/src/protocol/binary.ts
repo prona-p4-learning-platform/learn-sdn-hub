@@ -1,0 +1,326 @@
+// Binary messages: the frequent, in-world traffic (#166). Fields are
+// little-endian; positions are i32 in 1/256 m, yaw is u16 (a full turn is
+// 65 536); strings are a u8 byte length followed by UTF-8.
+
+import { decodeUtf8, encodeUtf8 } from "../util/utf8";
+import {
+  I32_MAX,
+  I32_MIN,
+  U16_MAX,
+  U32_MAX,
+  U8_MAX,
+  isId,
+  isName,
+} from "./fields";
+import { ProtocolError, Tag, encodeFrame, messageTypeOf } from "./framing";
+
+// server → client, once the player is in a world
+export interface Welcome {
+  type: "Welcome";
+  protocolVersion: number;
+  worldId: string;
+  playerId: number;
+  tick: number;
+}
+
+// client → server, 20 Hz while moving; seq lets the server's corrections
+// refer to a move
+export interface Move {
+  type: "Move";
+  seq: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+export interface PlayerState {
+  playerId: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+// server → client, 10 Hz
+export interface PlayerStates {
+  type: "PlayerStates";
+  tick: number;
+  entries: PlayerState[];
+}
+
+// server → client; only the display name, never the username (#108)
+export interface PlayerJoined {
+  type: "PlayerJoined";
+  playerId: number;
+  displayName: string;
+}
+
+export interface PlayerLeft {
+  type: "PlayerLeft";
+  playerId: number;
+}
+
+export type BinaryMessage =
+  Welcome | Move | PlayerStates | PlayerJoined | PlayerLeft;
+
+const PLAYER_STATE_BYTES = 4 + 4 + 4 + 4 + 2;
+
+class Writer {
+  private readonly bytes: Uint8Array;
+  private readonly view: DataView;
+  private offset = 0;
+
+  constructor(
+    private readonly type: BinaryMessage["type"],
+    size: number,
+  ) {
+    this.bytes = new Uint8Array(size);
+    this.view = new DataView(this.bytes.buffer);
+  }
+
+  // not isInteger: as a type guard it would narrow a failing number to never
+  private check(field: string, value: number, min: number, max: number) {
+    if (!Number.isInteger(value) || value < min || value > max) {
+      throw new ProtocolError(`${this.type}.${field} out of range: ${value}`);
+    }
+  }
+
+  u8(field: string, value: number): this {
+    this.check(field, value, 0, U8_MAX);
+    this.view.setUint8(this.offset, value);
+    this.offset += 1;
+    return this;
+  }
+
+  u16(field: string, value: number): this {
+    this.check(field, value, 0, U16_MAX);
+    this.view.setUint16(this.offset, value, true);
+    this.offset += 2;
+    return this;
+  }
+
+  u32(field: string, value: number): this {
+    this.check(field, value, 0, U32_MAX);
+    this.view.setUint32(this.offset, value, true);
+    this.offset += 4;
+    return this;
+  }
+
+  i32(field: string, value: number): this {
+    this.check(field, value, I32_MIN, I32_MAX);
+    this.view.setInt32(this.offset, value, true);
+    this.offset += 4;
+    return this;
+  }
+
+  // a string already encoded with encodeUtf8
+  str8(field: string, encoded: Uint8Array): this {
+    this.u8(`${field}.length`, encoded.length);
+    this.bytes.set(encoded, this.offset);
+    this.offset += encoded.length;
+    return this;
+  }
+
+  frame(): Uint8Array {
+    return encodeFrame(Tag[this.type], this.bytes);
+  }
+}
+
+class Reader {
+  private readonly view: DataView;
+  private offset = 0;
+
+  constructor(
+    private readonly type: BinaryMessage["type"],
+    private readonly bytes: Uint8Array,
+  ) {
+    this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+
+  private take(size: number): number {
+    if (this.offset + size > this.bytes.length) {
+      throw new ProtocolError(`truncated ${this.type}`);
+    }
+    const at = this.offset;
+    this.offset += size;
+    return at;
+  }
+
+  u8(): number {
+    return this.view.getUint8(this.take(1));
+  }
+
+  u16(): number {
+    return this.view.getUint16(this.take(2), true);
+  }
+
+  u32(): number {
+    return this.view.getUint32(this.take(4), true);
+  }
+
+  i32(): number {
+    return this.view.getInt32(this.take(4), true);
+  }
+
+  str8(field: string, valid: (value: string) => boolean): string {
+    const length = this.u8();
+    const at = this.take(length);
+    let value: string;
+    try {
+      value = decodeUtf8(this.bytes.subarray(at, at + length));
+    } catch {
+      throw new ProtocolError(`invalid UTF-8 in ${this.type}.${field}`);
+    }
+    if (!valid(value)) {
+      throw new ProtocolError(`invalid ${this.type}.${field}`);
+    }
+    return value;
+  }
+
+  end(): void {
+    if (this.offset !== this.bytes.length) {
+      throw new ProtocolError(`trailing bytes after ${this.type}`);
+    }
+  }
+}
+
+function encodedString(
+  type: BinaryMessage["type"],
+  field: string,
+  value: string,
+  valid: (value: string) => boolean,
+): Uint8Array {
+  if (!valid(value)) {
+    throw new ProtocolError(`invalid ${type}.${field}`);
+  }
+  return encodeUtf8(value);
+}
+
+export function encodeBinary(message: BinaryMessage): Uint8Array {
+  switch (message.type) {
+    case "Welcome": {
+      const worldId = encodedString(
+        "Welcome",
+        "worldId",
+        message.worldId,
+        isId,
+      );
+      return new Writer("Welcome", 2 + 1 + worldId.length + 4 + 4)
+        .u16("protocolVersion", message.protocolVersion)
+        .str8("worldId", worldId)
+        .u32("playerId", message.playerId)
+        .u32("tick", message.tick)
+        .frame();
+    }
+    case "Move":
+      return new Writer("Move", 4 + 4 + 4 + 4 + 2)
+        .u32("seq", message.seq)
+        .i32("x", message.x)
+        .i32("y", message.y)
+        .i32("z", message.z)
+        .u16("yaw", message.yaw)
+        .frame();
+    case "PlayerStates": {
+      const { entries } = message;
+      const writer = new Writer(
+        "PlayerStates",
+        4 + 2 + entries.length * PLAYER_STATE_BYTES,
+      )
+        .u32("tick", message.tick)
+        .u16("entries.length", entries.length);
+      for (const entry of entries) {
+        writer
+          .u32("playerId", entry.playerId)
+          .i32("x", entry.x)
+          .i32("y", entry.y)
+          .i32("z", entry.z)
+          .u16("yaw", entry.yaw);
+      }
+      return writer.frame();
+    }
+    case "PlayerJoined": {
+      const displayName = encodedString(
+        "PlayerJoined",
+        "displayName",
+        message.displayName,
+        isName,
+      );
+      return new Writer("PlayerJoined", 4 + 1 + displayName.length)
+        .u32("playerId", message.playerId)
+        .str8("displayName", displayName)
+        .frame();
+    }
+    case "PlayerLeft":
+      return new Writer("PlayerLeft", 4)
+        .u32("playerId", message.playerId)
+        .frame();
+  }
+}
+
+export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
+  const type = messageTypeOf(tag);
+
+  switch (type) {
+    case "Welcome": {
+      const reader = new Reader(type, payload);
+      const message: Welcome = {
+        type,
+        protocolVersion: reader.u16(),
+        worldId: reader.str8("worldId", isId),
+        playerId: reader.u32(),
+        tick: reader.u32(),
+      };
+      reader.end();
+      return message;
+    }
+    case "Move": {
+      const reader = new Reader(type, payload);
+      const message: Move = {
+        type,
+        seq: reader.u32(),
+        x: reader.i32(),
+        y: reader.i32(),
+        z: reader.i32(),
+        yaw: reader.u16(),
+      };
+      reader.end();
+      return message;
+    }
+    case "PlayerStates": {
+      const reader = new Reader(type, payload);
+      const tick = reader.u32();
+      const count = reader.u16();
+      const entries: PlayerState[] = [];
+      for (let i = 0; i < count; i++) {
+        entries.push({
+          playerId: reader.u32(),
+          x: reader.i32(),
+          y: reader.i32(),
+          z: reader.i32(),
+          yaw: reader.u16(),
+        });
+      }
+      reader.end();
+      return { type, tick, entries };
+    }
+    case "PlayerJoined": {
+      const reader = new Reader(type, payload);
+      const message: PlayerJoined = {
+        type,
+        playerId: reader.u32(),
+        displayName: reader.str8("displayName", isName),
+      };
+      reader.end();
+      return message;
+    }
+    case "PlayerLeft": {
+      const reader = new Reader(type, payload);
+      const message: PlayerLeft = { type, playerId: reader.u32() };
+      reader.end();
+      return message;
+    }
+    default:
+      throw new ProtocolError(`tag 0x${tag.toString(16)} is no binary message`);
+  }
+}
