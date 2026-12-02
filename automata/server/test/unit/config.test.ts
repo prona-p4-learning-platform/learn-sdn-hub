@@ -21,6 +21,13 @@ describe("loadConfig", () => {
       workers: 7,
       idleUnloadMinutes: 10,
       maxLoadedWorlds: 50,
+      limits: {
+        maxWorldsPerUser: 3,
+        maxWorldRadius: 16_384,
+        maxPlayersPerWorld: 64,
+        maxBuildingsPerWorld: 20_000,
+        deleteGraceDays: 7,
+      },
     });
   });
 
@@ -38,6 +45,11 @@ describe("loadConfig", () => {
           AUTOMATA_WORKERS: "3",
           AUTOMATA_IDLE_UNLOAD_MINUTES: "1",
           AUTOMATA_MAX_LOADED_WORLDS: "5",
+          AUTOMATA_MAX_WORLDS_PER_USER: "10",
+          AUTOMATA_MAX_WORLD_RADIUS: "8192",
+          AUTOMATA_MAX_PLAYERS_PER_WORLD: "16",
+          AUTOMATA_MAX_BUILDINGS_PER_WORLD: "5000",
+          AUTOMATA_DELETE_GRACE_DAYS: "0",
         },
         8,
       ),
@@ -48,6 +60,13 @@ describe("loadConfig", () => {
       workers: 3,
       idleUnloadMinutes: 1,
       maxLoadedWorlds: 5,
+      limits: {
+        maxWorldsPerUser: 10,
+        maxWorldRadius: 8192,
+        maxPlayersPerWorld: 16,
+        maxBuildingsPerWorld: 5000,
+        deleteGraceDays: 0,
+      },
     });
   });
 
@@ -71,6 +90,14 @@ describe("loadConfig", () => {
     ["AUTOMATA_IDLE_UNLOAD_MINUTES", "0"],
     ["AUTOMATA_MAX_LOADED_WORLDS", "0"],
     ["AUTOMATA_MAX_LOADED_WORLDS", "1e3"],
+    ["AUTOMATA_MAX_WORLDS_PER_USER", "0"],
+    ["AUTOMATA_MAX_WORLD_RADIUS", "4095"],
+    ["AUTOMATA_MAX_WORLD_RADIUS", "16385"],
+    ["AUTOMATA_MAX_PLAYERS_PER_WORLD", "0"],
+    ["AUTOMATA_MAX_PLAYERS_PER_WORLD", "65536"],
+    ["AUTOMATA_MAX_BUILDINGS_PER_WORLD", "0"],
+    ["AUTOMATA_DELETE_GRACE_DAYS", "-1"],
+    ["AUTOMATA_DELETE_GRACE_DAYS", "366"],
   ])("rejects %s=%s", (name, value) => {
     expect(() => loadConfig({ ...token, [name]: value }, 8)).toThrow(
       new RegExp(name),

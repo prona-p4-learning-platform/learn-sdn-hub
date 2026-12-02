@@ -1,6 +1,6 @@
 // Reason codes: the server and the backend proxy never send display text,
 // only these codes; the frontend's string table gives each one its text
-// (#166, #173). Stage 1 Task 6 adds the codes of the lobby rules.
+// (#166, #173).
 export const REASON_CODES = [
   "ok",
 
@@ -20,6 +20,16 @@ export const REASON_CODES = [
   "invite.expired",
   "displayName.required", // EnterWorld before the user chose a display name (#182)
   "server.busy", // the loaded-world cap is reached and no world is empty (#183)
+  "world.limit", // the (new) owner already owns AUTOMATA_MAX_WORLDS_PER_USER worlds (#44)
+  "world.deleted", // the world waits for its purge (#44, #188); as a Notice: the session's world was deleted (#187)
+  "world.banned", // the caller is banned from the world; as a Notice: banned while inside it (#187)
+  "world.kicked", // Notice: the session was kicked out of its world (#187)
+  "settings.limit", // a setting is above this server's cap (#23, #87)
+  "name.invalid", // a world or display name breaks the character rules (#190)
+  "confirm.mismatch", // DeleteWorld's confirmName is not the world's name (#44)
+  "member.notFound", // no member, or for Unban no banned user, with this memberId
+  "member.notAdmin", // ownership goes only to a world admin (#44)
+  "invite.limit", // the world already has 50 active invite codes (#191)
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

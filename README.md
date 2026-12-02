@@ -287,6 +287,11 @@ AUTOMATA_INTERNAL_TOKEN="<shared secret>" npm run start   # or npm run dev
 | `AUTOMATA_WORKERS` | CPUs − 1, at least 1 | worker threads that run the loaded worlds; each starts when a world first needs it |
 | `AUTOMATA_IDLE_UNLOAD_MINUTES` | `10` | a world without players is saved and unloaded after this time |
 | `AUTOMATA_MAX_LOADED_WORLDS` | `50` | memory guard: at the limit, the world that has been empty longest is unloaded early; if every loaded world has players, entering another world is refused |
+| `AUTOMATA_MAX_WORLDS_PER_USER` | `3` | worlds a user may own; worlds waiting for their purge after deletion do not count |
+| `AUTOMATA_MAX_WORLD_RADIUS` | `16384` | largest world radius in metres a user may create (`4096`, `8192` or `16384`: small, medium, large) |
+| `AUTOMATA_MAX_PLAYERS_PER_WORLD` | `64` | cap for a world's maximum players (a new world starts with 32, or this cap if lower) |
+| `AUTOMATA_MAX_BUILDINGS_PER_WORLD` | `20000` | cap for a world's building limits per player, per team and per world |
+| `AUTOMATA_DELETE_GRACE_DAYS` | `7` | a deleted world is kept this many days for its owner to restore, then purged by a daily job |
 
 `GET /internal/health` answers `{"status":"ok"}` with the header `Authorization: Bearer <AUTOMATA_INTERNAL_TOKEN>`.
 

@@ -119,23 +119,25 @@
 ### Task 6: World server — lobby, worlds and moderation
 
 **Files:**
-- Create: `automata/core/src/world/{settings.ts,presets.ts}` (settings of #45 as bounded integers, presets Standard, Scarce, Plentiful, `GENERATOR_VERSION = 1`)
-- Create: `automata/server/src/lobby/{Lobby.ts,permissions.ts,invites.ts,rateLimit.ts}`
-- Modify: `automata/server/src/store/*` (members, roles, invites, bans, deletion state, display names)
+- Create: `automata/core/src/world/{settings.ts,presets.ts}` (settings of #45 as bounded integers, presets Standard, Scarce, Plentiful, `GENERATOR_VERSION = 1`), `automata/core/src/world/{names.ts,index.ts}` (name rules, #190), `automata/core/src/protocol/lobbyData.ts` (Result data of the lobby requests and their guards)
+- Modify: `automata/core/src/protocol/{control.ts,framing.ts,index.ts,codes.ts}` (typed `CreateWorld.settings`, `QuitWorld` #186, `GetWorld`, `ListMembers.offset` #191, `WorldSummary.purgeAt` #188, the lobby's reason codes), `automata/core/src/index.ts`
+- Create: `automata/server/src/lobby/{Lobby.ts,permissions.ts,invites.ts,rateLimit.ts}`, `automata/server/src/lobby/{ids.ts,serial.ts}` (CSPRNG ids; one request per world at a time)
+- Modify: `automata/server/src/store/*` (members, roles, invites, bans, deletion state, display names; `PortStore` gains every new method)
+- Modify: `automata/server/src/{Host.ts,WorkerPool.ts,config.ts,main.ts}`, `automata/server/src/worker/{messages.ts,worldWorker.ts}` (`update`/`updated` for changes of a loaded world, #175), `README.md` (the lobby's variables)
 - Create: `automata/server/src/jobs/purgeDeleted.ts` (daily; worlds past `AUTOMATA_DELETE_GRACE_DAYS`)
-- Test: `automata/core/test/world/settings.test.ts`, `automata/server/test/unit/lobby/*.test.ts`
+- Test: `automata/core/test/world/{settings,presets,names}.test.ts`, `automata/core/test/protocol/lobbyData.test.ts`, `automata/server/test/unit/lobby/{Lobby,permissions,invites,rateLimit,serial}.test.ts`, `automata/server/test/unit/jobs/purgeDeleted.test.ts`, `automata/server/test/unit/PortStore.test.ts`, `automata/server/test/fixtures.ts`; modified: `control.test.ts`, `storeContract.ts`, `Host`, `WorkerPool`, `config` and the integration tests
 
 Rules to implement and test, each with an allowed and a refused case:
 
-- [ ] **Step 1 — Creating (#23, #44, #45, B5):** settings validated within bounds and server caps (`AUTOMATA_MAX_WORLD_RADIUS`); empty seed → random; text seed hashed in core; settings and `generatorVersion` stored and never changed; at most `AUTOMATA_MAX_WORLDS_PER_USER` owned worlds; ids generated (≥ 64 bits, CSPRNG).
-- [ ] **Step 2 — Lists (#42):** "mine" = owned and joined; "public" = public worlds with name, player count and preset, no usernames; private worlds never listed for non-members.
-- [ ] **Step 3 — Invite codes (#22, #26, #46):** created by owner and world admins; reusable until expiry or revocation; unguessable; redemption rate-limited per user; a redeemer stays a member; banned users are refused.
-- [ ] **Step 4 — Entering:** members only (platform admins always, GDD section 4); `world.full` at max players; bans refuse.
-- [ ] **Step 5 — Roles, kick, ban (#46, #82, #177):** each member gets a world-scoped `memberId` (CSPRNG) that the protocol uses instead of the user id; world admins act against players, the owner against admins, platform admins against the owner; kick removes membership, ban also blocks codes and stores the user id (#108); unban. (Team effects of a ban follow in Stage 3; record the ban now.)
-- [ ] **Step 6 — Settings changes (#87, #139, #146):** name, visibility, max players, building limits, items on death; only the owner; within server caps.
-- [ ] **Step 7 — Transfer and deletion (#44, #82):** transfer to a world admin; the owner cannot leave without transferring; deletion needs the typed world name, keeps the world for the grace period, notifies members on their next lobby visit, restore by the owner; the purge job deletes after the grace period (fake timers).
-- [ ] **Step 8 — Display names (#108):** chosen at the first start (username suggested); length and character rules; other players only ever receive display names; usernames go only to the owner and admins of private worlds and to platform admins.
-- [ ] **Step 9:** Gates (core, server incl. integration). **Commit** `feat(automata): lobby with worlds, invite codes and moderation`
+- [x] **Step 1 — Creating (#23, #44, #45, B5):** settings validated within bounds and server caps (`AUTOMATA_MAX_WORLD_RADIUS`); empty seed → random; text seed hashed in core; settings and `generatorVersion` stored and never changed; at most `AUTOMATA_MAX_WORLDS_PER_USER` owned worlds; ids generated (≥ 64 bits, CSPRNG).
+- [x] **Step 2 — Lists (#42):** "mine" = owned and joined; "public" = public worlds with name, player count and preset, no usernames; private worlds never listed for non-members.
+- [x] **Step 3 — Invite codes (#22, #26, #46):** created by owner and world admins; reusable until expiry or revocation; unguessable; redemption rate-limited per user; a redeemer stays a member; banned users are refused.
+- [x] **Step 4 — Entering:** members only (platform admins always, GDD section 4); entering a public world makes the user a member (#184); `world.full` at max players; bans refuse.
+- [x] **Step 5 — Roles, kick, ban (#46, #82, #177):** each member gets a world-scoped `memberId` (CSPRNG) that the protocol uses instead of the user id; world admins act against players, the owner against admins, platform admins against the owner; kick removes membership, ban also blocks codes and stores the user id (#108); unban. (Team effects of a ban follow in Stage 3; record the ban now.)
+- [x] **Step 6 — Settings changes (#87, #139, #146):** name, visibility, max players, building limits, items on death; only the owner; within server caps.
+- [x] **Step 7 — Transfer and deletion (#44, #82):** transfer to a world admin; the owner cannot leave without transferring (`QuitWorld`, #186); deletion needs the typed world name, keeps the world for the grace period, notifies members on their next lobby visit, restore by the owner; the purge job deletes after the grace period (fake timers).
+- [x] **Step 8 — Display names (#108):** chosen at the first start (username suggested); length and character rules; other players only ever receive display names; usernames go only to the owner and admins of private worlds and to platform admins.
+- [x] **Step 9:** Gates (core, server incl. integration). **Commit** `feat(automata): lobby with worlds, invite codes and moderation`
 
 ### Task 7: Frontend — main menu, connection, presence view
 

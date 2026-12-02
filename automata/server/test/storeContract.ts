@@ -1,22 +1,44 @@
 import type { Store, WorldRecord } from "../src/store/Store";
+import { CREATED_AT, member, worldRecord } from "./fixtures";
 
-// What every Store does, run against the memory store (unit tests) and the
-// MongoDB store (integration tests). makeStore gives an empty store.
+// What every Store does, run against the memory store and the port store
+// (unit tests) and the MongoDB store (integration tests). makeStore gives an
+// empty store.
 export function describeStoreContract(makeStore: () => Promise<Store>): void {
   let store: Store;
 
-  const world: WorldRecord = {
-    worldId: "w1",
+  const world: WorldRecord = worldRecord("w1", "alice", {
     name: "Schmiede",
-    ownerId: "alice",
-    visibility: "private",
-    createdAt: new Date("2026-12-01T09:00:00Z"),
-    lastActiveAt: new Date("2026-12-01T09:00:00Z"),
-  };
+    members: [
+      member("alice", "owner"),
+      member("bob", "admin", new Date("2026-12-01T10:00:00Z")),
+    ],
+    invites: [
+      {
+        code: "K7QF2M9XHT4PA",
+        createdBy: "alice",
+        createdAt: CREATED_AT,
+        expiresAt: new Date("2026-12-03T09:00:00Z"),
+        revoked: false,
+      },
+    ],
+    bans: [
+      {
+        userId: "mallory",
+        memberId: "m-mallory",
+        role: "player",
+        bannedAt: new Date("2026-12-01T11:00:00Z"),
+      },
+    ],
+  });
 
   beforeEach(async () => {
     store = await makeStore();
   });
+
+  async function ids(worlds: Promise<WorldRecord[]>): Promise<string[]> {
+    return (await worlds).map((w) => w.worldId).sort();
+  }
 
   describe("worlds", () => {
     it("has no world it was not given", async () => {
@@ -44,6 +66,18 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
       expect(await store.getWorld("w1")).toEqual({ ...world, lastActiveAt });
     });
 
+    it("replaces lists as a whole", async () => {
+      await store.insertWorld(world);
+      const members = [member("alice", "owner"), member("carol")];
+      await store.updateWorld("w1", { members, bans: [] });
+
+      expect(await store.getWorld("w1")).toEqual({
+        ...world,
+        members,
+        bans: [],
+      });
+    });
+
     it("ignores fields given as undefined", async () => {
       await store.insertWorld(world);
       await store.updateWorld("w1", { name: undefined, visibility: "public" });
@@ -59,15 +93,79 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
       expect(await store.getWorld("w9")).toBeNull();
     });
 
+    it("removes a world for good", async () => {
+      await store.insertWorld(world);
+      await store.insertWorld(worldRecord("w2", "alice"));
+      await store.removeWorld("w1");
+      await store.removeWorld("w9");
+
+      expect(await store.getWorld("w1")).toBeNull();
+      expect(await store.getWorld("w2")).not.toBeNull();
+    });
+
     it("keeps its own copy", async () => {
-      const given = { ...world, createdAt: new Date(world.createdAt) };
+      const given = structuredClone(world);
       await store.insertWorld(given);
       given.name = "Changed";
       given.createdAt.setFullYear(2000);
+      given.members[0].role = "player";
       const read = await store.getWorld("w1");
-      if (read) read.name = "Changed too";
+      if (read) {
+        read.name = "Changed too";
+        read.members.pop();
+      }
 
       expect(await store.getWorld("w1")).toEqual(world);
+    });
+  });
+
+  describe("world queries", () => {
+    beforeEach(async () => {
+      await store.insertWorld(world); // alice owner, bob admin, private
+      await store.insertWorld(
+        worldRecord("w2", "bob", {
+          visibility: "public",
+          members: [member("bob", "owner"), member("carol")],
+        }),
+      );
+      await store.insertWorld(
+        worldRecord("w3", "carol", {
+          visibility: "public",
+          deletedAt: new Date("2026-12-02T09:00:00Z"),
+          members: [member("carol", "owner"), member("bob")],
+          invites: [{ ...world.invites[0], code: "AAAAAAAAAAAAA" }],
+        }),
+      );
+    });
+
+    it("finds the worlds a user is a member of, deleted ones included", async () => {
+      expect(await ids(store.worldsOfMember("bob"))).toEqual([
+        "w1",
+        "w2",
+        "w3",
+      ]);
+      expect(await ids(store.worldsOfMember("alice"))).toEqual(["w1"]);
+      // a ban is no membership
+      expect(await ids(store.worldsOfMember("mallory"))).toEqual([]);
+    });
+
+    it("lists the public worlds that are not deleted", async () => {
+      expect(await ids(store.publicWorlds())).toEqual(["w2"]);
+    });
+
+    it("finds a world by invite code", async () => {
+      expect((await store.worldByInvite("K7QF2M9XHT4PA"))?.worldId).toBe("w1");
+      expect((await store.worldByInvite("AAAAAAAAAAAAA"))?.worldId).toBe("w3");
+      expect(await store.worldByInvite("BBBBBBBBBBBBB")).toBeNull();
+    });
+
+    it("finds worlds deleted before a cutoff", async () => {
+      expect(
+        await store.deletedBefore(new Date("2026-12-02T09:00:01Z")),
+      ).toEqual(["w3"]);
+      expect(
+        await store.deletedBefore(new Date("2026-12-02T09:00:00Z")),
+      ).toEqual([]);
     });
   });
 
@@ -89,6 +187,20 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
         displayName: "Älice",
       });
       expect(await store.getProfile("bob")).toBeNull();
+    });
+
+    it("returns the profiles that exist among several users", async () => {
+      await store.putProfile({ userId: "alice", displayName: "Alice" });
+      await store.putProfile({ userId: "bob", displayName: "Bob" });
+
+      const profiles = await store.getProfiles(["bob", "dave", "alice", "bob"]);
+      expect(profiles.sort((a, b) => a.userId.localeCompare(b.userId))).toEqual(
+        [
+          { userId: "alice", displayName: "Alice" },
+          { userId: "bob", displayName: "Bob" },
+        ],
+      );
+      expect(await store.getProfiles([])).toEqual([]);
     });
   });
 }

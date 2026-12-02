@@ -42,6 +42,8 @@ export const Tag = {
   DeleteWorld: 0x20,
   RestoreWorld: 0x21,
   SetDisplayName: 0x22,
+  QuitWorld: 0x23,
+  GetWorld: 0x24,
 
   // in world, binary
   Welcome: 0x40,

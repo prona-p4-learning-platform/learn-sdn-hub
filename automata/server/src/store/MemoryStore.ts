@@ -34,9 +34,49 @@ export class MemoryStore implements Store {
     return Promise.resolve();
   }
 
+  removeWorld(worldId: string): Promise<void> {
+    this.worlds.delete(worldId);
+    return Promise.resolve();
+  }
+
+  worldsOfMember(userId: string): Promise<WorldRecord[]> {
+    return this.find((world) =>
+      world.members.some((member) => member.userId === userId),
+    );
+  }
+
+  publicWorlds(): Promise<WorldRecord[]> {
+    return this.find(
+      (world) => world.visibility === "public" && world.deletedAt === null,
+    );
+  }
+
+  async worldByInvite(code: string): Promise<WorldRecord | null> {
+    const [world] = await this.find((world) =>
+      world.invites.some((invite) => invite.code === code),
+    );
+    return world ?? null;
+  }
+
+  async deletedBefore(cutoff: Date): Promise<string[]> {
+    const worlds = await this.find(
+      (world) => world.deletedAt !== null && world.deletedAt < cutoff,
+    );
+    return worlds.map((world) => world.worldId);
+  }
+
   getProfile(userId: string): Promise<ProfileRecord | null> {
     const profile = this.profiles.get(userId);
     return Promise.resolve(profile ? { ...profile } : null);
+  }
+
+  getProfiles(userIds: readonly string[]): Promise<ProfileRecord[]> {
+    return Promise.resolve(
+      [...new Set(userIds)].flatMap((userId) => {
+        const profile = this.profiles.get(userId);
+        return profile ? [{ ...profile }] : [];
+      }),
+    );
   }
 
   putProfile(profile: ProfileRecord): Promise<void> {
@@ -46,5 +86,13 @@ export class MemoryStore implements Store {
 
   close(): Promise<void> {
     return Promise.resolve();
+  }
+
+  private find(
+    matches: (world: WorldRecord) => boolean,
+  ): Promise<WorldRecord[]> {
+    return Promise.resolve(
+      [...this.worlds.values()].filter(matches).map((w) => structuredClone(w)),
+    );
   }
 }

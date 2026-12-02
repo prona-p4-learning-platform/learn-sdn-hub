@@ -7,6 +7,7 @@ export * from "./codes";
 export * from "./control";
 export * from "./fields";
 export * from "./framing";
+export * from "./lobbyData";
 
 export type Message = ControlMessage | BinaryMessage;
 
@@ -50,6 +51,8 @@ const fromClient: ReadonlySet<MessageType> = new Set<MessageType>([
   "DeleteWorld",
   "RestoreWorld",
   "SetDisplayName",
+  "QuitWorld",
+  "GetWorld",
   "Move",
 ]);
 

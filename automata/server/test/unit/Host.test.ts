@@ -4,15 +4,23 @@ import { once } from "node:events";
 import WebSocket from "ws";
 import {
   AUTOMATA_PROTOCOL_VERSION,
+  type ControlMessage,
   type PlayerStates,
   type Welcome,
   encodeMessage,
 } from "@learn-sdn-hub/automata-core";
 
+import type { LobbyLimits } from "../../src/config";
 import { Host } from "../../src/Host";
 import { createInternalServer } from "../../src/http";
 import { WorkerPool } from "../../src/WorkerPool";
 import { MemoryStore } from "../../src/store/MemoryStore";
+import {
+  type Store,
+  type WorldChanges,
+  definedChanges,
+} from "../../src/store/Store";
+import { member, worldRecord } from "../fixtures";
 import { inProcessWorkers } from "./helpers/inProcessWorkers";
 import { Peer, delay, listen } from "./helpers/sockets";
 
@@ -22,8 +30,16 @@ import { Peer, delay, listen } from "./helpers/sockets";
 
 const TOKEN = "test-internal-token";
 const HELLO_TIMEOUT_MS = 200;
+const LIMITS: LobbyLimits = {
+  maxWorldsPerUser: 3,
+  maxWorldRadius: 16_384,
+  maxPlayersPerWorld: 64,
+  maxBuildingsPerWorld: 20_000,
+  deleteGraceDays: 7,
+};
 
 let store: MemoryStore;
+let workerWrites: string[]; // "w1: name" for each write a worker made
 let workers: ReturnType<typeof inProcessWorkers>;
 let pool: WorkerPool;
 let host: Host;
@@ -39,29 +55,28 @@ beforeEach(async () => {
   jest.spyOn(console, "error").mockImplementation(() => {});
 
   store = new MemoryStore();
-  const createdAt = new Date("2026-12-01T09:00:00Z");
   for (const [worldId, name] of [
     ["w1", "One"],
     ["w2", "Two"],
   ]) {
-    await store.insertWorld({
-      worldId,
-      name,
-      ownerId: "alice",
-      visibility: "private",
-      createdAt,
-      lastActiveAt: createdAt,
-    });
+    await store.insertWorld(
+      worldRecord(worldId, "alice", {
+        name,
+        members: [member("alice", "owner"), member("bob"), member("carol")],
+      }),
+    );
   }
   for (const [userId, displayName] of [
     ["alice", "Alice"],
     ["bob", "Bob"],
     ["carol", "Carol"],
+    ["erin", "Erin"], // no member of any world
   ]) {
     await store.putProfile({ userId, displayName });
   }
 
-  workers = inProcessWorkers(store);
+  workerWrites = [];
+  workers = inProcessWorkers(recording(store, workerWrites));
   pool = new WorkerPool({
     size: 2,
     idleUnloadMs: 60_000,
@@ -72,6 +87,7 @@ beforeEach(async () => {
     internalToken: TOKEN,
     store,
     pool,
+    limits: LIMITS,
     helloTimeoutMs: HELLO_TIMEOUT_MS,
   });
   server = createInternalServer({
@@ -92,6 +108,16 @@ afterEach(async () => {
   workers.terminateAll();
   await new Promise((resolve) => server.close(resolve));
 });
+
+// the store as the workers see it, recording their world writes (#175)
+function recording(target: Store, writes: string[]): Store {
+  return Object.assign(Object.create(target) as Store, {
+    updateWorld: (worldId: string, changes: WorldChanges) => {
+      writes.push(`${worldId}: ${Object.keys(definedChanges(changes)).join()}`);
+      return target.updateWorld(worldId, changes);
+    },
+  });
+}
 
 function helloFor(id: string, token = TOKEN): string {
   return JSON.stringify({ token, user: { id, username: id, role: null } });
@@ -120,6 +146,15 @@ async function lobby(userId: string): Promise<Peer> {
     protocolVersion: AUTOMATA_PROTOCOL_VERSION,
   });
   return peer;
+}
+
+// sends a lobby request; returns its requestId
+function request(
+  peer: Peer,
+  message: Extract<ControlMessage, { requestId: number }>,
+): number {
+  peer.send(encodeMessage(message));
+  return message.requestId;
 }
 
 function enterWorld(peer: Peer, worldId: string): number {
@@ -358,8 +393,12 @@ describe("worlds", () => {
     });
   });
 
-  it("answers displayName.required before the user has a display name (#182)", async () => {
+  it("asks for a display name after Hello, and refuses entering without one (#182)", async () => {
     const dave = await lobby("dave");
+    expect(await dave.nextMessage()).toEqual({
+      type: "Notice",
+      code: "displayName.required",
+    });
     const requestId = enterWorld(dave, "w1");
 
     expect(await dave.nextMessage()).toEqual({
@@ -420,6 +459,126 @@ describe("worlds", () => {
     workers.crash(0);
 
     expect((await alice.closed).code).toBe(1011);
+  });
+});
+
+describe("lobby", () => {
+  it("answers lobby requests through the Lobby", async () => {
+    const erin = await lobby("erin");
+    const requestId = enterWorld(erin, "w1"); // private, erin is no member
+
+    expect(await erin.nextMessage()).toEqual({
+      type: "Result",
+      requestId,
+      code: "permission.denied",
+    });
+    expect(
+      request(erin, {
+        type: "ListWorlds",
+        requestId: 50,
+        scope: "public",
+      }),
+    ).toBe(50);
+    expect(await erin.nextMessage()).toEqual({
+      type: "WorldList",
+      requestId: 50,
+      scope: "public",
+      worlds: [],
+    });
+  });
+
+  it("sends nothing after Hello to a user with a display name", async () => {
+    const alice = await lobby("alice");
+    const requestId = enterWorld(alice, "w1");
+    expect(await alice.nextMessage()).toMatchObject({ requestId, code: "ok" });
+  });
+
+  it("lets the worker of a loaded world write its changes (#175)", async () => {
+    const alice = await lobby("alice");
+    await enter(alice, "w1");
+
+    for (const worldId of ["w1", "w2"]) {
+      const requestId = request(alice, {
+        type: "UpdateWorldSettings",
+        requestId: nextRequestId++,
+        worldId,
+        changes: { maxPlayers: 10 },
+      });
+      expect(await alice.nextOf("Result")).toEqual({
+        type: "Result",
+        requestId,
+        code: "ok",
+      });
+    }
+
+    expect(workerWrites).toEqual(["w1: maxPlayers"]); // w2 is not loaded
+    expect((await store.getWorld("w1"))?.maxPlayers).toBe(10);
+    expect((await store.getWorld("w2"))?.maxPlayers).toBe(10);
+  });
+
+  it.each([
+    ["Kick", "world.kicked"],
+    ["Ban", "world.banned"],
+  ] as const)(
+    "takes a player hit by %s out of the world, back to the lobby (#187)",
+    async (type, notice) => {
+      const alice = await lobby("alice");
+      const bob = await lobby("bob");
+      await enter(alice, "w1");
+      const bobWelcome = await enter(bob, "w1");
+
+      const requestId = request(alice, {
+        type,
+        requestId: nextRequestId++,
+        worldId: "w1",
+        memberId: "m-bob",
+      });
+      expect(await alice.nextOf("Result")).toEqual({
+        type: "Result",
+        requestId,
+        code: "ok",
+      });
+      expect(await bob.nextOf("Notice")).toEqual({
+        type: "Notice",
+        code: notice,
+      });
+      expect(await alice.nextOf("PlayerLeft")).toEqual({
+        type: "PlayerLeft",
+        playerId: bobWelcome.playerId,
+      });
+
+      // still connected, in the lobby, and no longer a member
+      const listId = request(bob, {
+        type: "ListWorlds",
+        requestId: nextRequestId++,
+        scope: "mine",
+      });
+      const list = await bob.nextOf("WorldList");
+      expect(list.requestId).toBe(listId);
+      expect(list.worlds.map((w) => w.worldId)).toEqual(["w2"]);
+    },
+  );
+
+  it("takes everyone out of a deleted world (#187)", async () => {
+    const alice = await lobby("alice");
+    const bob = await lobby("bob");
+    await enter(alice, "w1");
+    await enter(bob, "w1");
+
+    request(alice, {
+      type: "DeleteWorld",
+      requestId: nextRequestId++,
+      worldId: "w1",
+      confirmName: "One",
+    });
+    for (const peer of [alice, bob]) {
+      expect(await peer.nextOf("Notice")).toEqual({
+        type: "Notice",
+        code: "world.deleted",
+      });
+    }
+    expect(await alice.nextOf("Result")).toMatchObject({ code: "ok" });
+    expect(pool.playerCount("w1")).toBe(0);
   });
 });
 

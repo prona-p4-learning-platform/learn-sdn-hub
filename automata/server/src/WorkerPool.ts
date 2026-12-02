@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { type MessagePort, MessageChannel, Worker } from "node:worker_threads";
 
 import { serveStore } from "./store/PortStore";
-import type { Store } from "./store/Store";
+import type { Store, WorldChanges } from "./store/Store";
 import type {
   FromWorker,
   LoadOutcome,
@@ -18,6 +18,8 @@ import type { WorldWorkerData } from "./worker/worldWorker";
 // While a world is loaded, its worker owns every write for it (#175).
 // At the loaded-world cap, the world that has been empty longest unloads
 // early to make room; if none is empty, entering answers server.busy (#183).
+// Lobby changes of a world's metadata go to its worker while it is loaded,
+// else the main thread writes them; a load waits for such a write (write).
 
 export interface WorkerLike {
   post(message: ToWorker, transfer?: ArrayBuffer[]): void;
@@ -75,9 +77,19 @@ interface World {
   unloaded: Deferred<void>;
 }
 
+interface PendingUpdate {
+  worker: WorkerLike;
+  done: Deferred<boolean>;
+}
+
 export class WorkerPool {
   private readonly slots: Slot[];
   private readonly worlds = new Map<string, World>();
+  // main-thread writes in progress, by world; a load waits for them
+  private readonly writing = new Map<string, Promise<unknown>>();
+  // updates posted to workers, by updateId
+  private readonly updates = new Map<number, PendingUpdate>();
+  private nextUpdateId = 1;
   private sink: PoolSink | undefined;
   private closing: Promise<void> | undefined;
 
@@ -113,6 +125,50 @@ export class WorkerPool {
     world.sessions.add(sessionId);
     world.worker.post({ op: "join", worldId, sessionId, player });
     return "ok";
+  }
+
+  // the sessions in a world (0 if it is not loaded)
+  playerCount(worldId: string): number {
+    return this.worlds.get(worldId)?.sessions.size ?? 0;
+  }
+
+  // writes a lobby change of a world's metadata where #175 puts it: in the
+  // world's worker while the world is loaded, else with writeHere in the
+  // main thread, and no load starts until that write is done. Rejects if
+  // the write fails.
+  async write(
+    worldId: string,
+    changes: WorldChanges,
+    writeHere: () => Promise<void>,
+  ): Promise<void> {
+    for (;;) {
+      const world = this.worlds.get(worldId);
+      if (world === undefined) {
+        const written = writeHere();
+        const settled = written.catch(() => undefined);
+        this.writing.set(worldId, settled);
+        try {
+          await written;
+        } finally {
+          if (this.writing.get(worldId) === settled) {
+            this.writing.delete(worldId);
+          }
+        }
+        return;
+      }
+      if (world.state === "loading") {
+        await world.loaded.promise;
+      } else if (world.state === "unloading") {
+        await world.unloaded.promise;
+      } else {
+        if (!(await this.update(world, changes))) {
+          throw new Error(
+            `world ${worldId}: the worker did not write a change`,
+          );
+        }
+        return;
+      }
+    }
   }
 
   leave(worldId: string, sessionId: number): void {
@@ -163,7 +219,10 @@ export class WorkerPool {
       if (this.closing !== undefined) return "server.unavailable";
 
       const world = this.worlds.get(worldId);
-      if (world === undefined) {
+      const writing = this.writing.get(worldId);
+      if (world === undefined && writing !== undefined) {
+        await writing;
+      } else if (world === undefined) {
         if (this.worlds.size >= this.options.maxLoadedWorlds) {
           const empty = this.emptyLongest();
           if (empty === undefined) return "server.busy";
@@ -202,6 +261,19 @@ export class WorkerPool {
     this.worlds.set(worldId, world);
     slot.worlds.add(worldId);
     worker.post({ op: "load", worldId });
+  }
+
+  private update(world: World, changes: WorldChanges): Promise<boolean> {
+    const updateId = this.nextUpdateId++;
+    const done = deferred<boolean>();
+    this.updates.set(updateId, { worker: world.worker, done });
+    world.worker.post({
+      op: "update",
+      worldId: world.worldId,
+      updateId,
+      changes,
+    });
+    return done.promise;
   }
 
   private unload(world: World): void {
@@ -274,6 +346,13 @@ export class WorkerPool {
       case "malformed":
         this.sink?.malformed(message.worldId, message.sessionId);
         return;
+      case "updated": {
+        const update = this.updates.get(message.updateId);
+        if (update?.worker !== worker) return;
+        this.updates.delete(message.updateId);
+        update.done.resolve(message.ok);
+        return;
+      }
     }
   }
 
@@ -288,6 +367,11 @@ export class WorkerPool {
       console.error(
         `[automata] a world worker exited with code ${exitCode}; ${worldIds.length} world(s) closed`,
       );
+    }
+    for (const [updateId, update] of this.updates) {
+      if (update.worker !== worker) continue;
+      this.updates.delete(updateId);
+      update.done.resolve(false);
     }
     for (const worldId of worldIds) {
       const world = this.worlds.get(worldId);

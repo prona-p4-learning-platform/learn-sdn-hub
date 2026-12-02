@@ -2,7 +2,6 @@ import type WebSocket from "ws";
 import {
   AUTOMATA_PROTOCOL_VERSION,
   type ControlMessage,
-  type EnterWorld,
   type Message,
   ProtocolError,
   type ReasonCode,
@@ -13,8 +12,17 @@ import {
   isName,
 } from "@learn-sdn-hub/automata-core";
 
-import type { PoolSink, WorkerPool } from "./WorkerPool";
+import type { LobbyLimits } from "./config";
+import {
+  type Caller,
+  Lobby,
+  type LobbyRequest,
+  type LobbySessions,
+} from "./lobby/Lobby";
+import type { KeyedSerial } from "./lobby/serial";
+import type { EnterOutcome, PoolSink, WorkerPool } from "./WorkerPool";
 import type { Store } from "./store/Store";
+import type { PlayerInfo } from "./worker/messages";
 import { tokenMatches } from "./token";
 
 // The world server's main thread for game sessions (spec section 8.1).
@@ -24,11 +32,13 @@ import { tokenMatches } from "./token";
 // role } }; it carries the only identity the server trusts. A missing, late,
 // malformed or wrongly signed hello closes with 4401, without a Notice,
 // since the peer is not authenticated. After it come the browser's frames,
-// all binary: Hello first, then lobby requests, answered here, and in-world
-// frames, passed undecoded to the world's worker.
+// all binary: Hello first, then lobby requests, answered by the Lobby, and
+// in-world frames, passed undecoded to the world's worker.
 //
 // One session per user (#181): a newer session replaces the older one,
-// which gets Notice{session.replaced} and closes with 4409.
+// which gets Notice{session.replaced} and closes with 4409. A session that
+// is kicked or banned from its world, or whose world is deleted, gets a
+// Notice and is back in the lobby, still connected (#187).
 
 const CLOSE_GOING_AWAY = 1001;
 const CLOSE_PROTOCOL_ERROR = 1002;
@@ -43,7 +53,10 @@ export interface HostOptions {
   internalToken: string;
   store: Store;
   pool: WorkerPool;
+  limits: LobbyLimits;
+  serial?: KeyedSerial; // shared with the purge job
   helloTimeoutMs?: number;
+  now?: () => Date; // for the lobby's tests
 }
 
 // the identity from the platform JWT, as the proxy sends it (#179)
@@ -76,10 +89,11 @@ function bytesOf(data: WebSocket.RawData): Uint8Array {
   return data instanceof ArrayBuffer ? new Uint8Array(data) : data;
 }
 
-export class Host implements PoolSink {
+export class Host implements PoolSink, LobbySessions {
   private readonly internalToken: string;
   private readonly store: Store;
   private readonly pool: WorkerPool;
+  private readonly lobby: Lobby;
   private readonly helloTimeoutMs: number;
 
   private nextSessionId = 1;
@@ -92,6 +106,14 @@ export class Host implements PoolSink {
     this.store = options.store;
     this.pool = options.pool;
     this.helloTimeoutMs = options.helloTimeoutMs ?? DEFAULT_HELLO_TIMEOUT_MS;
+    this.lobby = new Lobby({
+      store: options.store,
+      worlds: options.pool,
+      sessions: this,
+      limits: options.limits,
+      serial: options.serial,
+      now: options.now,
+    });
     this.pool.connect(this);
   }
 
@@ -161,6 +183,45 @@ export class Host implements PoolSink {
       if (session?.worldId !== worldId) continue;
       session.worldId = null; // the world is gone; nothing to leave
       this.end(session, CLOSE_INTERNAL_ERROR);
+    }
+  }
+
+  // --- LobbySessions ----------------------------------------------------------
+
+  playersIn(worldId: string, exceptSessionId: number): number {
+    const self = this.sessions.get(exceptSessionId);
+    return this.pool.playerCount(worldId) - (self?.worldId === worldId ? 1 : 0);
+  }
+
+  async enter(
+    sessionId: number,
+    worldId: string,
+    player: PlayerInfo,
+  ): Promise<EnterOutcome> {
+    const session = this.sessions.get(sessionId);
+    if (session === undefined || session.closed) return "server.unavailable";
+
+    this.leaveWorld(session);
+    const outcome = await this.pool.enter(worldId, session.id, player);
+    if (outcome === "ok") {
+      if (session.closed) this.pool.leave(worldId, session.id);
+      else session.worldId = worldId;
+    }
+    return outcome;
+  }
+
+  remove(userId: string, worldId: string, notice: ReasonCode | null): void {
+    const session = this.sessionsByUser.get(userId);
+    if (session?.worldId !== worldId) return;
+    this.leaveWorld(session);
+    if (notice !== null) this.send(session, { type: "Notice", code: notice });
+  }
+
+  removeAll(worldId: string, notice: ReasonCode): void {
+    for (const session of this.sessions.values()) {
+      if (session.worldId !== worldId) continue;
+      this.leaveWorld(session);
+      this.send(session, { type: "Notice", code: notice });
     }
   }
 
@@ -302,22 +363,49 @@ export class Host implements PoolSink {
         type: "Hello",
         protocolVersion: AUTOMATA_PROTOCOL_VERSION,
       });
+      this.queue(session, "display name check", () =>
+        this.askForDisplayName(session),
+      );
       return;
     }
 
     // once greeted, only control tags get here: every one is a request
     const request = message as ControlMessage;
-    session.requests = session.requests.then(() =>
-      this.request(session, request).catch((err: unknown) => {
-        console.error(
-          `[automata] session ${session.id}: ${request.type} failed:`,
-          err instanceof Error ? err.message : err,
-        );
+    this.queue(session, request.type, () => this.request(session, request), {
+      onError: () => {
         if ("requestId" in request) {
           this.result(session, request.requestId, "server.unavailable");
         }
+      },
+    });
+  }
+
+  // runs one after another per session; a failure is logged (and answered
+  // by onError), never thrown
+  private queue(
+    session: Session,
+    what: string,
+    work: () => Promise<void>,
+    { onError }: { onError?: () => void } = {},
+  ): void {
+    session.requests = session.requests.then(() =>
+      work().catch((err: unknown) => {
+        console.error(
+          `[automata] session ${session.id}: ${what} failed:`,
+          err instanceof Error ? err.message : err,
+        );
+        onError?.();
       }),
     );
+  }
+
+  // the first start: the client asks for a display name when told it has
+  // none (#108, #182)
+  private async askForDisplayName(session: Session): Promise<void> {
+    const profile = await this.store.getProfile(session.user.id);
+    if (profile === null || !isName(profile.displayName)) {
+      this.send(session, { type: "Notice", code: "displayName.required" });
+    }
   }
 
   // --- lobby -----------------------------------------------------------------
@@ -328,57 +416,19 @@ export class Host implements PoolSink {
   ): Promise<void> {
     if (session.closed) return;
 
-    switch (message.type) {
-      case "EnterWorld":
-        await this.enterWorld(session, message);
-        return;
-      case "LeaveWorld":
-        this.leaveWorld(session);
-        this.result(session, message.requestId, "ok");
-        return;
-      default:
-        // the other lobby requests come with Stage 1 Task 6 (lobby/Lobby.ts);
-        // until then they are refused
-        if ("requestId" in message) {
-          this.result(session, message.requestId, "permission.denied");
-        }
-    }
-  }
-
-  // Stage 1 Task 6 adds the entry rules: members only, platform admins
-  // always, bans, world.full
-  private async enterWorld(
-    session: Session,
-    message: EnterWorld,
-  ): Promise<void> {
-    const { requestId, worldId } = message;
-
-    const world = await this.store.getWorld(worldId);
-    if (world === null) {
-      this.result(session, requestId, "world.notFound");
+    if (message.type === "LeaveWorld") {
+      this.leaveWorld(session);
+      this.result(session, message.requestId, "ok");
       return;
     }
-    // #182: never a username in place of a display name (#108)
-    const profile = await this.store.getProfile(session.user.id);
-    if (profile === null || !isName(profile.displayName)) {
-      this.result(session, requestId, "displayName.required");
-      return;
-    }
-    if (session.closed) return;
-
-    this.leaveWorld(session);
-    const outcome = await this.pool.enter(worldId, session.id, {
+    const caller: Caller = {
+      sessionId: session.id,
       userId: session.user.id,
-      displayName: profile.displayName,
-    });
-    if (outcome === "ok") {
-      if (session.closed) {
-        this.pool.leave(worldId, session.id);
-        return;
-      }
-      session.worldId = worldId;
-    }
-    this.result(session, requestId, outcome);
+      platformAdmin: session.user.role === "admin",
+    };
+    // the client messages left are the lobby's requests (isClientMessage)
+    const answer = await this.lobby.handle(caller, message as LobbyRequest);
+    this.send(session, answer);
   }
 
   private leaveWorld(session: Session): void {

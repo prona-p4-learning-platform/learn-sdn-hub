@@ -17,7 +17,13 @@ type Call =
       worldId: string;
       changes: WorldChanges;
     }
+  | { id: number; method: "removeWorld"; worldId: string }
+  | { id: number; method: "worldsOfMember"; userId: string }
+  | { id: number; method: "publicWorlds" }
+  | { id: number; method: "worldByInvite"; code: string }
+  | { id: number; method: "deletedBefore"; cutoff: Date }
   | { id: number; method: "getProfile"; userId: string }
+  | { id: number; method: "getProfiles"; userIds: readonly string[] }
   | { id: number; method: "putProfile"; profile: ProfileRecord };
 
 // Omit applied to each member of a union
@@ -34,8 +40,20 @@ function perform(store: Store, call: Call): Promise<unknown> {
       return store.insertWorld(call.world);
     case "updateWorld":
       return store.updateWorld(call.worldId, call.changes);
+    case "removeWorld":
+      return store.removeWorld(call.worldId);
+    case "worldsOfMember":
+      return store.worldsOfMember(call.userId);
+    case "publicWorlds":
+      return store.publicWorlds();
+    case "worldByInvite":
+      return store.worldByInvite(call.code);
+    case "deletedBefore":
+      return store.deletedBefore(call.cutoff);
     case "getProfile":
       return store.getProfile(call.userId);
+    case "getProfiles":
+      return store.getProfiles(call.userIds);
     case "putProfile":
       return store.putProfile(call.profile);
   }
@@ -96,11 +114,42 @@ export class PortStore implements Store {
     await this.call({ method: "updateWorld", worldId, changes });
   }
 
+  async removeWorld(worldId: string): Promise<void> {
+    await this.call({ method: "removeWorld", worldId });
+  }
+
+  worldsOfMember(userId: string): Promise<WorldRecord[]> {
+    return this.call({ method: "worldsOfMember", userId }) as Promise<
+      WorldRecord[]
+    >;
+  }
+
+  publicWorlds(): Promise<WorldRecord[]> {
+    return this.call({ method: "publicWorlds" }) as Promise<WorldRecord[]>;
+  }
+
+  worldByInvite(code: string): Promise<WorldRecord | null> {
+    return this.call({
+      method: "worldByInvite",
+      code,
+    }) as Promise<WorldRecord | null>;
+  }
+
+  deletedBefore(cutoff: Date): Promise<string[]> {
+    return this.call({ method: "deletedBefore", cutoff }) as Promise<string[]>;
+  }
+
   getProfile(userId: string): Promise<ProfileRecord | null> {
     return this.call({
       method: "getProfile",
       userId,
     }) as Promise<ProfileRecord | null>;
+  }
+
+  getProfiles(userIds: readonly string[]): Promise<ProfileRecord[]> {
+    return this.call({ method: "getProfiles", userIds }) as Promise<
+      ProfileRecord[]
+    >;
   }
 
   async putProfile(profile: ProfileRecord): Promise<void> {

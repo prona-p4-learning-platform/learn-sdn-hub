@@ -123,7 +123,7 @@ The internal token never reaches the browser or a log line (checked by grep in S
 
 - **Framing:** binary WebSocket frames, little-endian, `u8` type tag + payload. Tags `0x00–0x3F`: control messages with a UTF-8 JSON payload, checked by guards in core. Tags `0x40–0xFF`: binary messages. Max frame 64 KiB. `Hello{protocolVersion}` first; a mismatch closes with a clear code.
 - **Session phases:** *lobby* (main menu) → `EnterWorld{worldId}` → *in world* → `LeaveWorld` back to the lobby.
-- **Lobby (control):** world lists (mine, public), create world (settings, #45), join with code, enter world, world settings, invite codes, members (kick, ban, unban, roles; addressed by world-scoped member ids, #177), transfer ownership, delete and restore (#44), display name (#108), user settings sync (#138).
+- **Lobby (control):** world lists (mine, public; at most 100 worlds each, #191), create world (settings, #45), join with code, enter world, world details and settings, invite codes, members (paged by 100, #191; kick, ban, unban, roles; addressed by world-scoped member ids, #177), quit a world (#186), transfer ownership, delete and restore (#44), display name (#108, rules #190), user settings sync (#138). A session removed from its world (kick, ban, deletion) gets a Notice and stays in the lobby (#187).
 - **In world (binary):** `Welcome`, `Move`, `PlayerStates` (10 Hz, quantized), `PositionCorrection`, `SubscribeRegions`, `RegionSnapshot`, `EntityAdded/Removed/Updated`, `MachineState`, `NetworkState`, `BeltSnapshot`, `ActionResult{seq, code}`.
 - **In world (control):** build, remove, configure, inventory moves, craft, gather, drop and pick up, team operations, chat and pings (#107), map markers, use item, respawn choice.
 - **Positions:** `i32` in 1/256 m (fits the 16 384 m radius); yaw `u16`.
@@ -143,7 +143,7 @@ The internal token never reaches the browser or a log line (checked by grep in S
 
 ### 8.3 Worlds, members and roles
 
-World metadata (#48): id (generated), name, owner, visibility (#42), settings fixed at creation plus `generatorVersion` (#23, #45, review B5), changeable settings (name, visibility, max players, building limits, items on death; #87, #139, #146), members with world-scoped member id (#177), world role and join time, admins with appointment time (#82), invite codes with creator, expiry and revoked flag (#26), bans by user id (#108), chat switch (#107), deletion state. Limits: worlds per user (`AUTOMATA_MAX_WORLDS_PER_USER`, default 3), server caps for radius, players and buildings.
+World metadata (#48): id (generated), name, owner, visibility (#42), settings fixed at creation plus `generatorVersion` (#23, #45, review B5; the preset shown in lists is derived from them, #189), changeable settings (name, visibility, max players, building limits, items on death; #87, #139, #146), members with world-scoped member id (#177), world role and join time, admins with appointment time (#82), invite codes with creator, expiry and revoked flag (#26; at most 50 active, #191), bans by user id (#108), chat switch (#107, with chat in a later stage), deletion state. Members join with a code, or by entering a public world (#184); a member can quit, the owner only after a transfer (#186). A deleted world stays in its members' list with its purge time until the purge (#188). Limits: worlds per user (`AUTOMATA_MAX_WORLDS_PER_USER`, default 3), server caps for radius, players and buildings.
 
 **B5, world parameter drift:** generation depends only on the stored settings and `generatorVersion`. A change to generation code bumps the version; existing worlds keep generating with their version's code path, or are migrated by a documented, deliberate step. Golden vectors per version pin this.
 
@@ -228,7 +228,7 @@ On unload a world stores measured per-entity rates over the last 60 s. On load, 
 ## 16. Moderation and administration
 
 - **In game:** world owner and world admins per GDD section 4 (#46, #82): invite codes, kick, ban, remove everything a banned player built, chat mute and switch, world settings, transfer, delete and restore; world overview with teams, phases, activity and statistics (#109).
-- **Platform admins:** join any world for moderation; a "Worlds" tab in `Administration.tsx` lists all worlds (owner, visibility, players, buildings, last activity) with transfer, delete and restore.
+- **Platform admins:** join any world for moderation, also full ones, without becoming members of private worlds (#184); world-admin rights in every world, and kick and ban against world admins and the owner, who stays owner (#185); a "Worlds" tab in `Administration.tsx` lists all worlds (owner, visibility, players, buildings, last activity) with transfer, delete and restore.
 
 ## 17. Configuration (documented in `README.md`)
 

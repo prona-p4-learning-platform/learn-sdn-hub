@@ -12,7 +12,7 @@ import {
 import { MongoClient } from "mongodb";
 
 import { WorldRuntime } from "../world/WorldRuntime";
-import type { Store } from "../store/Store";
+import type { Store, WorldChanges } from "../store/Store";
 import { MongoStore } from "../store/MongoStore";
 import { PortStore } from "../store/PortStore";
 import type { FromWorker, ToWorker } from "./messages";
@@ -59,6 +59,9 @@ export class WorldWorker {
         break;
       case "frame":
         this.frame(message.worldId, message.sessionId, message.frame);
+        break;
+      case "update":
+        void this.update(message.worldId, message.updateId, message.changes);
         break;
     }
   }
@@ -127,6 +130,27 @@ export class WorldWorker {
       }
     }
     this.post({ op: "unloaded", worldId });
+  }
+
+  // a lobby change of a loaded world's metadata, which this worker writes
+  // (#175). Stage 1's runtime keeps no metadata; later stages apply the
+  // changes to their running world here as well.
+  private async update(
+    worldId: string,
+    updateId: number,
+    changes: WorldChanges,
+  ): Promise<void> {
+    let ok = true;
+    try {
+      await this.store.updateWorld(worldId, changes);
+    } catch (err) {
+      ok = false;
+      console.error(
+        `[automata] world ${worldId}: writing a lobby change failed:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+    this.post({ op: "updated", worldId, updateId, ok });
   }
 
   // in-world frames arrive undecoded; anything but a client's Move (the

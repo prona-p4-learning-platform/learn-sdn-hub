@@ -40,6 +40,15 @@ const examples: ControlMessage[] = [
         preset: "standard",
         role: "owner",
       },
+      {
+        worldId: "w9",
+        name: "Gone Soon",
+        playerCount: 0,
+        maxPlayers: 32,
+        preset: "custom",
+        role: "player",
+        purgeAt: 1_767_225_600_000,
+      },
     ],
   },
   {
@@ -62,7 +71,7 @@ const examples: ControlMessage[] = [
     requestId: 6,
     name: "Class 3b",
     visibility: "private",
-    settings: { preset: "standard", seed: "Grüße", worldSize: 1 },
+    settings: { seed: "Grüße", worldSize: 2, deposits: 0 },
   },
   { type: "JoinWithCode", requestId: 7, code: "K7QF-2M9X-HT4P" },
   { type: "EnterWorld", requestId: 8, worldId: "w1" },
@@ -87,7 +96,7 @@ const examples: ControlMessage[] = [
     code: "K7QF-2M9X-HT4P",
   },
   { type: "ListInvites", requestId: 13, worldId: "w1" },
-  { type: "ListMembers", requestId: 14, worldId: "w1" },
+  { type: "ListMembers", requestId: 14, worldId: "w1", offset: 100 },
   {
     type: "SetWorldRole",
     requestId: 15,
@@ -112,10 +121,15 @@ const examples: ControlMessage[] = [
   },
   { type: "RestoreWorld", requestId: 21, worldId: "w1" },
   { type: "SetDisplayName", requestId: 22, name: "Jürgen Müßig" },
+  { type: "QuitWorld", requestId: 23, worldId: "w1" },
+  { type: "GetWorld", requestId: 24, worldId: "w1" },
 ];
 
 // optional top-level fields; every other field is required
-const optional: Partial<Record<ControlType, string[]>> = { Result: ["data"] };
+const optional: Partial<Record<ControlType, string[]>> = {
+  Result: ["data"],
+  ListMembers: ["offset"],
+};
 
 type Payload = Record<string, unknown>;
 
@@ -283,6 +297,25 @@ describe("control messages", () => {
       }
     });
 
+    it("pages ListMembers from an optional offset (#191)", () => {
+      const list = {
+        type: "ListMembers",
+        requestId: 1,
+        worldId: "w1",
+      } as const;
+
+      expect(check("ListMembers", payloadOf(list))).toEqual(list);
+      expect(check("ListMembers", withField(list, "offset", 0))).toEqual({
+        ...list,
+        offset: 0,
+      });
+      for (const offset of [-1, 1.5, 2 ** 32]) {
+        expect(check("ListMembers", withField(list, "offset", offset))).toBe(
+          null,
+        );
+      }
+    });
+
     it("lets SetWorldRole grant admin or player, never owner", () => {
       const setRole = {
         type: "SetWorldRole",
@@ -317,6 +350,9 @@ describe("control messages", () => {
         { ...world, name: "x".repeat(33) },
         { ...world, role: "king" },
         { ...world, playerCount: -1 },
+        { ...world, preset: "huge" },
+        { ...world, purgeAt: -1 },
+        { ...world, purgeAt: "soon" },
         { worldId: "w1", name: "World", playerCount: 1, maxPlayers: 32 },
       ]) {
         expect(
@@ -352,18 +388,39 @@ describe("control messages", () => {
       }
     });
 
-    it("takes creation settings as a flat object of integers and short strings", () => {
+    it("takes creation settings within core's bounds (#45)", () => {
       const create = examples[8];
-      const many = Object.fromEntries(
-        Array.from({ length: 17 }, (_value, i) => [`s${i}`, i]),
-      );
 
       for (const settings of [
+        {},
+        { seed: 0 },
+        { seed: 2 ** 32 - 1 },
+        { seed: "x".repeat(64) },
+        {
+          worldSize: 2,
+          relief: 0,
+          biomeSize: 2,
+          deposits: 0,
+          surfaceResources: 2,
+        },
+      ]) {
+        expect(
+          check("CreateWorld", withField(create, "settings", settings)),
+        ).toEqual({ ...create, settings });
+      }
+      for (const settings of [
         { nested: { a: 1 } },
-        { size: 1.5 },
+        { worldSize: 3 },
+        { relief: -1 },
+        { deposits: 1.5 },
+        { surfaceResources: "rich" },
+        { seed: 2 ** 32 },
+        { seed: -1 },
+        { seed: 1.5 },
         { seed: "x".repeat(65) },
+        { seed: "" },
         { seed: true },
-        many,
+        { preset: "standard" },
       ]) {
         expect(
           check("CreateWorld", withField(create, "settings", settings)),

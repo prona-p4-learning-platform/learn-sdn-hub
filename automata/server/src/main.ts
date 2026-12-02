@@ -3,6 +3,8 @@ import { AUTOMATA_PROTOCOL_VERSION } from "@learn-sdn-hub/automata-core";
 import { ConfigError, type ServerConfig, loadConfig } from "./config";
 import { Host } from "./Host";
 import { createInternalServer } from "./http";
+import { startPurgeJob } from "./jobs/purgeDeleted";
+import { KeyedSerial } from "./lobby/serial";
 import { WorkerPool, threadSpawner } from "./WorkerPool";
 import { MemoryStore } from "./store/MemoryStore";
 import { MongoStore } from "./store/MongoStore";
@@ -46,7 +48,20 @@ async function main(): Promise<void> {
         : { store },
     ),
   });
-  const host = new Host({ internalToken: config.internalToken, store, pool });
+  const serial = new KeyedSerial(); // one key per world, for lobby and purge
+  const host = new Host({
+    internalToken: config.internalToken,
+    store,
+    pool,
+    limits: config.limits,
+    serial,
+  });
+  const stopPurge = startPurgeJob({
+    store,
+    serial,
+    isLoaded: (worldId) => pool.isLoaded(worldId),
+    graceDays: config.limits.deleteGraceDays,
+  });
   const server = createInternalServer({
     internalToken: config.internalToken,
     onSession: (socket) => host.accept(socket),
@@ -57,6 +72,7 @@ async function main(): Promise<void> {
     if (stopping) return;
     stopping = true;
     console.log(`[automata] ${signal}: saving loaded worlds and stopping`);
+    stopPurge();
     server.close();
     host.closeAll();
     pool

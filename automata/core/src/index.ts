@@ -4,3 +4,4 @@
 export const AUTOMATA_PROTOCOL_VERSION = 1;
 
 export * from "./protocol";
+export * from "./world";

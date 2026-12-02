@@ -2,6 +2,7 @@ import { decodeMessage } from "@learn-sdn-hub/automata-core";
 
 import { WorkerPool, threadSpawner } from "../../src/WorkerPool";
 import { MongoStore } from "../../src/store/MongoStore";
+import { worldRecord } from "../fixtures";
 
 // a world worker thread with MongoDB: it opens its own client (spec
 // section 4) and writes its loaded world itself (#175)
@@ -31,15 +32,8 @@ async function waitFor(
 }
 
 it("loads a world from MongoDB and records lastActiveAt on unload", async () => {
-  const createdAt = new Date("2026-12-01T09:00:00Z");
-  await store.insertWorld({
-    worldId: "mongo-w1",
-    name: "Mongo",
-    ownerId: "alice",
-    visibility: "private",
-    createdAt,
-    lastActiveAt: createdAt,
-  });
+  const { createdAt } = worldRecord("mongo-w1", "alice");
+  await store.insertWorld(worldRecord("mongo-w1", "alice"));
 
   const types: string[] = [];
   pool = new WorkerPool({
@@ -62,6 +56,13 @@ it("loads a world from MongoDB and records lastActiveAt on unload", async () => 
     await pool.enter("mongo-w1", 1, { userId: "alice", displayName: "Alice" }),
   ).toBe("ok");
   await waitFor(() => types.includes("Welcome"), "Welcome");
+
+  // a lobby change of the loaded world: the worker writes it with its own
+  // client (#175)
+  await pool.write("mongo-w1", { name: "Renamed" }, () =>
+    Promise.reject(new Error("the main thread must not write")),
+  );
+  expect((await store.getWorld("mongo-w1"))?.name).toBe("Renamed");
 
   pool.leave("mongo-w1", 1);
   await waitFor(() => !pool?.isLoaded("mongo-w1"), "the idle unload");

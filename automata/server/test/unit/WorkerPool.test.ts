@@ -16,6 +16,7 @@ import type {
   ToWorker,
 } from "../../src/worker/messages";
 import { MemoryStore } from "../../src/store/MemoryStore";
+import { worldRecord } from "../fixtures";
 import { inProcessWorkers } from "./helpers/inProcessWorkers";
 
 // spec section 8.1 and 8.2: worlds load into the least-loaded worker, unload
@@ -33,6 +34,8 @@ class FakeWorker implements WorkerLike {
   loadOutcome: LoadOutcome = "ok";
   answerLoads = true;
   answerUnloads = true;
+  answerUpdates = true;
+  updateOk = true;
   terminated = false;
   private listener: (message: FromWorker) => void = () => {};
   private exitListener: (exitCode: number) => void = () => {};
@@ -48,6 +51,17 @@ class FakeWorker implements WorkerLike {
     if (message.op === "unload" && this.answerUnloads) {
       void Promise.resolve().then(() =>
         this.reply({ op: "unloaded", worldId: message.worldId }),
+      );
+    }
+    if (message.op === "update" && this.answerUpdates) {
+      const ok = this.updateOk;
+      void Promise.resolve().then(() =>
+        this.reply({
+          op: "updated",
+          worldId: message.worldId,
+          updateId: message.updateId,
+          ok,
+        }),
       );
     }
   }
@@ -85,7 +99,9 @@ class FakeWorker implements WorkerLike {
 
 let fakes: FakeWorker[];
 // settings for the fakes makePool spawns next
-let fakeDefaults: Partial<Pick<FakeWorker, "loadOutcome" | "answerLoads">>;
+let fakeDefaults: Partial<
+  Pick<FakeWorker, "loadOutcome" | "answerLoads" | "answerUpdates">
+>;
 let sink: {
   deliver: jest.Mock;
   malformed: jest.Mock;
@@ -363,6 +379,121 @@ describe("failures", () => {
   });
 });
 
+describe("lobby writes (#175)", () => {
+  function writeHere(): jest.Mock<Promise<void>, []> {
+    return jest.fn(() => Promise.resolve());
+  }
+
+  it("leaves the write of a world that is not loaded to the main thread", async () => {
+    const pool = makePool();
+    const here = writeHere();
+    await pool.write("w1", { name: "Renamed" }, here);
+
+    expect(here).toHaveBeenCalledTimes(1);
+    expect(fakes).toHaveLength(0);
+  });
+
+  it("hands the write of a loaded world to its worker", async () => {
+    const pool = makePool();
+    await pool.enter("w1", 1, alice);
+    const here = writeHere();
+    await pool.write("w1", { name: "Renamed" }, here);
+
+    expect(here).not.toHaveBeenCalled();
+    expect(fakes[0].posted[fakes[0].posted.length - 1]).toEqual({
+      op: "update",
+      worldId: "w1",
+      updateId: 1,
+      changes: { name: "Renamed" },
+    });
+  });
+
+  it("rejects when the worker could not write", async () => {
+    const pool = makePool();
+    await pool.enter("w1", 1, alice);
+    fakes[0].updateOk = false;
+
+    await expect(
+      pool.write("w1", { name: "Renamed" }, writeHere()),
+    ).rejects.toThrow(/did not write/);
+  });
+
+  it("rejects when the worker exits before it answered", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => {});
+    fakeDefaults = { answerUpdates: false };
+    const pool = makePool();
+    await pool.enter("w1", 1, alice);
+    const written = pool.write("w1", { name: "Renamed" }, writeHere());
+    await settle();
+    fakes[0].exit(1);
+
+    await expect(written).rejects.toThrow(/did not write/);
+  });
+
+  it("waits for a loading world, then hands the write to its worker", async () => {
+    fakeDefaults = { answerLoads: false };
+    const pool = makePool();
+    const entered = pool.enter("w1", 1, alice);
+    await settle();
+    const here = writeHere();
+    const written = pool.write("w1", { name: "Renamed" }, here);
+    await settle();
+    expect(fakes[0].ops()).toEqual(["load w1"]);
+
+    fakes[0].reply({ op: "loaded", worldId: "w1", outcome: "ok" });
+    await Promise.all([entered, written]);
+    expect(here).not.toHaveBeenCalled();
+    expect(fakes[0].ops()).toContain("update w1");
+  });
+
+  it("waits for an unloading world, then writes in the main thread", async () => {
+    jest.useFakeTimers({ doNotFake: ["setImmediate"] });
+    const pool = makePool();
+    await pool.enter("w1", 1, alice);
+    fakes[0].answerUnloads = false;
+    pool.leave("w1", 1);
+    jest.advanceTimersByTime(IDLE_MS);
+
+    const here = writeHere();
+    const written = pool.write("w1", { name: "Renamed" }, here);
+    await settle();
+    expect(here).not.toHaveBeenCalled();
+
+    fakes[0].reply({ op: "unloaded", worldId: "w1" });
+    await written;
+    expect(here).toHaveBeenCalledTimes(1);
+    expect(fakes[0].ops()).not.toContain("update w1");
+  });
+
+  it("starts no load while the main thread writes the world", async () => {
+    const pool = makePool();
+    let finish: () => void = () => {};
+    const written = pool.write(
+      "w1",
+      { name: "Renamed" },
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const entered = pool.enter("w1", 1, alice);
+    await settle();
+    expect(fakes).toHaveLength(0);
+
+    finish();
+    await written;
+    expect(await entered).toBe("ok");
+    expect(fakes[0].ops()).toEqual(["load w1", "join w1 #1"]);
+  });
+
+  it("counts the players of a world", async () => {
+    const pool = makePool();
+    expect(pool.playerCount("w1")).toBe(0);
+    await pool.enter("w1", 1, alice);
+    await pool.enter("w1", 2, bob);
+    pool.leave("w1", 1);
+
+    expect(pool.playerCount("w1")).toBe(1);
+  });
+});
+
 describe("closing", () => {
   it("unloads every world, terminates the workers and refuses new entries", async () => {
     const pool = makePool({ size: 2 });
@@ -391,14 +522,7 @@ describe("with in-process workers", () => {
       now: new Date("2026-12-02T10:00:00Z"),
     });
     const store = new MemoryStore();
-    await store.insertWorld({
-      worldId: "w1",
-      name: "One",
-      ownerId: "alice",
-      visibility: "private",
-      createdAt: new Date("2026-12-01T09:00:00Z"),
-      lastActiveAt: new Date("2026-12-01T09:00:00Z"),
-    });
+    await store.insertWorld(worldRecord("w1", "alice"));
     workers = inProcessWorkers(store);
     const pool = makePool({ size: 1, spawn: workers.spawn });
 
@@ -419,15 +543,8 @@ describe("with in-process workers", () => {
 describe("with a worker thread", () => {
   it("routes through a MessagePort, and the worker writes its world (#175)", async () => {
     const store = new MemoryStore();
-    const createdAt = new Date("2026-12-01T09:00:00Z");
-    await store.insertWorld({
-      worldId: "w1",
-      name: "One",
-      ownerId: "alice",
-      visibility: "private",
-      createdAt,
-      lastActiveAt: createdAt,
-    });
+    const { createdAt } = worldRecord("w1", "alice");
+    await store.insertWorld(worldRecord("w1", "alice"));
     const delivered: { sessionIds: readonly number[]; message: Message }[] = [];
     const pool = makePool({
       size: 1,
@@ -459,6 +576,12 @@ describe("with a worker thread", () => {
         ),
       "PlayerStates with the move",
     );
+
+    // a lobby change goes through the worker, which writes it over its port
+    const writeHere = jest.fn(() => Promise.resolve());
+    await pool.write("w1", { name: "Renamed" }, writeHere);
+    expect(writeHere).not.toHaveBeenCalled();
+    expect((await store.getWorld("w1"))?.name).toBe("Renamed");
 
     pool.leave("w1", 1);
     await waitFor(() => !pool.isLoaded("w1"), "the idle unload");

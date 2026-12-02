@@ -1,6 +1,7 @@
 import { MongoClient } from "mongodb";
 
 import { MongoStore } from "../../src/store/MongoStore";
+import { worldRecord } from "../fixtures";
 import { describeStoreContract } from "../storeContract";
 
 // the store with MONGODB_URL (spec section 8.4, #169), against the MongoDB
@@ -40,29 +41,31 @@ describe("MongoStore", () => {
 
   it("keeps worlds in automata_worlds, keyed by world id", async () => {
     const store = await makeStore();
-    const createdAt = new Date("2026-12-01T09:00:00Z");
-    await store.insertWorld({
-      worldId: "w1",
-      name: "Schmiede",
-      ownerId: "alice",
-      visibility: "public",
-      createdAt,
-      lastActiveAt: createdAt,
-    });
+    const { worldId: _worldId, ...rest } = worldRecord("w1", "alice");
+    await store.insertWorld(worldRecord("w1", "alice"));
 
     expect(
       await client
         .db()
         .collection("automata_worlds")
         .findOne({ _id: "w1" } as object),
-    ).toEqual({
-      _id: "w1",
-      name: "Schmiede",
-      ownerId: "alice",
-      visibility: "public",
-      createdAt,
-      lastActiveAt: createdAt,
-    });
+    ).toEqual({ _id: "w1", ...rest });
+  });
+
+  it("indexes the lobby's queries", async () => {
+    await makeStore();
+    const keys = (
+      await client.db().collection("automata_worlds").indexes()
+    ).map((index) => index.key);
+
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        { "members.userId": 1 },
+        { "invites.code": 1 },
+        { visibility: 1, deletedAt: 1 },
+        { deletedAt: 1 },
+      ]),
+    );
   });
 
   it("keeps profiles in automata_profiles, keyed by user id", async () => {

@@ -6,9 +6,10 @@
 // for ListWorlds, a WorldList) carrying the same requestId.
 
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
+import { type PresetLabel, isPresetLabel } from "../world/presets";
+import { type WorldSettingsInput, settingsInput } from "../world/settings";
 import { type ReasonCode, isReasonCode } from "./codes";
 import {
-  MAX_NAME_LENGTH,
   U16_MAX,
   U32_MAX,
   isId,
@@ -17,7 +18,6 @@ import {
   isName,
   isRecord,
   isRequestId,
-  isText,
 } from "./fields";
 import {
   type MessageType,
@@ -61,14 +61,18 @@ export interface Result {
 
 // --- lobby -----------------------------------------------------------------
 
-// public lists show no usernames (#42); role only in the "mine" list
+// public lists show no usernames (#42); role only in the "mine" list, and
+// purgeAt (ms since the epoch) only there for a deleted world, which its
+// members see until the purge and its owner can restore (#44, #188). A list
+// holds at most 100 worlds (#191).
 export interface WorldSummary {
   worldId: string;
   name: string;
   playerCount: number;
   maxPlayers: number;
-  preset: string;
+  preset: PresetLabel;
   role?: WorldRole;
+  purgeAt?: number;
 }
 
 export interface ListWorlds {
@@ -84,11 +88,8 @@ export interface WorldList {
   worlds: WorldSummary[];
 }
 
-// the generation settings of #45: their fields and bounds come with
-// core/src/world/settings.ts (Stage 1 Task 6); until then a flat object of
-// integers and short strings
-export type WorldSettingsInput = { [key: string]: number | string };
-
+// the generation settings of #45, checked against core's bounds
+// (world/settings.ts); the server applies its own caps
 export interface CreateWorld {
   type: "CreateWorld";
   requestId: number;
@@ -157,10 +158,12 @@ export interface ListInvites {
   worldId: string;
 }
 
+// members and banned users, 100 per page from offset (#191)
 export interface ListMembers {
   type: "ListMembers";
   requestId: number;
   worldId: string;
+  offset?: number;
 }
 
 // members are addressed by their world-scoped member id, never by the
@@ -215,11 +218,27 @@ export interface RestoreWorld {
   worldId: string;
 }
 
-// length here; character rules with the lobby (#108, Stage 1 Task 6)
+// length here; the character rules (world/names.ts) are the lobby's, which
+// answers name.invalid (#108, #190); the same for world names
 export interface SetDisplayName {
   type: "SetDisplayName";
   requestId: number;
   name: string;
+}
+
+// ends the caller's own membership; the owner must transfer first (#186)
+export interface QuitWorld {
+  type: "QuitWorld";
+  requestId: number;
+  worldId: string;
+}
+
+// a world's details for its members (settings dialog); Result data is
+// WorldDetails (lobbyData.ts)
+export interface GetWorld {
+  type: "GetWorld";
+  requestId: number;
+  worldId: string;
 }
 
 export type ControlMessage =
@@ -244,7 +263,9 @@ export type ControlMessage =
   | TransferOwnership
   | DeleteWorld
   | RestoreWorld
-  | SetDisplayName;
+  | SetDisplayName
+  | QuitWorld
+  | GetWorld;
 
 export type ControlType = ControlMessage["type"];
 
@@ -256,11 +277,9 @@ export type ControlGuard<T extends ControlType> = (
 
 // --- field checks ------------------------------------------------------------
 
-const MAX_SETTINGS_ENTRIES = 16;
-const MAX_SETTING_TEXT_LENGTH = 64;
-const MAX_PRESET_LENGTH = 16;
+const MAX_TIME = Number.MAX_SAFE_INTEGER; // ms since the epoch
 
-function isOneOf<T extends string>(
+export function isOneOf<T extends string>(
   value: unknown,
   options: readonly T[],
 ): value is T {
@@ -269,14 +288,20 @@ function isOneOf<T extends string>(
   );
 }
 
-const isVisibility = (value: unknown): value is Visibility =>
-  isOneOf(value, ["public", "private"] as const);
-
 const isScope = (value: unknown): value is WorldListScope =>
   isOneOf(value, ["mine", "public"] as const);
 
-const isWorldRole = (value: unknown): value is WorldRole =>
+export const isVisibility = (value: unknown): value is Visibility =>
+  isOneOf(value, ["public", "private"] as const);
+
+export const isWorldRole = (value: unknown): value is WorldRole =>
   isOneOf(value, ["owner", "admin", "player"] as const);
+
+export const isItemsOnDeath = (value: unknown): value is ItemsOnDeath =>
+  isOneOf(value, ["deathCrate", "keepEverything"] as const);
+
+export const isTime = (value: unknown): value is number =>
+  isInteger(value, 0, MAX_TIME);
 
 function summary(value: unknown): WorldSummary | null {
   if (
@@ -285,8 +310,9 @@ function summary(value: unknown): WorldSummary | null {
     !isName(value.name) ||
     !isInteger(value.playerCount, 0, U16_MAX) ||
     !isInteger(value.maxPlayers, 0, U16_MAX) ||
-    !isText(value.preset, MAX_PRESET_LENGTH) ||
-    (value.role !== undefined && !isWorldRole(value.role))
+    !isPresetLabel(value.preset) ||
+    (value.role !== undefined && !isWorldRole(value.role)) ||
+    (value.purgeAt !== undefined && !isTime(value.purgeAt))
   ) {
     return null;
   }
@@ -298,29 +324,11 @@ function summary(value: unknown): WorldSummary | null {
     preset: value.preset,
   };
   if (isWorldRole(value.role)) world.role = value.role;
+  if (isTime(value.purgeAt)) world.purgeAt = value.purgeAt;
   return world;
 }
 
-function settingsInput(value: unknown): WorldSettingsInput | null {
-  if (!isRecord(value)) return null;
-  const entries = Object.entries(value);
-  if (entries.length > MAX_SETTINGS_ENTRIES) return null;
-
-  const settings: WorldSettingsInput = {};
-  for (const [key, setting] of entries) {
-    if (!isText(key, MAX_NAME_LENGTH)) return null;
-    if (typeof setting === "number" && Number.isSafeInteger(setting)) {
-      settings[key] = setting;
-    } else if (isText(setting, MAX_SETTING_TEXT_LENGTH)) {
-      settings[key] = setting;
-    } else {
-      return null;
-    }
-  }
-  return settings;
-}
-
-function buildingLimits(value: unknown): BuildingLimits | null {
+export function buildingLimits(value: unknown): BuildingLimits | null {
   if (!isRecord(value)) return null;
   const limits: BuildingLimits = {};
   for (const key of ["perPlayer", "perTeam", "perWorld"] as const) {
@@ -354,11 +362,7 @@ function settingsChanges(value: unknown): WorldSettingsChanges | null {
     changes.buildingLimits = limits;
   }
   if (value.itemsOnDeath !== undefined) {
-    if (
-      !isOneOf(value.itemsOnDeath, ["deathCrate", "keepEverything"] as const)
-    ) {
-      return null;
-    }
+    if (!isItemsOnDeath(value.itemsOnDeath)) return null;
     changes.itemsOnDeath = value.itemsOnDeath;
   }
 
@@ -527,7 +531,15 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
       : null,
 
   ListInvites: worldRequest("ListInvites"),
-  ListMembers: worldRequest("ListMembers"),
+
+  ListMembers: (value) => {
+    const request = worldRequest("ListMembers")(value);
+    if (!request || !isRecord(value)) return null;
+    if (value.offset === undefined) return request;
+    return isInteger(value.offset, 0, U32_MAX)
+      ? { ...request, offset: value.offset }
+      : null;
+  },
 
   SetWorldRole: (value) => {
     const request = memberRequest("SetWorldRole")(value);
@@ -562,6 +574,9 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
     isRecord(value) && isRequestId(value.requestId) && isName(value.name)
       ? { type: "SetDisplayName", requestId: value.requestId, name: value.name }
       : null,
+
+  QuitWorld: worldRequest("QuitWorld"),
+  GetWorld: worldRequest("GetWorld"),
 };
 
 function guardFor(

@@ -30,9 +30,17 @@ export class MongoStore implements Store {
     this.profiles = db.collection<ProfileDocument>("automata_profiles");
   }
 
-  // connects first, so a wrong URL fails at startup
+  // connects first, so a wrong URL fails at startup, and creates the indexes
+  // of the lobby's queries (main thread only; workers use the constructor)
   static async connect(url: string): Promise<MongoStore> {
-    return new MongoStore(await MongoClient.connect(url));
+    const store = new MongoStore(await MongoClient.connect(url));
+    await store.worlds.createIndexes([
+      { key: { "members.userId": 1 } },
+      { key: { "invites.code": 1 } },
+      { key: { visibility: 1, deletedAt: 1 } },
+      { key: { deletedAt: 1 } },
+    ]);
+    return store;
   }
 
   async getWorld(worldId: string): Promise<WorldRecord | null> {
@@ -50,11 +58,55 @@ export class MongoStore implements Store {
     await this.worlds.updateOne({ _id: worldId }, { $set: defined });
   }
 
+  async removeWorld(worldId: string): Promise<void> {
+    await this.worlds.deleteOne({ _id: worldId });
+  }
+
+  async worldsOfMember(userId: string): Promise<WorldRecord[]> {
+    const documents = await this.worlds
+      .find({ "members.userId": userId })
+      .toArray();
+    return documents.map(toWorld);
+  }
+
+  async publicWorlds(): Promise<WorldRecord[]> {
+    const documents = await this.worlds
+      .find({ visibility: "public", deletedAt: null })
+      .toArray();
+    return documents.map(toWorld);
+  }
+
+  async worldByInvite(code: string): Promise<WorldRecord | null> {
+    const document = await this.worlds.findOne({ "invites.code": code });
+    return document ? toWorld(document) : null;
+  }
+
+  async deletedBefore(cutoff: Date): Promise<string[]> {
+    const documents = await this.worlds
+      .find(
+        { deletedAt: { $ne: null, $lt: cutoff } },
+        { projection: { _id: 1 } },
+      )
+      .toArray();
+    return documents.map((document) => document._id);
+  }
+
   async getProfile(userId: string): Promise<ProfileRecord | null> {
     const document = await this.profiles.findOne({ _id: userId });
     return document
       ? { userId: document._id, displayName: document.displayName }
       : null;
+  }
+
+  async getProfiles(userIds: readonly string[]): Promise<ProfileRecord[]> {
+    if (userIds.length === 0) return [];
+    const documents = await this.profiles
+      .find({ _id: { $in: [...new Set(userIds)] } })
+      .toArray();
+    return documents.map((document) => ({
+      userId: document._id,
+      displayName: document.displayName,
+    }));
   }
 
   async putProfile({ userId, ...rest }: ProfileRecord): Promise<void> {

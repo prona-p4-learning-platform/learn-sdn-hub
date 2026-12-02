@@ -1,7 +1,7 @@
 import { availableParallelism } from "node:os";
+import { U16_MAX, U32_MAX, WORLD_RADII } from "@learn-sdn-hub/automata-core";
 
-// The world server's environment (spec section 17). Stage 1 Task 6 adds the
-// lobby's limits.
+// The world server's environment (spec section 17).
 export interface ServerConfig {
   internalToken: string; // AUTOMATA_INTERNAL_TOKEN, shared with the backend
   port: number; // AUTOMATA_PORT
@@ -9,6 +9,16 @@ export interface ServerConfig {
   workers: number; // AUTOMATA_WORKERS
   idleUnloadMinutes: number; // AUTOMATA_IDLE_UNLOAD_MINUTES
   maxLoadedWorlds: number; // AUTOMATA_MAX_LOADED_WORLDS
+  limits: LobbyLimits;
+}
+
+// the lobby's caps (#23, #44, #87, #139)
+export interface LobbyLimits {
+  maxWorldsPerUser: number; // AUTOMATA_MAX_WORLDS_PER_USER
+  maxWorldRadius: number; // AUTOMATA_MAX_WORLD_RADIUS, in metres
+  maxPlayersPerWorld: number; // AUTOMATA_MAX_PLAYERS_PER_WORLD
+  maxBuildingsPerWorld: number; // AUTOMATA_MAX_BUILDINGS_PER_WORLD
+  deleteGraceDays: number; // AUTOMATA_DELETE_GRACE_DAYS
 }
 
 export class ConfigError extends Error {
@@ -70,5 +80,38 @@ export function loadConfig(
       7 * 24 * 60,
     ),
     maxLoadedWorlds: integer(env, "AUTOMATA_MAX_LOADED_WORLDS", 50, 1, 100_000),
+    limits: {
+      maxWorldsPerUser: integer(
+        env,
+        "AUTOMATA_MAX_WORLDS_PER_USER",
+        3,
+        1,
+        1000,
+      ),
+      // from the smallest to the largest world size (#95)
+      maxWorldRadius: integer(
+        env,
+        "AUTOMATA_MAX_WORLD_RADIUS",
+        WORLD_RADII[WORLD_RADII.length - 1],
+        WORLD_RADII[0],
+        WORLD_RADII[WORLD_RADII.length - 1],
+      ),
+      // the protocol carries player counts as u16
+      maxPlayersPerWorld: integer(
+        env,
+        "AUTOMATA_MAX_PLAYERS_PER_WORLD",
+        64,
+        1,
+        U16_MAX,
+      ),
+      maxBuildingsPerWorld: integer(
+        env,
+        "AUTOMATA_MAX_BUILDINGS_PER_WORLD",
+        20_000,
+        1,
+        U32_MAX,
+      ),
+      deleteGraceDays: integer(env, "AUTOMATA_DELETE_GRACE_DAYS", 7, 0, 365),
+    },
   };
 }
