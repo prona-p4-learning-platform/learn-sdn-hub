@@ -8,6 +8,8 @@ import RemoteDesktopHandler from "./RemoteDesktopHandler";
 import { TokenPayload } from "../authentication/AuthenticationMiddleware";
 import jwt from "jsonwebtoken";
 import SheetHandler from "./SheetHandler";
+import GameHandler from "./GameHandler";
+import { AuthenticationProvider } from "../authentication/AuthenticationProvider";
 
 type WebsocketPathParams = {
   environment: string;
@@ -28,6 +30,10 @@ type SheetPathParams = {
   environment: string;
 };
 
+type GamePathParams = {
+  assignment: string;
+};
+
 const envMatcher = match<WebsocketPathParams>(
   "/ws/environment/:environment/type/:type",
 );
@@ -40,8 +46,12 @@ const rdMatcher = match<RDPathParams>(
 const sheetMatcher = match<SheetPathParams>(
   "/ws/environment/:environment/labsheet",
 )
+const gameMatcher = match<GamePathParams>("/ws/game/:assignment");
 
-export default function wrapWSWithExpressApp(server: Server): void {
+export default function wrapWSWithExpressApp(
+  server: Server,
+  authProviders: AuthenticationProvider[],
+): void {
   const wss = new WebSocket.Server({ server });
   wss.on("connection", function (ws, request) {
     ws.once("message", (message) => {
@@ -74,6 +84,7 @@ export default function wrapWSWithExpressApp(server: Server): void {
           const lspMatchResult = lsMatcher(path);
           const rdMatchResult = rdMatcher(path);
           const sheetMatchResult = sheetMatcher(path);
+          const gameMatchResult = gameMatcher(path);
 
           if (envMatchResult !== false) {
             const { environment, type } = envMatchResult.params;
@@ -95,6 +106,9 @@ export default function wrapWSWithExpressApp(server: Server): void {
           } else if (sheetMatchResult !== false) {
             const { environment } = sheetMatchResult.params;
             SheetHandler(ws, environment);
+          } else if (gameMatchResult !== false) {
+            const { assignment } = gameMatchResult.params;
+            GameHandler(ws, user, assignment, authProviders);
           }
           else {
             ws.send("No route handler.");

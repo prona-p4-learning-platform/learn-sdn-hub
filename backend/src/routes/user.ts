@@ -8,6 +8,7 @@ import authenticationMiddleware, {
 import { Persister } from "../database/Persister";
 import { LoginError, userService } from "../service/user.service";
 import { EnvironmentResponse } from "../Environment";
+import { getVisibleAssignments } from "../game/gameAccess";
 
 const authValidator = celebrate({
   [Segments.BODY]: Joi.object({
@@ -40,21 +41,9 @@ export default (
   const router = Router();
 
   router.get("/assignments", authenticationMiddleware, (req, res) => {
-    const getAssignments = async () => {
-      const reqWithUser = req as RequestWithUser;
-      const loggedInUser = reqWithUser.user.username;
-      let tempAssignmentMap = new Map(environments);
+    const reqWithUser = req as RequestWithUser;
 
-      for (const authProvider of authProviders) {
-        tempAssignmentMap = await authProvider.filterAssignmentList(
-          loggedInUser,
-          tempAssignmentMap,
-        );
-      }
-      return tempAssignmentMap;
-    };
-
-    getAssignments()
+    getVisibleAssignments(reqWithUser.user.username, authProviders)
       .then((map) => {
         // return list splitted by kubernetes assignments and other assignments
         const assignments: EnvironmentResponse[] = [];

@@ -3,6 +3,7 @@ import express, { Express, Router } from "express";
 import cors from "cors";
 import { errors } from "celebrate";
 import WSSetupFunction from "./websocket";
+import { AuthenticationProvider } from "./authentication/AuthenticationProvider";
 
 // Centralized config with defaults
 const CONFIG = {
@@ -26,12 +27,15 @@ export function createApp(apiRouter: Router): Express {
   return app;
 }
 
-export function startServer(apiRouter: Router): void {
+export function startServer(
+  apiRouter: Router,
+  authProviders: AuthenticationProvider[],
+): void {
   const app = createApp(apiRouter);
   const server = http.createServer(app);
 
   // Attach WebSocket server
-  WSSetupFunction(server);
+  WSSetupFunction(server, authProviders);
 
   server.listen(CONFIG.port, () => {
     console.log(`HTTP Server listening on port ${CONFIG.port}`);

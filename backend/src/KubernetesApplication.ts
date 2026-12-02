@@ -61,13 +61,14 @@ async function startApplication() {
     }
   }
 
+  const authProviders = [new MongoDBAuthenticationProvider(persister)]
   const apiRouter = api(
     persister,
-    [new MongoDBAuthenticationProvider(persister)],
+    authProviders,
     new K8sProvider(),
   )
 
-  startServer(apiRouter)
+  startServer(apiRouter, authProviders)
 }
 
 startApplication().catch((err) => {

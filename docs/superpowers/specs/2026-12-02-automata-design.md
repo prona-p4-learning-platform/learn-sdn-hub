@@ -113,8 +113,8 @@ Root `package.json` workspaces become `["backend", "frontend", "automata/core", 
 
 1. The browser opens `WS /ws/game/:assignment` and sends the existing text handshake `auth <jwt>` (`websocket/index.ts`).
 2. `GameHandler` checks: the assignment exists and is `type: "game"`; it is in the user's **filtered assignment list** (the auth-provider chain of `GET /api/user/assignments`, extracted into one shared function, review A4). Otherwise: close with a reason code.
-3. It opens the upstream WS to `AUTOMATA_SERVER_URL` and sends the internal hello `{ token: AUTOMATA_INTERNAL_TOKEN, user: { id, username, role } }` from the verified JWT, never from browser input. The world server trusts only this hello.
-4. **Proxy limits (review B8):** browser frames are buffered until the upstream is open (at most 64 KiB in total, then close); frames larger than 64 KiB close the connection (the shared `WebSocket.Server` keeps ws's default `maxPayload`, so the handler checks each frame); `bufferedAmount` above 1 MiB on either side closes both; either side closing closes the other.
+3. It opens the upstream WS to `AUTOMATA_SERVER_URL` + `internal/session` and sends the internal hello `{ token: AUTOMATA_INTERNAL_TOKEN, user: { id, username, role } }` from the verified JWT, never from browser input; the platform JWT has no id, so the username is the id (#179). The world server trusts only this hello.
+4. **Proxy limits (review B8):** browser frames are buffered until the upstream is open (at most 64 KiB in total, then close); frames larger than 64 KiB close the connection (the shared `WebSocket.Server` keeps ws's default `maxPayload`, so the handler checks each frame); `bufferedAmount` above 1 MiB on either side closes both; either side closing closes the other. Frame types, refusal and close codes: #180.
 5. Platform admins (`role: "admin"`) get moderation rights in every world (GDD section 4).
 
 The internal token never reaches the browser or a log line (checked by grep in Stage 1).
@@ -165,7 +165,7 @@ MongoDB when `MONGODB_URL` is set, otherwise in memory (development and tests; l
 
 ### 8.5 Internal HTTP API
 
-`GET /internal/health`; for the platform admin tab (Stage 6): `GET /internal/admin/worlds`, `POST /internal/admin/worlds/:id/{transfer,delete,restore}`. All need `Authorization: Bearer $AUTOMATA_INTERNAL_TOKEN`; the backend proxies them behind `AdminRoleMiddleware`. World owners and admins act in game, not through these routes.
+The session WebSocket of the proxy is `/internal/session` (#180). `GET /internal/health`; for the platform admin tab (Stage 6): `GET /internal/admin/worlds`, `POST /internal/admin/worlds/:id/{transfer,delete,restore}`. All need `Authorization: Bearer $AUTOMATA_INTERNAL_TOKEN`; the backend proxies them behind `AdminRoleMiddleware`. World owners and admins act in game, not through these routes.
 
 ## 9. World generation (core)
 

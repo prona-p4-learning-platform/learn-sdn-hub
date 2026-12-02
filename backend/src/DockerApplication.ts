@@ -17,13 +17,14 @@ async function bootstrap() {
   await persister.AddDefaultUser();
   console.log("Attempting to start Docker Application.");
 
+  const authProviders = [new MongoDBAuthenticationProvider(persister)];
   const apiRouter = api(
     persister,
-    [new MongoDBAuthenticationProvider(persister)],
+    authProviders,
     new DockerProvider(),
   );
   
-  startServer(apiRouter);
+  startServer(apiRouter, authProviders);
 
   if (process.env.BACKEND_ASSIGNMENT_TYPE === "mongodb") {
     console.log("Attempting to add missing assignments to persister.");

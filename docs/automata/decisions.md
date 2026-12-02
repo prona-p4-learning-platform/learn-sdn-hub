@@ -864,12 +864,27 @@ Stage 1 started with Tasks 1 and 2 (workspaces, protocol in core). Task 1's chec
 
 - **Closing the tracking issue.** The issue closes with the merge of `feature/lax-trauty-automata` into `master` after Stage 6 (v1), through `Closes #443` in that PR; stage PRs into the feature branch do not close it. No step in the plans merges into `master` yet, so Stage 6's plan gains that step. A short comment on the issue now states the scope (Automata, link to the spec) and this closing point, since the title still says "extending consoles".
 
+## 2026-12-02 — Stage 1 Task 4: the proxy
+
+While writing the proxy (Stage 1 Task 4), the plan's internal hello `{ token, user: { id, username, role } }` "from the verified JWT" turned out to have no id to send: `createUserLogin` (`backend/src/service/user.service.ts`), the only place that signs platform tokens, signs username, group number, role and session id; `TokenPayload.id` is declared but never set or read. The spec also left open how the proxy and the world server meet on the wire.
+
+### Decided
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 179 | Platform user id | The internal hello sends the platform username as `user.id`, next to `username`. The world server keys owners, members and bans by this id (#108, #177). | The platform already keys users by username (`filterAssignmentList`, `GetUserAccount`; `MemoryPersister` sets `_id` to the username), and it has no rename feature. Login stays unchanged; per #177 the id never leaves the world server. |
+| 180 | Proxy wire details | The world server's session endpoint is `AUTOMATA_SERVER_URL` + `internal/session` (a path prefix is kept; ws maps http and https to ws and wss). The hello is the first upstream frame, a **text** frame with JSON `{ token, user: { id, username, role } }`, `role` `null` when the JWT has none; after it, browser frames are forwarded unchanged, binary as binary. Refusals send a Notice frame (`0x02` + JSON `{ code }`) and close: `access.denied` with 4403, `server.unavailable` with 1013 (URL or token unset, the connection fails, or the world server closes before it opened). Exceeded limits (frame over 64 KiB, more than 64 KiB held before the upstream opens, `bufferedAmount` over 1 MiB) close both sides with 1009, without a Notice. When one side closes, the other closes with the same code and reason if ws can send it, otherwise with 1000 (closed without a code) or 1011 (dropped). | Stage 1 Task 5's host accepts upgrades on `/internal/session` and reads the hello from the first text frame; a close with 4401 for a wrong token reaches the browser unchanged. The frontend (Task 7) reads the Notice codes; close codes are secondary. |
+
+### Proposed, awaiting confirmation
+
+- **Failing access check.** If the access check itself fails (an auth provider throws, e.g. the user database is unreachable), the proxy sends `Notice{server.unavailable}` and closes with 1011, rather than `access.denied`: the user is not refused, the platform is failing, and trying again later is the right advice. Implemented this way in Stage 1 Task 4.
+
 ## Where things stand (end of 2026-12-02)
 
 The design is complete and the plan is rewritten. Every open question up to 90 is answered; #162–#176 record the technical decisions of the rewrite.
 
 1. **Review the new spec and plans:** [`docs/superpowers/specs/2026-12-02-automata-design.md`](../superpowers/specs/2026-12-02-automata-design.md) and the six `2026-12-02-automata-stage-*.md` plans. The schedule in spec section 22 is a proposal.
-2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`, target 2026-12-20): Tasks 1–3 are done (workspaces, protocol in core, game assignment type with loader validation; #165's check passed; #177); #171 is raised as [issue 457](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/457). Next: Task 4 (access check and WebSocket proxy). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
+2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`, target 2026-12-20): Tasks 1–4 are done (workspaces, protocol in core, game assignment type with loader validation, access check and WebSocket proxy; #165's check passed; #177, #179, #180); #171 is raised as [issue 457](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/457). Next: Task 5 (world server: host, workers, stores, presence), which implements the other side of #180. How the proxy answers a failing access check is proposed in the 2026-12-02 Task 4 entry. [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
 
 - **Re-checking numbers:** the reference factories (catalogue section 9) and the belt and pipe tables (section 6) come from a throwaway recipe model outside the repo. When a recipe, a machine rate or a phase quantity changes, re-check them from the recipe tables in section 4; from Stage 4 on, core tests do this (Stage 4 Task 1).
 - **Known thin spot:** tier 4's biggest line (256 items/min) is only 7 % above belt T3 (#150), because phase 4's lines grow little; playtests decide whether phase 4 or the belts change.

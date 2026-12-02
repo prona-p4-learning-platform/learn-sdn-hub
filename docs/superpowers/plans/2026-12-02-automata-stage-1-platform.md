@@ -92,12 +92,12 @@
 **Interfaces:**
 - `getVisibleAssignments(username, authProviders): Promise<Map<string, EnvironmentDescription>>`, extracted from `GET /api/user/assignments` without behaviour change.
 - `canOpenGame(username, assignment, authProviders): Promise<boolean>`: the assignment exists, is `type: "game"` and is visible.
-- `GameHandler(ws, user: TokenPayload, assignment)`: upstream hello `{ token, user: { id, username, role } }`.
+- `GameHandler(ws, user: TokenPayload, assignment, authProviders)`: upstream hello `{ token, user: { id, username, role } }` with the username as id (#179); endpoint, frame types and close codes per #180. The handler takes the auth providers because it listens for browser frames before the access check finishes.
 
-- [ ] **Step 1:** Failing tests for `getVisibleAssignments` (same result as the current route for a two-provider chain) and `canOpenGame` (unknown, non-game, filtered out, visible).
-- [ ] **Step 2:** Failing `GameHandler` tests with a mocked upstream `ws` server: not allowed → close with a reason code and no upstream connection; allowed → hello carries the token and the JWT identity only; frames forwarded byte-identically both ways; frames sent before the upstream opened arrive in order; more than 64 KiB buffered before open, a frame over 64 KiB, or `bufferedAmount` over 1 MiB → both sides closed; either side closing closes the other; upstream unreachable or `AUTOMATA_SERVER_URL` unset → `Notice{code: "server.unavailable"}` and close.
-- [ ] **Step 3:** Implement. The handler gets the verified `TokenPayload` from `index.ts` (same handshake as the other routes); the JWT is never forwarded.
-- [ ] **Step 4:** Gates. **Commit** `feat(backend): proxy the automata websocket to the world server`
+- [x] **Step 1:** Failing tests for `getVisibleAssignments` (same result as the current route for a two-provider chain) and `canOpenGame` (unknown, non-game, filtered out, visible).
+- [x] **Step 2:** Failing `GameHandler` tests with a mocked upstream `ws` server: not allowed → close with a reason code and no upstream connection; allowed → hello carries the token and the JWT identity only; frames forwarded byte-identically both ways; frames sent before the upstream opened arrive in order; more than 64 KiB buffered before open, a frame over 64 KiB, or `bufferedAmount` over 1 MiB → both sides closed; either side closing closes the other; upstream unreachable or `AUTOMATA_SERVER_URL` unset → `Notice{code: "server.unavailable"}` and close.
+- [x] **Step 3:** Implement. The handler gets the verified `TokenPayload` from `index.ts` (same handshake as the other routes); the JWT is never forwarded.
+- [x] **Step 4:** Gates. **Commit** `feat(backend): proxy the automata websocket to the world server`
 
 ### Task 5: World server — host, workers, stores, presence
 

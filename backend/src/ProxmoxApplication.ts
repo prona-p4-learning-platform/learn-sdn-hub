@@ -11,13 +11,14 @@ if (MONGODB_URL) {
 
   console.log("Attempting to start Proxmox Application.");
 
+  const authProviders = [new MongoDBAuthenticationProvider(persister)];
   const apiRouter = api(
     persister,
-    [new MongoDBAuthenticationProvider(persister)],
+    authProviders,
     new ProxmoxProvider(),
   );
 
-  startServer(apiRouter);
+  startServer(apiRouter, authProviders);
 
 } else {
   console.log("MongoDB URL not set. Aborting...");

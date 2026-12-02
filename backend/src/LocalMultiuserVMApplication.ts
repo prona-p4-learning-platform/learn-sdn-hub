@@ -9,10 +9,11 @@ console.log(
 );
 const persister = new MemoryPersister();
 
+const authProviders = [new PlaintextMultiuserAuthenticationProvider(persister)];
 const apiRouter = api(
   persister,
-  [new PlaintextMultiuserAuthenticationProvider(persister)],
+  authProviders,
   new LocalMultiuserVMProvider(),
 );
 
-startServer(apiRouter);
+startServer(apiRouter, authProviders);

@@ -11,13 +11,14 @@ if (MONGODB_URL) {
 
   console.log("Attempting to start OpenStack Application.");
 
+  const authProviders = [new MongoDBAuthenticationProvider(persister)];
   const apiRouter = api(
     persister,
-    [new MongoDBAuthenticationProvider(persister)],
+    authProviders,
     new OpenStackProvider(),
   );
 
-  startServer(apiRouter);
+  startServer(apiRouter, authProviders);
 
   if (process.env.BACKEND_ASSIGNMENT_TYPE === "mongodb") {
     console.log("Attempting to add missing assignments to persister.");

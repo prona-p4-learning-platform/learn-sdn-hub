@@ -11,13 +11,14 @@ if (MONGODB_URL) {
 
   console.log("Attempting to start ContainerLab Application.");
 
+  const authProviders = [new MongoDBAuthenticationProvider(persister)];
   const apiRouter = api(
     persister,
-    [new MongoDBAuthenticationProvider(persister)],
+    authProviders,
     new ContainerLabProvider(),
   );
 
-  startServer(apiRouter);
+  startServer(apiRouter, authProviders);
 } else {
   console.log("MongoDB URL not set. Aborting...");
   process.exit(1);

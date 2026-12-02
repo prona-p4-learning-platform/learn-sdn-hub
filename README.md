@@ -261,6 +261,17 @@ nodes:
 
 Such referenced files are fetched — resolved relative to the directory containing the topology URL, e.g. `https://<webhost>/labs/sample.clab.yml` → `https://<webhost>/labs/server1/dnsmasq.conf` — and staged together with the rewritten topology into the clab-api-server workspace. The lab is then deployed by path from that workspace directory, so the remote deployment host does not need access to the original web server. If a referenced file cannot be fetched, the deploy fails and the error names the missing file's URL; the partially created lab is cleaned up.
 
+### Automata game server
+
+Assignments of type `game` open Automata, a multiplayer game that runs on its own world server (`automata/server`), not on an instance provider. The browser connects to the backend's WebSocket `/ws/game/<assignment>`; the backend admits only users whose assignment list contains that game assignment and pipes the connection to the world server's internal endpoint `<AUTOMATA_SERVER_URL>/internal/session`. Every backend entry point (`start:docker`, `start:containerlab`, …) supports this.
+
+```sh
+export AUTOMATA_SERVER_URL="http://localhost:3002"
+export AUTOMATA_INTERNAL_TOKEN="<shared secret>"
+```
+
+`AUTOMATA_SERVER_URL` is the world server's base URL (`http`, `https`, `ws` or `wss`; a path prefix is kept). If it is unset, game assignments still appear in the list, but the game reports the server as unavailable. `AUTOMATA_INTERNAL_TOKEN` is the secret shared by the backend and the world server; it must be set to the same value on both. The backend sends it only to the world server, never to the browser, and never logs it. Keep the world server reachable from the backend only, not from the internet.
+
 
 ### Run the frontend separatly (only recommended for development and debugging purposes)
 
