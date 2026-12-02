@@ -2,13 +2,29 @@ import { useQuery } from "@tanstack/react-query"
 import { APIRequest } from "./api/Request"
 import { z } from "zod"
 
-const EnvironmentSchema = z.enum(["normal", "k8s", "k8s-vcluster"])
-const assignmentsValidator = z.array(
-  z.object({
-    name: z.string(),
-    type: EnvironmentSchema
-  })
-)
+// the assignment types this frontend shows; a backend with a newer type must
+// not break the whole list, so types are parsed as strings and unknown ones
+// are dropped with one console warning per type (#163)
+const knownAssignmentTypes = ["normal", "k8s", "k8s-vcluster", "game"] as const
+const warnedAssignmentTypes = new Set<string>()
+
+function isKnownAssignment(assignment: { name: string; type: string }): assignment is Assignment {
+  if ((knownAssignmentTypes as readonly string[]).includes(assignment.type)) return true
+  if (!warnedAssignmentTypes.has(assignment.type)) {
+    warnedAssignmentTypes.add(assignment.type)
+    console.warn(`Ignoring assignments of unknown type "${assignment.type}"`)
+  }
+  return false
+}
+
+const assignmentsValidator = z
+  .array(
+    z.object({
+      name: z.string(),
+      type: z.string()
+    })
+  )
+  .transform((assignments) => assignments.filter(isKnownAssignment))
 const pointsValidator = z.record(z.string(), z.number())
 const deployedEnvironmentValidator = z.array(
   z.object({
@@ -27,7 +43,7 @@ const submissionsValidator = z.array(
   })
 )
 
-export type AssignmentType = z.infer<typeof EnvironmentSchema>
+export type AssignmentType = (typeof knownAssignmentTypes)[number]
 export interface Assignment {
   name: string
   type: AssignmentType

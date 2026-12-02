@@ -26,7 +26,18 @@ describe("assignment loader", () => {
       .toThrow(/no-environment/);
   });
 
+  it("loads a game assignment that carries only type, description and lab sheet", () => {
+    const loaded = loadAssignmentEnvironments(path.join(fixtures, "game-valid"));
+    expect(loaded.get("Fixture-Game")?.type).toBe("game");
+  });
+
+  it("throws on an invalid game assignment, naming the offending file", () => {
+    expect(() => loadAssignmentEnvironments(path.join(fixtures, "game-invalid")))
+      .toThrow(/fixture-game-with-steps\.ts.*steps/);
+  });
+
   it("the module-level registry contains every production assignment", () => {
-    expect(environments.size).toBe(26);
+    expect(environments.size).toBe(27);
+    expect(environments.get("Automata")?.type).toBe("game");
   });
 });

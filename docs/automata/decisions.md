@@ -850,12 +850,26 @@ Stage 1 started with Tasks 1 and 2 (workspaces, protocol in core). Task 1's chec
 |---|---|---|---|
 | 177 | Member ids | Lobby messages address world members by an opaque, world-scoped member id (`memberId`), never by the platform user id; the world server maps member ids to user ids. Bans stay stored by user id (#108). | Platform user ids never leave the world server, so no username reaches world admins of public worlds through an id. Replaces `userId` in SetWorldRole, Kick, Ban, Unban and TransferOwnership (Stage 1 Task 2); Stage 1 Task 6 generates and stores the ids. |
 
+## 2026-12-02 — Tracking issue
+
+[issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), "Extending consoles to allow GPU-intense content", is assigned to the authors and has no description. Its title speaks of extending the consoles, but Automata runs in its own view, and the spec excludes embedding the game as a terminal tab.
+
+### Decided
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 178 | Tracking issue | [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata as a whole. The environment view's consoles are not extended for GPU content. | The spec's non-goal "embedding the game as a terminal tab" stays; the game keeps its own view `/game/:assignment`. |
+
+### Proposed, awaiting confirmation
+
+- **Closing the tracking issue.** The issue closes with the merge of `feature/lax-trauty-automata` into `master` after Stage 6 (v1), through `Closes #443` in that PR; stage PRs into the feature branch do not close it. No step in the plans merges into `master` yet, so Stage 6's plan gains that step. A short comment on the issue now states the scope (Automata, link to the spec) and this closing point, since the title still says "extending consoles".
+
 ## Where things stand (end of 2026-12-02)
 
 The design is complete and the plan is rewritten. Every open question up to 90 is answered; #162–#176 record the technical decisions of the rewrite.
 
 1. **Review the new spec and plans:** [`docs/superpowers/specs/2026-12-02-automata-design.md`](../superpowers/specs/2026-12-02-automata-design.md) and the six `2026-12-02-automata-stage-*.md` plans. The schedule in spec section 22 is a proposal.
-2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`, target 2026-12-20): Tasks 1 and 2 are done (workspaces, protocol in core; #165's check passed; #177). Next: open the issue for #171, then Task 3.
+2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`, target 2026-12-20): Tasks 1–3 are done (workspaces, protocol in core, game assignment type with loader validation; #165's check passed; #177); #171 is raised as [issue 457](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/457). Next: Task 4 (access check and WebSocket proxy). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
 
 - **Re-checking numbers:** the reference factories (catalogue section 9) and the belt and pipe tables (section 6) come from a throwaway recipe model outside the repo. When a recipe, a machine rate or a phase quantity changes, re-check them from the recipe tables in section 4; from Stage 4 on, core tests do this (Stage 4 Task 1).
 - **Known thin spot:** tier 4's biggest line (256 items/min) is only 7 % above belt T3 (#150), because phase 4's lines grow little; playtests decide whether phase 4 or the belts change.

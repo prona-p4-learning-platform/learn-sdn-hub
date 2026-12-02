@@ -140,7 +140,9 @@ export type SubmissionFileType = {
   fileContent: string;
 };
 
-export type EnvironmentType = "normal" | "k8s" | "k8s-vcluster";
+// "game": the entry point to the Automata game, never deployed (#163,
+// game/validateGameAssignment.ts)
+export type EnvironmentType = "normal" | "k8s" | "k8s-vcluster" | "game";
 
 export type EnvironmentResponse = {
   name: string

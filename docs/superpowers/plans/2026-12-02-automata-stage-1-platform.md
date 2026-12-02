@@ -63,19 +63,20 @@
 
 **Files:**
 - Create: `backend/src/game/validateGameAssignment.ts`
-- Modify: `backend/src/Environment.ts` (`EnvironmentType` gains `"game"`), `backend/src/Configuration.ts` (call the validator in `loadAssignmentEnvironments`), `backend/src/database/MongoDBPersister.ts` (call it in `LoadEnvironments`, review A6), `backend/src/routes/environment.ts` (`POST /create` returns 400 for `type: "game"`)
+- Modify: `backend/src/Environment.ts` (`EnvironmentType` gains `"game"`), `backend/src/Configuration.ts` (call the validator in `loadAssignmentEnvironments`), `backend/src/database/MongoDBPersister.ts` (call it in `LoadEnvironments` through `environmentsFromDocuments`, which logs and skips an invalid game document; review A6), `backend/src/routes/environment.ts` (`POST /create` returns 400 for `type: "game"`)
 - Create: `backend/src/assignments/environments/automata.ts`, `backend/src/assignments/automata.md`
 - Create: `backend/test/unit/fixtures/loader/game-*/…` (invalid game fixtures), `backend/test/unit/validateGameAssignment.test.ts`
 - Modify: `backend/test/unit/assignment-loader.test.ts` (count 26 → 27, game cases)
+- Create: `backend/test/unit/game-assignment-routes.test.ts` (`/create` refuses the game, the lab sheet is served)
 - Modify: `frontend/src/hooks.ts` (tolerant type parsing, #163)
 
-- [ ] **Step 1:** Failing tests: the valid game fixture loads; a game assignment with `steps`, non-empty `terminals` / `editableFiles` / `stopCommands`, `isExam`, `assignmentLabSheetLocation: "instance"`, `providerImage` or `submissionPrepareCommand` throws with the file name in the message; non-game types are unaffected; the validator rejects an invalid game document in the DB path too.
-- [ ] **Step 2:** Implement `validateGameAssignment(source: string, env: EnvironmentDescription): void`; call it from both paths.
-- [ ] **Step 3:** Assignment `Automata` and a short lab sheet (what the game is, controls of Stage 1, supported browsers). Count test 27.
-- [ ] **Step 4:** `/create` rejects `type: "game"` with 400 and a clear message; covered by a route test if one exists, otherwise by the manual check in Task 9.
-- [ ] **Step 5:** Frontend: parse the type as a string and keep only known types (`normal`, `k8s`, `k8s-vcluster`, `game`), warning once per unknown type in the console. Existing sections keep their filters.
-- [ ] **Step 6:** Open an issue for #171 (MongoDB-loaded assignments never reach the routes) with the reproduction from the spec; do not fix it here.
-- [ ] **Step 7:** Gates (backend; frontend lint and build). **Commit** `feat(backend): game assignment type with loader validation`
+- [x] **Step 1:** Failing tests: the valid game fixture loads; a game assignment with `steps`, non-empty `terminals` / `editableFiles` / `stopCommands`, `isExam`, `assignmentLabSheetLocation: "instance"`, `providerImage` or `submissionPrepareCommand` throws with the file name in the message; non-game types are unaffected; the validator rejects an invalid game document in the DB path too.
+- [x] **Step 2:** Implement `validateGameAssignment(source: string, env: EnvironmentDescription): void`; call it from both paths.
+- [x] **Step 3:** Assignment `Automata` and a short lab sheet (what the game is, controls of Stage 1, supported browsers). Count test 27.
+- [x] **Step 4:** `/create` rejects `type: "game"` with 400 and a clear message; covered by a new route test (none existed), still part of the manual check in Task 9.
+- [x] **Step 5:** Frontend: parse the type as a string and keep only known types (`normal`, `k8s`, `k8s-vcluster`, `game`), warning once per unknown type in the console. Existing sections keep their filters.
+- [x] **Step 6:** Open an issue for #171 (MongoDB-loaded assignments never reach the routes) with the reproduction from the spec; do not fix it here. Opened as [issue 457](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/457).
+- [x] **Step 7:** Gates (backend; frontend lint and build). **Commit** `feat(backend): game assignment type with loader validation`
 
 ### Task 4: Backend — access check and WebSocket proxy
 

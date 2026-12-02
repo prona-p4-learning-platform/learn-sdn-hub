@@ -22,12 +22,33 @@ import {
   TerminalStateType,
 } from "../Environment";
 import environments, { updateEnvironments, updateEnvironment } from "../Configuration";
+import { validateGameAssignment } from "../game/validateGameAssignment";
 
 const saltRounds = 10;
 
-interface EnvironmentDocument extends EnvironmentDescription {
+export interface EnvironmentDocument extends EnvironmentDescription {
   _id: string;
   name: string;
+}
+
+// MongoDB assignment documents to the assignment map. A game document that
+// breaks the rules of #163 is not loaded; it is logged and skipped, so one bad
+// document does not keep the others from loading.
+export function environmentsFromDocuments(
+  documents: EnvironmentDocument[],
+): Map<string, EnvironmentDescription> {
+  const loaded = new Map<string, EnvironmentDescription>();
+  for (const document of documents) {
+    const { _id: _documentId, name, ...environment } = document;
+    try {
+      validateGameAssignment(`MongoDB assignment "${name}"`, environment);
+    } catch (error) {
+      console.error(`${(error as Error).message}; not loaded`);
+      continue;
+    }
+    loaded.set(name, document);
+  }
+  return loaded;
 }
 
 export interface SubmissionEntry {
@@ -590,15 +611,8 @@ export default class MongoDBPersister implements Persister {
 
     const environmentDocs = await environmentsCollection.find().toArray();
 
-    const environmentMap = new Map<string, EnvironmentDescription>();
-
-    // Transform the MongoDB documents into a Map<string, EnvironmentDescription>
-    environmentDocs.forEach((doc) => {
-      environmentMap.set(doc.name, doc);
-    });
-
     // Update the global environments map
-    updateEnvironments(environmentMap);
+    updateEnvironments(environmentsFromDocuments(environmentDocs));
   }
 
   async CreateAssignments(): Promise<AssignmentData[]> {

@@ -200,7 +200,17 @@ export default (persister: Persister, provider: InstanceProvider): Router => {
           .json({ status: "error", message: "Environment not found" });
         return;
       }
-      
+
+      // a game assignment has no instance to deploy (#163)
+      if (targetEnv.type === "game") {
+        res.status(400).json({
+          status: "error",
+          message:
+            "Game assignments are not deployed; open them with Play in the assignment list",
+        });
+        return;
+      }
+
       Environment.createEnvironment(
         reqWithUser.user.username,
         reqWithUser.user.groupNumber,

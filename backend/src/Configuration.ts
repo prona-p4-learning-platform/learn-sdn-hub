@@ -1,5 +1,6 @@
 import { AssignmentData } from "./database/Persister";
 import { EnvironmentDescription } from "./Environment";
+import { validateGameAssignment } from "./game/validateGameAssignment";
 
 import fs from "fs";
 import path from "path";
@@ -43,7 +44,9 @@ export function loadAssignmentEnvironments(
         `duplicate assignment name "${mod.name}" in ${file}`,
       );
     }
-    loaded.set(mod.name, mod.environment as EnvironmentDescription);
+    const environment = mod.environment as EnvironmentDescription;
+    validateGameAssignment(`assignment file ${file}`, environment);
+    loaded.set(mod.name, environment);
   }
   return loaded;
 }
