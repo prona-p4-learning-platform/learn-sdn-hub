@@ -755,43 +755,70 @@ The author asked to go straight to drafting. [`catalogue.md`](catalogue.md) hold
 
 ### Proposed, awaiting confirmation
 
-- **81:** yes. Numbers are starting values; the first playtests tune phase quantities before recipes (catalogue section 11). Additions that go beyond earlier decisions and come with this confirmation:
+- *(Confirmed as #152, with 2 resin/min from the tree farm.)* **81:** yes. Numbers are starting values; the first playtests tune phase quantities before recipes (catalogue section 11). Additions that go beyond earlier decisions and come with this confirmation:
   - Intermediates *rotor* (tier 2, so the motor keeps its three ingredients without a four-input machine before tier 3) and *concordite blend* (tier 6, the first of two fusing steps).
   - An *advanced scanner* in tier 3 as the GDD's "later upgrade" that finds ruins.
   - The tree farm needs 10 m³ water/min and yields 1 resin/min next to 12 wood; the salve also runs in a constructor, the medkit (2 salve + 1 plastic) in an assembler.
   - Gas rules: a gas network carries its weakest pipe's capacity times its pressure in bar; the mixer takes gas from 0.5 bar; compressors move up to 600 m³/min (at 1 bar) and raise pressure up to 5 bar; pressure tanks hold up to 10 bar.
   - Container sizes: wooden chest 16 slots (tier 0), storage container 32 (tier 2), steel container 48 (tier 3); tanks and pressure tanks 400 m³.
-- **82:** keep the burner extractor at 40 items/min. On a normal deposit the belt is then the bottleneck from the first line on, which makes the status display and the speed setting the first lesson: at 75 % the extractor fits the belt and burns about 37 % less fuel per minute (#123).
-- **83:** the workbench makes tools, suits, healing items, upgrades, scanners and the parts of tiers 0 and 1. From tier 2 on, parts come only from machines, so automating pays off. Tier 2's first buildings (water pump, coal generator, wooden poles, pipes, extractor Mk2) cost tier 1 parts; the constructor costs iron ingots, which a furnace smelts from hand-mined iron ore. This narrows GDD section 8's "until machines take over" to a fixed line.
-- **84:** the furnace stays the only smelter and burns wood, charcoal or coal in every tier; the foundry (alloys) draws power. Coal stays needed to the end (about 28 coal/min at the phase 6 reference factory), and a furnace hall keeps a fuel belt to plan.
-- **85:** all electric extractors yield 60 items/min at 5 MW; a higher tier only widens what they mine. Rate grows through speed upgrades and pure deposits, up to 300 items/min, so the faster belt tiers find a use. One extractor per job keeps the roster to one building per tier (#129).
-- **86:** each phase asks for about 60–105 minutes of output from a reference factory for that phase (catalogue section 9); the rest of the phase's time goes into building, exploring and fetching the relic. A team that builds bigger finishes sooner.
+- *(Superseded by #150: belt T1 grows to 60/min instead.)* **82:** keep the burner extractor at 40 items/min. On a normal deposit the belt is then the bottleneck from the first line on, which makes the status display and the speed setting the first lesson: at 75 % the extractor fits the belt and burns about 37 % less fuel per minute (#123).
+- *(Confirmed as #153.)* **83:** the workbench makes tools, suits, healing items, upgrades, scanners and the parts of tiers 0 and 1. From tier 2 on, parts come only from machines, so automating pays off. Tier 2's first buildings (water pump, coal generator, wooden poles, pipes, extractor Mk2) cost tier 1 parts; the constructor costs iron ingots, which a furnace smelts from hand-mined iron ore. This narrows GDD section 8's "until machines take over" to a fixed line.
+- *(Not taken: #154 adds an electric smelter in tier 2.)* **84:** the furnace stays the only smelter and burns wood, charcoal or coal in every tier; the foundry (alloys) draws power. Coal stays needed to the end (about 28 coal/min at the phase 6 reference factory), and a furnace hall keeps a fuel belt to plan.
+- *(Not taken: #155 raises the rate with each tier.)* **85:** all electric extractors yield 60 items/min at 5 MW; a higher tier only widens what they mine. Rate grows through speed upgrades and pure deposits, up to 300 items/min, so the faster belt tiers find a use. One extractor per job keeps the roster to one building per tier (#129).
+- *(Confirmed as #156.)* **86:** each phase asks for about 60–105 minutes of output from a reference factory for that phase (catalogue section 9); the rest of the phase's time goes into building, exploring and fetching the relic. A team that builds bigger finishes sooner.
   - Phase 1: 150 wired frames, 150 brick housings (about 2.5 h from first login).
   - Phase 2: 350 motors, 350 reinforced casings, 350 wired frames (6.5 h).
   - Phase 3: 600 resonant coils, 750 storage cells, 900 motors, humming relic (12.5 h).
   - Phase 4: 1 400 heat exchangers, 1 800 polymer housings, 1 400 resonant coils, ember relic (20 h).
   - Phase 5: 2 000 superconducting coils, 2 000 cryo lattices, 2 000 heat exchangers, frost relic (30 h).
   - Phase 6: 20 concordite assemblies per minute held for 10 minutes, concord relic (40 h). Its reference factory draws about 1.3 GW (#121), which one resonance reactor covers.
-- **87:** yes. Desert vaults lie in the heat zone and tundra vaults in the cold zone, so the suit unlocked with the previous phase (#145) is the key to the relic. Vault puzzles: delivery (grassland, forest), pipe routing (highlands), holding 40–45 MW into the door (desert), holding a gas chamber at 3–3.5 bar (tundra); the ancient seal needs the concordite pickaxe, then 4 superconducting coils/min while 200–210 MW flow in, for 3 minutes.
-- **88:** a stone deposit within 100 m of the spawn, copper ore and coal within 200 m, limestone and open water within 500 m, iron ore within 1 km. Pinned by the generator test next to #71 and #96; still no guarantee per team (#88).
-- **89:** keep the draft's names as placeholders until the string table (#135) and the team's art (#111) give a reason to change them: the engine parts, *extractor Mk2–Mk5*, the relics (*humming*, *ember*, *frost*, *concord*), *resin*, *salve*, *medkit* and the alternative recipes. The GDD's "electric extractor" becomes extractor Mk2.
+- *(Confirmed as #157.)* **87:** yes. Desert vaults lie in the heat zone and tundra vaults in the cold zone, so the suit unlocked with the previous phase (#145) is the key to the relic. Vault puzzles: delivery (grassland, forest), pipe routing (highlands), holding 40–45 MW into the door (desert), holding a gas chamber at 3–3.5 bar (tundra); the ancient seal needs the concordite pickaxe, then 4 superconducting coils/min while 200–210 MW flow in, for 3 minutes.
+- *(Confirmed as #158.)* **88:** a stone deposit within 100 m of the spawn, copper ore and coal within 200 m, limestone and open water within 500 m, iron ore within 1 km. Pinned by the generator test next to #71 and #96; still no guarantee per team (#88).
+- *(Confirmed as #159.)* **89:** keep the draft's names as placeholders until the string table (#135) and the team's art (#111) give a reason to change them: the engine parts, *extractor Mk2–Mk5*, the relics (*humming*, *ember*, *frost*, *concord*), *resin*, *salve*, *medkit* and the alternative recipes. The GDD's "electric extractor" becomes extractor Mk2.
 
-## Where things stand (end of 2026-11-27)
+## 2026-12-02 — Belt and pipe capacities
 
-Session paused here; the next one starts from this list.
+The author asked whether belts and pipes keep up with each tier, and set the rule: scale them so each tier has headroom for merging without making the next tier's belt or pipe useless; belts and pipes are not boostable. The numbers below come from the recipe model behind catalogue section 9, reading each phase's biggest per-item line (40, 72, 200, 256, 360 and 684 items/min for tiers 1–6).
 
-1. **Review the catalogue draft** (`catalogue.md`, #131). Open questions 81–89 each have a proposal in the entry *Catalogue draft*, not answered yet:
-   - 81: accept the draft as the working basis, including the additions listed there (rotor, concordite blend, advanced scanner, the tree farm's water and resin, gas rules, container sizes).
-   - 82: burner extractor stays at 40 items/min above the 30/min tier 1 belt.
-   - 83: the workbench makes tools, suits, healing items, upgrades, scanners and tier 0–1 parts; from tier 2 on, parts come only from machines.
-   - 84: the furnace stays the only smelter and burns fuel in every tier.
-   - 85: extractor Mk2–Mk5 all yield 60 items/min at 5 MW; the tier only widens what they mine.
-   - 86: phase quantities equal 60–105 minutes of a reference factory's output (phase 1: 150 + 150; phase 6: 20 concordite assemblies/min for 10 minutes, about 1.3 GW), for about 2.5 / 6.5 / 12.5 / 20 / 30 / 40 h.
-   - 87: desert and tundra vaults lie inside the heat and cold zones.
-   - 88: stone within 100 m of the spawn, copper ore and coal within 200 m, limestone and open water within 500 m, iron ore within 1 km.
-   - 89: all names stay placeholders; the GDD's "electric extractor" becomes extractor Mk2.
+### Decided
 
-   Once 81 is confirmed, the GDD drops the **Draft** markers the catalogue settles (biome deposits and spawn distances, ruins and puzzles, tier and phase contents, scanner, pacing, machine upgrade sources) and points to the catalogue for numbers. The reference factories in catalogue section 9 were checked with a throwaway recipe model outside the repo; when a recipe changes, re-check them from the recipe tables in section 4.
-2. **Rewrite the spec and stage plans** in `docs/superpowers/` (#54) from this log, the GDD and the catalogue: fold in the plan review findings that are still open (first entry: A1–A3, A6, B5, B7, B8 and the smaller ones, including the `AGENTS.md` architecture map), and give every feature added since #49 a stage (#117), including sea and lakes (#132), drops and public containers (#133, #140, #142), sink and vent (#134), the string table (#135), cosmetic pieces (#136), the settings menu (#138) and player health (#143–#147). Weather is listed as optional (#137).
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 150 | Belt and pipe capacities | Each tier's belt and pipe carries that tier's biggest line with room for merging (about 1.2× or more), and stays below the next tier's biggest line, so every new tier has a job. Belts and pipes cannot be boosted: no speed upgrades, no harmonic cores. Belts: **60, 120, 240, 300, 800** items/min in tiers 1–5. Pipes: **240** m³/min (tier 2) and **600** m³/min (tier 4). Tiers and costs stay as in #130; the numbers replace #130's. | Answers open question 82: the burner extractor (40/min) fits belt T1, and #93 stands. An extractor Mk2 fills belt T1 exactly, so merging electric extractors needs belt T2. Belt T4 carries one pure extractor with three speed upgrades (300/min); boosted extractors may outrun smaller belts. One resonance reactor (300 m³/min) now needs pipe T2. The check tables live in catalogue section 6; tier rows and logistics sections of the GDD updated. Tier 4's step is the smallest (256 vs. belt T3's 240), because phase 4's lines grow little (open question 86). |
+| 151 | Gas pressure in pascal | Gas pressure stays a throughput multiplier, measured in kPa instead of bar: a gas network carries its weakest pipe's capacity times its pressure over 100 kPa; gases are measured in m³ at standard pressure (100 kPa). | Converted 1 bar = 100 kPa: gas extractors push up to 100 kPa, turbines need 200 kPa, mixers take gas from 50 kPa, compressors reach 500 kPa, pressure tanks hold 1 000 kPa, the tundra vault asks for 300–350 kPa. Assumed: the HUD shows kPa and the simulation counts whole pascals. |
 
-- **Assumptions to confirm on the way:** #123 treats the rest of the energy draft (GDD section 12) as the working basis; the catalogue builds on it.
+### Open
+
+90. **Pipe T2's tier.** Pipe T2 arrives in tier 4 (#130), but tier 4's biggest fluid line (120 m³/min of crude oil) fits pipe T1, so pipe T2 has no job before tier 5. Does it move?
+
+### Proposed, awaiting confirmation
+
+- *(Confirmed as #160.)* **90:** move pipe T2 to tier 5, with natural gas. Two gas extractors (300 m³/min at 100 kPa at most) already exceed pipe T1, and the wells' side of a turbine plant (450 m³/min for three turbines) needs pipe T2, while the compressed side fits pipe T1 at 200 kPa. Its cost (steel + plastic) still works. Tier 6's reactor water (about 410 m³/min with production) keeps it in use.
+
+## 2026-12-02 — Catalogue review
+
+The author answered open questions 81 and 83–90 and the energy assumption of #123. Asked whether the tree farm's numbers make sense: its 12 wood/min match phase 2's need (6 wired frames/min); its wood is worth exactly its 3 MW as fuel, so it is no power source (underclocked to about a third it nets about 0.3 MW per farm, which is harmless); only its resin was low against a felled tree. After #154 and #155 the reference factories were re-checked with the recipe model.
+
+### Decided
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 152 | Catalogue | As proposed (open question 81): `catalogue.md` is the working basis, every number a starting value to tune in playtests, phase quantities before recipes; including its additions (rotor, concordite blend, advanced scanner, the tree farm's water, gas rules as in #151, container sizes). Changed: the tree farm yields 12 wood + 2 resin per minute, as two felled trees (6 wood : 1 resin each). | The GDD drops the **Draft** markers the catalogue settles (biomes, spawn, ruins, tier ladder, machine upgrades) and points to it. |
+| 153 | Workbench scope | As proposed (open question 83): the workbench makes tools, suits, healing items, upgrades, scanners and the parts of tiers 0 and 1; from tier 2 on, parts come only from machines. | GDD section 8 narrowed to that line. |
+| 154 | Electric smelter | Not the proposal (open question 84): an **electric smelter** arrives in tier 2. It runs every furnace recipe at twice the furnace's speed (60 copper ingots/min), draws 6 MW and burns no fuel. | Smelting is the one job shape with two machines, an exception to #129. The furnace stays for tiers 0–1 and as a fallback; coal stays needed for steel and coal generators, no longer for smelting. Assumed from the proposal made for tier 3: speed, power and footprint (2 × 2 × 2). A tier 2 entry recipe may only cost tier 1 items, so it is a normal tier 2 building costing 10 iron plate, 10 stone brick and 8 copper wire, and follows the constructor. Phases 2–6 now use 3, 5, 11, 9 and 16 smelters instead of 4, 10, 18, 15 and 29 furnaces. |
+| 155 | Extractor rates | Not the proposal (open question 85): each extractor tier mines 30 items/min more: Mk2 60, Mk3 90, Mk4 120, Mk5 150, drawing 5, 7.5, 10 and 12.5 MW (the same energy per item). | On a normal deposit each fits its own tier's belt with at least 2× room; a pure Mk5 with three speed upgrades (750/min) fits belt T5 (#150). Phases 3–6 need 8, 9, 9 and 12 extractors instead of 9, 13, 15 and 24, so late phases need fewer deposits. |
+| 156 | Phase sizing | As proposed (open question 86): each phase asks for about 60–105 minutes of a reference factory's output; quantities as in catalogue section 9; about 2.5, 6.5, 12.5, 20, 30 and 40 h from first login. | Reference factory power after #154 and #155: 85, 294, 533, 703 and 1 367 MW for phases 2–6. One resonance reactor (1.5 GW) still covers phase 6 with its fuel lines; four coal generators cover phase 2 with theirs. |
+| 157 | Vaults in hazard zones | As proposed (open question 87): desert vaults lie in the heat zone, tundra vaults in the cold zone; puzzles as in catalogue section 10. | The suit unlocked with the previous phase (#145) is the key to the relic. |
+| 158 | Spawn guarantees | As proposed (open question 88): a stone deposit within 100 m of the spawn, copper ore and coal within 200 m, limestone and open water within 500 m, iron ore within 1 km; no guarantee per team (#88). | Pinned by the generator test next to #71 and #96. |
+| 159 | Names | As proposed (open question 89): the catalogue's names stay placeholders until the string table (#135) and the team's art (#111) give a reason to change them. The GDD's "electric extractor" becomes extractor Mk2. | Covers the electric smelter too. |
+| 160 | Pipe T2's tier | As proposed (open question 90): pipe T2 moves from tier 4 to tier 5. | Arrives with natural gas, where two gas extractors already exceed pipe T1; tier 6's reactor water keeps it in use. |
+| 161 | Energy draft | The assumption of #123 confirmed: GDD section 12 (generators, fuels, batteries, dispatch, fuse, poles) is the working basis, its numbers starting values. | Section 12 drops its **Draft** marker. |
+
+## Where things stand (end of 2026-12-02)
+
+The catalogue review is done: every open question up to 90 is answered.
+
+1. **Rewrite the spec and stage plans** in `docs/superpowers/` (#54) from this log, the GDD and the catalogue: fold in the plan review findings that are still open (first entry: A1–A3, A6, B5, B7, B8 and the smaller ones, including the `AGENTS.md` architecture map), and give every feature added since #49 a stage (#117), including sea and lakes (#132), drops and public containers (#133, #140, #142), sink and vent (#134), the string table (#135), cosmetic pieces (#136), the settings menu (#138) and player health (#143–#147). Weather is listed as optional (#137). The catalogue moves into `automata/core/src/catalog/` with Stage 4.
+
+- **Re-checking numbers:** the reference factories (catalogue section 9) and the belt and pipe tables (section 6) come from a throwaway recipe model outside the repo. When a recipe, a machine rate or a phase quantity changes, re-check them from the recipe tables in section 4.
+- **Known thin spot:** tier 4's biggest line (256 items/min) is only 7 % above belt T3 (#150), because phase 4's lines grow little; playtests decide whether phase 4 or the belts change.

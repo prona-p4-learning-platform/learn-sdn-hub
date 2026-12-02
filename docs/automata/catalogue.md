@@ -1,6 +1,6 @@
 # Automata — Catalogue
 
-**Draft for review (#131).** The full content of the game at starting numbers: resources, items, tools, machines, buildings, recipes, engine phases and ruins. The rules live in [`game-design.md`](game-design.md) (GDD); decisions are referenced as #N from [`decisions.md`](decisions.md). The choices that need the author are open questions 81–89 in the decision log. Once Stage 4 brings `automata/core/src/catalog/`, the code is authoritative and this document points to it.
+**Working basis (#131, #152).** The full content of the game at starting numbers: resources, items, tools, machines, buildings, recipes, engine phases and ruins. The rules live in [`game-design.md`](game-design.md) (GDD); decisions are referenced as #N from [`decisions.md`](decisions.md). Once Stage 4 brings `automata/core/src/catalog/`, the code is authoritative and this document points to it.
 
 Every number here is a starting value to tune in playtests. Names are placeholders, except thrumite, pyrelith, rimeglass, concordite and the resonance reactor (#116).
 
@@ -8,10 +8,10 @@ Every number here is a starting value to tune in playtests. Names are placeholde
 
 - **Rates** are per minute at 100 % machine speed (#118), on a normal deposit. Purity multiplies extraction: impure ×0.5, normal ×1, pure ×2 (spec).
 - **Recipe times** are in seconds and multiples of one tick (0.05 s at 20 Hz). The simulation counts amounts in milli-units (spec), so fractional rates such as 7.5 per minute are exact.
-- **Fluids** are measured in m³, **gases** in m³ at 1 bar. **Power** is in MW.
+- **Fluids** are measured in m³, **gases** in m³ at standard pressure (100 kPa). **Pressure** is in kPa (#151). **Power** is in MW.
 - **Tier** is the tier whose unlock makes a recipe available (#64). **Entry** marks a tier's entry recipes, which unlock when the team completes the phase before; every other recipe unlocks once the team has obtained its inputs (#18). Entry recipes cost only items of earlier tiers.
 - **Stacks** (#112): S100 for resources and simple parts, S50 for larger parts, S10 for engine parts, relics, upgrades and medkits, S1 for tools and suits.
-- **Workbench** recipes are instant (#77). The workbench makes tools, suits, healing items, upgrades and the parts of tiers 0 and 1; from tier 2 on, parts come only from machines, so that automating them pays off (open question 83).
+- **Workbench** recipes are instant (#77). The workbench makes tools, suits, healing items, upgrades and the parts of tiers 0 and 1; from tier 2 on, parts come only from machines, so that automating them pays off (#153).
 
 ## 2. Resources and deposits
 
@@ -54,7 +54,7 @@ Non-tiered deposits (stone, coal, limestone, sulfur, sand, ice) take any pickaxe
 
 - **Purity:** 30 % impure, 50 % normal, 20 % pure.
 - **Density** (world setting *normal*): on average one deposit of each common kind (stone, coal, copper, iron, limestone, sand, ice) per 200 × 200 m of its biome, and one of each rarer kind (thrumite, sulfur, pyrelith, rimeglass, wells and vents) per 400 × 400 m of its biome or zone. *Sparse* and *rich* scale density by 0.5 and 1.5 (#45).
-- **Spawn guarantees** (proposal for the GDD's draft, open question 88): a stone deposit within 100 m, copper ore and coal within 200 m, limestone and open water within 500 m, iron ore within 1 km. No guarantee per team (#88).
+- **Spawn guarantees** (#158): a stone deposit within 100 m, copper ore and coal within 200 m, limestone and open water within 500 m, iron ore within 1 km. No guarantee per team (#88).
 - **Hazard zones** (#143): the desert and tundra caves below −60 m, where pyrelith and rimeglass lie.
 
 ### Extractors and pumps
@@ -62,17 +62,17 @@ Non-tiered deposits (stone, coal, limestone, sulfur, sand, ice) take any pickaxe
 | Building | Tier | Taps | Rate (normal) | Power | Footprint | Cost |
 |---|---|---|---|---|---|---|
 | Burner extractor | 1 | stone, coal, copper ore and the other non-tiered deposits | 40 items/min | 2 MW of fuel | 2 × 2 × 3 | 8 stone brick, 4 copper sheet, 4 copper wire |
-| Extractor Mk2 (the GDD's *electric extractor*) | 2, entry | as above, plus iron ore | 60 items/min | 5 MW | 3 × 3 × 4 | 15 copper sheet, 15 stone brick, 10 copper wire |
-| Extractor Mk3 | 3, entry | plus thrumite | 60 items/min | 5 MW | 3 × 3 × 4 | 20 steel, 10 concrete, 5 motor |
-| Extractor Mk4 | 4, entry | plus pyrelith ore | 60 items/min | 5 MW | 3 × 3 × 4 | 20 steel, 10 resonator, 5 motor |
-| Extractor Mk5 | 5, entry | plus rimeglass | 60 items/min | 5 MW | 3 × 3 × 4 | 20 steel, 10 pyrelith ingot, 5 motor |
+| Extractor Mk2 | 2, entry | as above, plus iron ore | 60 items/min | 5 MW | 3 × 3 × 4 | 15 copper sheet, 15 stone brick, 10 copper wire |
+| Extractor Mk3 | 3, entry | plus thrumite | 90 items/min | 7.5 MW | 3 × 3 × 4 | 20 steel, 10 concrete, 5 motor |
+| Extractor Mk4 | 4, entry | plus pyrelith ore | 120 items/min | 10 MW | 3 × 3 × 4 | 20 steel, 10 resonator, 5 motor |
+| Extractor Mk5 | 5, entry | plus rimeglass | 150 items/min | 12.5 MW | 3 × 3 × 4 | 20 steel, 10 pyrelith ingot, 5 motor |
 | Water pump | 2, entry | lake or sea; water well | 60 m³/min (open water is always normal) | 3 MW | 2 × 2 × 2 | 6 copper sheet, 4 stone brick, 4 copper wire |
 | Oil pump | 4, entry | crude oil well | 60 m³/min | 15 MW | 3 × 3 × 4 | 30 steel, 20 concrete, 10 motor |
-| Gas extractor | 5, entry | natural gas well | 150 m³/min, up to 1 bar | 10 MW | 3 × 3 × 4 | 20 steel, 10 motor, 10 rubber |
-| Tree farm | 2 | water 10 m³/min | 12 wood + 1 resin per minute, on one output | 3 MW | 4 × 4 × 4 | 10 iron plate, 10 wooden beam, 5 sapling |
+| Gas extractor | 5, entry | natural gas well | 150 m³/min, up to 100 kPa | 10 MW | 3 × 3 × 4 | 20 steel, 10 motor, 10 rubber |
+| Tree farm | 2 | water 10 m³/min | 12 wood + 2 resin per minute, on one output (#152) | 3 MW | 4 × 4 × 4 | 10 iron plate, 10 wooden beam, 5 sapling |
 
-- Electric extractors all yield 60/min; a higher tier only widens what they mine (#129, open question 85). Speed upgrades and pure deposits take one extractor up to 300/min, so every belt tier finds a use.
-- **The burner extractor outruns the tier 1 belt** (40 vs. 30/min, #93 and #130, open question 82): on a normal deposit the belt is the bottleneck from the first line on. The status shows the extractor blocked a quarter of the time; set to 75 % it fits the belt and burns about 37 % less fuel per minute, 16 % less per item (power follows speed^1.6, #123).
+- Each extractor tier mines more kinds of deposit and 30 items/min more than the one before, at the same energy per item (#155). On a normal deposit every extractor fits its own tier's belt with at least 2× room. A pure deposit and three speed upgrades take a Mk5 to 750/min, which belt T5 still carries; a harmonic core doubles that beyond any belt. Boosted extractors may outrun the smaller belts, since belts cannot be boosted (#150).
+- **The burner extractor fits the tier 1 belt** (40 on 60/min, #150, answering open question 82). An extractor Mk2 fills belt T1 exactly, so merging electric extractors or tapping a pure deposit calls for belt T2.
 - Each tool tier above the minimum cuts hand mining time by 25 %, down to 1 s (#103): 30, 40, 53 and 60 items/min.
 
 ## 3. Tools, gear and upgrades
@@ -96,11 +96,11 @@ Non-tiered deposits (stone, coal, limestone, sulfur, sand, ice) take any pickaxe
 | Efficiency upgrade | 3 | workbench | 2 resonator, 1 storage cell, 4 gear | −25 % energy per item (#123) |
 | Harmonic core | — | vault loot only | — | doubles output at 4× power, one per machine (#90) |
 
-Stone tools are made by hand, without the workbench (the GDD's draft, kept). Ancient gears come only from ruins (section 9), so speed upgrades stay tied to exploring.
+Stone tools are made by hand, without the workbench (the GDD's draft, kept). Ancient gears come only from ruins (section 10), so speed upgrades stay tied to exploring.
 
 ## 4. Items and recipes by tier
 
-Each table lists the main recipe of every item. Alternative recipes from vaults are in section 9.
+Each table lists the main recipe of every item. Alternative recipes from vaults are in section 10. Smelting recipes give the furnace's rate; the electric smelter (tier 2) runs them at twice that (#154).
 
 ### Tier 0 — primitive
 
@@ -110,9 +110,9 @@ Items: wood, stone, resin, sapling, salve. Recipes: see sections 2 and 3.
 
 | Item | Stack | Made in | Recipe | Time | Per minute |
 |---|---|---|---|---|---|
-| Copper ingot | S100 | furnace | 1 copper ore → 1 | 2 s | 30 ore → 30 |
-| Stone brick | S100 | furnace | 2 stone → 1 | 4 s | 30 stone → 15 |
-| Charcoal | S100 | furnace | 3 wood → 1 | 6 s | 30 wood → 10 |
+| Copper ingot | S100 | furnace; electric smelter | 1 copper ore → 1 | 2 s | 30 ore → 30 |
+| Stone brick | S100 | furnace; electric smelter | 2 stone → 1 | 4 s | 30 stone → 15 |
+| Charcoal | S100 | furnace; electric smelter | 3 wood → 1 | 6 s | 30 wood → 10 |
 | Copper wire | S100 | workbench; constructor | 1 copper ingot → 2 | 2 s | 30 ingot → 60 |
 | Copper sheet | S100 | workbench; constructor | 2 copper ingot → 1 | 4 s | 30 ingot → 15 |
 | Wooden beam | S100 | workbench; constructor | 2 wood → 1 | 4 s | 30 wood → 15 |
@@ -125,7 +125,7 @@ In tier 1 the factory smelts (extractor → belt → furnace) and the workbench 
 
 | Item | Stack | Made in | Recipe | Time | Per minute |
 |---|---|---|---|---|---|
-| Iron ingot | S100 | furnace | 1 iron ore → 1 | 2 s | 30 ore → 30 |
+| Iron ingot | S100 | furnace; electric smelter | 1 iron ore → 1 | 2 s | 30 ore → 30 |
 | Iron plate | S100 | constructor | 3 iron ingot → 2 | 4 s | 45 ingot → 30 |
 | Iron rod | S100 | constructor | 1 iron ingot → 1 | 3 s | 20 ingot → 20 |
 | Gear | S100 | constructor | 2 iron plate → 1 | 4 s | 30 plate → 15 |
@@ -135,7 +135,7 @@ In tier 1 the factory smelts (extractor → belt → furnace) and the workbench 
 | Motor (engine part) | S10 | assembler | 1 rotor + 2 gear → 1 | 10 s | 6 rotor + 12 gear → 6 |
 | Reinforced casing (engine part) | S10 | assembler | 2 steel + 3 concrete → 1 | 8 s | 15 steel + 22.5 concrete → 7.5 |
 
-Ratios to find: three furnaces feed two plate constructors; one plate constructor feeds one gear constructor; one furnace feeds one steel foundry; one extractor on limestone feeds one and a half concrete mixers. The motor keeps the GDD's ingredients (rod, gear, copper wire) through the rotor, since the four-input manufacturer only arrives in tier 3.
+Ratios to find: three electric smelters feed four plate constructors (three furnaces feed two); one plate constructor feeds one gear constructor; one electric smelter feeds two steel foundries; one extractor Mk2 on limestone feeds one and a half concrete mixers. The motor keeps the GDD's ingredients (rod, gear, copper wire) through the rotor, since the four-input manufacturer only arrives in tier 3.
 
 ### Tier 3 — thrumite
 
@@ -150,8 +150,8 @@ Ratios to find: three furnaces feed two plate constructors; one plate constructo
 
 | Item | Stack | Made in | Recipe | Time | Per minute |
 |---|---|---|---|---|---|
-| Pyrelith ingot | S100 | furnace | 1 pyrelith ore → 1 | 3 s | 20 ore → 20 |
-| Glass | S100 | furnace | 2 sand → 1 | 4 s | 30 sand → 15 |
+| Pyrelith ingot | S100 | furnace; electric smelter | 1 pyrelith ore → 1 | 3 s | 20 ore → 20 |
+| Glass | S100 | furnace; electric smelter | 2 sand → 1 | 4 s | 30 sand → 15 |
 | Plastic (+ fuel) | S100 | refinery | 10 m³ crude oil → 5 plastic + 1 m³ fuel | 10 s | 60 m³ oil → 30 plastic + 6 m³ fuel |
 | Rubber (+ fuel) | S100 | refinery | 10 m³ crude oil → 4 rubber + 1 m³ fuel | 10 s | 60 m³ oil → 24 rubber + 6 m³ fuel |
 | Insulated cable | S100 | assembler | 4 copper wire + 1 rubber → 2 | 4 s | 60 wire + 15 rubber → 30 |
@@ -199,11 +199,12 @@ Relics and engine parts cannot be dropped or put into public containers (#141).
 
 ## 5. Production machines
 
-The roster of #129: one machine per job shape, no tiers.
+The roster of #129: one machine per job shape, no tiers. Smelting is the one exception, with the furnace and the electric smelter (#154).
 
 | Machine | Job shape | Tier | Ports | Power | Footprint | Cost |
 |---|---|---|---|---|---|---|
 | Furnace | smelting | 0 | 1 item in, 1 fuel in, 1 item out | 1 MW of fuel (one coal per minute) | 2 × 2 × 2 | 20 stone |
+| Electric smelter | smelting, twice the furnace's speed | 2 | 1 in, 1 out | 6 MW | 2 × 2 × 2 | 10 iron plate, 10 stone brick, 8 copper wire |
 | Constructor | one input | 2 | 1 in, 1 out | 4 MW | 2 × 2 × 2 | 10 iron ingot, 6 copper sheet, 8 copper wire |
 | Assembler | two inputs | 2 | 2 in, 1 out | 8 MW | 3 × 2 × 2 | 10 iron plate, 10 copper wire, 4 gear |
 | Foundry | alloy smelting | 2 | 2 in, 1 out | 12 MW | 3 × 3 × 3 | 20 stone brick, 10 iron plate, 6 copper sheet |
@@ -212,36 +213,59 @@ The roster of #129: one machine per job shape, no tiers.
 | Refinery | refining | 4 | 1 item in, 1 fluid in, 1 item out, 1 fluid out | 25 MW | 4 × 4 × 5 | 30 steel, 20 concrete, 10 motor, 10 glass |
 
 - **Buffers:** each input holds what two cycles need; each output holds one stack (fluids: two cycles). A full output stops the machine (GDD section 11).
-- **The furnace stays the only smelter** and burns wood, charcoal or coal in every tier (#129, open question 84); the foundry draws power. At the phase 6 reference factory, 29 furnaces burn about 28 coal per minute.
-- **Bootstrapping tier 2:** the water pump, coal generator, wooden poles, copper pipes and extractor Mk2 cost only tier 1 parts, and the constructor costs iron ingots, which a furnace smelts from iron ore mined with the copper pickaxe. Every later machine is paid with parts the constructor makes.
+- **Two smelters** (#154): the furnace burns wood, charcoal or coal and needs no power; the electric smelter runs every furnace recipe at twice the speed on 6 MW, without fuel. The furnace stays for tiers 0–1 and as a fallback. Coal stays needed for steel and coal generators, no longer for smelting.
+- **Bootstrapping tier 2:** the water pump, coal generator, wooden poles, copper pipes and extractor Mk2 cost only tier 1 parts, and the constructor costs iron ingots, which a furnace smelts from iron ore mined with the copper pickaxe. The electric smelter follows once the constructor makes iron plates. Every later machine is paid with parts the constructor makes.
 
 ## 6. Logistics and storage
 
 | Building | Tier | Cost | Notes |
 |---|---|---|---|
 | Wooden support | 0 | 2 wood | 1–8 m, stackable (#60) |
-| Belt T1 | 1 | 1 copper sheet per metre | 30 items/min (#130) |
-| Belt T2 | 2 | 1 iron plate per metre | 60 items/min |
-| Belt T3 | 3 | 1 steel per metre | 120 items/min |
-| Belt T4 | 4 | 1 steel + 1 rubber per metre | 240 items/min |
-| Belt T5 | 5 | 1 superconducting wire + 1 rubber per metre | 480 items/min |
+| Belt T1 | 1 | 1 copper sheet per metre | 60 items/min (#130, #150) |
+| Belt T2 | 2 | 1 iron plate per metre | 120 items/min |
+| Belt T3 | 3 | 1 steel per metre | 240 items/min |
+| Belt T4 | 4 | 1 steel + 1 rubber per metre | 300 items/min |
+| Belt T5 | 5 | 1 superconducting wire + 1 rubber per metre | 800 items/min |
 | Vertical belt | as its belt | twice the belt's cost per metre | 1–16 m per piece (#60) |
 | Splitter | 1 | 2 copper sheet, 2 copper wire | 1 in, 3 out; filters by item; no speed limit |
 | Merger | 1 | 2 copper sheet, 2 copper wire | 3 in, 1 out; no speed limit |
 | Item sink | 1 | 4 stone brick, 2 copper sheet | destroys what it receives (#134); no power |
-| Pipe T1 (copper pipe) | 2 | 1 copper sheet per metre | 300 m³/min (#130) |
-| Pipe T2 | 4 | 1 steel + 1 plastic per metre | 600 m³/min |
+| Pipe T1 (copper pipe) | 2 | 1 copper sheet per metre | 240 m³/min (#130, #150) |
+| Pipe T2 | 5 | 1 steel + 1 plastic per metre | 600 m³/min (#160) |
 | Vertical pipe | as its pipe | twice the pipe's cost per metre | 1–16 m per piece |
 | Fluid vent | 2 | 4 iron plate | destroys fluids, and gases from tier 5 (#134); no power |
 | Tank | 2 | 10 iron plate, 4 copper sheet | 400 m³ of one fluid; 3 × 3 × 3 |
-| Compressor | 5 | 10 steel, 4 motor, 4 heat exchanger | moves up to 600 m³/min (at 1 bar) from one gas network into another, up to 5 bar; 15 MW; 2 × 2 × 2 |
-| Pressure tank | 5 | 20 steel, 10 rubber | 400 m³ volume, up to 10 bar; 3 × 3 × 4 |
+| Compressor | 5 | 10 steel, 4 motor, 4 heat exchanger | moves up to 600 m³/min (at 100 kPa) from one gas network into another, up to 500 kPa; 15 MW; 2 × 2 × 2 |
+| Pressure tank | 5 | 20 steel, 10 rubber | 400 m³ volume, up to 1 000 kPa; 3 × 3 × 4 |
 | Wooden chest | 0 | 8 wood | 16 slots; 1 × 1 × 1 |
 | Storage container | 2 | 8 iron plate | 32 slots; 2 × 2 × 2 |
 | Steel container | 3 | 10 steel, 4 concrete | 48 slots; 3 × 2 × 2 |
 
 - Containers can be private, team or public (#142). Ground piles hold up to 40 stacks; a drop onto a full pile starts a new pile in the next free cell (#140). Dismantle crates (#89) and death crates (#146) hold whatever they receive.
-- **Gas pressure numbers:** gas extractors push up to 1 bar, gas turbines need at least 2 bar (GDD section 12), and the mixer takes gas from 0.5 bar. A gas network's throughput is its weakest pipe's capacity times its pressure in bar, so a T2 pipe at 4 bar carries 2 400 m³ of gas (at 1 bar) per minute. Without a compressor no turbine runs: that is tier 5's problem.
+- **Gas pressure numbers:** gas extractors push up to 100 kPa, gas turbines need at least 200 kPa (GDD section 12), and the mixer takes gas from 50 kPa. A gas network's throughput is its weakest pipe's capacity times its pressure over 100 kPa (#151), so a T2 pipe at 400 kPa carries 2 400 m³ of gas (at 100 kPa) per minute. Without a compressor no turbine runs: that is tier 5's problem.
+- **Belts and pipes cannot be boosted** (#150): no speed upgrades, no harmonic cores. Only a faster tier, or gas at higher pressure, moves more.
+- **Sizing** (#150). Each tier's belt and pipe carries that tier's biggest line with room for merging, and stays below the next tier's biggest line, so every new tier has a job. "Biggest line" is the largest per-item flow of the tier's phase reference factory (section 9), counted as if one belt carried it all. Re-check this table when recipes or phase quantities change.
+
+  | Tier | Belt | Biggest line in the tier | Room | Biggest line in the next tier |
+  |---|---|---|---|---|
+  | 1 | 60 | 40: one burner extractor (phase 1's lines are 15) | 1.5× | 72 |
+  | 2 | 120 | 72 iron ore; generator coal runs one extractor per two generators (60) | 1.7× | 200 |
+  | 3 | 240 | 200 copper wire | 1.2× | 256 |
+  | 4 | 300 | 256 copper wire | 1.2× | 360 |
+  | 5 | 800 | 360 copper wire | 2.2× | 684 (tier 6, no new belt) |
+  | 6 | 800 (belt T5) | 684 copper wire | 1.2× | — |
+
+  Tier 4's step is the smallest: its biggest line is only 7 % above belt T3, because phase 4's lines grow little over phase 3's (#156 sizes the phases).
+
+  | Tier | Pipe | Biggest fluid network in the tier | Room |
+  |---|---|---|---|
+  | 2 | 240 (T1) | about 120 m³/min of water for four coal generators; production needs 28 more | 2× (1.6× on one network) |
+  | 3 | 240 (T1) | about 150 m³/min of water for five coal generators next to two geothermal vents; production needs 70 more | 1.6× (1.1× on one network) |
+  | 4 | 240 (T1) | 120 m³/min of crude oil (two oil pumps) | 2× |
+  | 5 | 600 (T2) | 450 m³/min of gas at well pressure for three turbines; two gas extractors (300) already exceed pipe T1 | 1.3× |
+  | 6 | 600 (T2) | about 410 m³/min of water: one resonance reactor (300) plus production | 1.5× |
+
+  Pipe T2 arrives in tier 5 (#160), where gas first exceeds pipe T1; tier 4's biggest fluid line fits pipe T1. Behind a compressor, pipe T1 at 200 kPa carries 480 m³/min, so the turbines' compressed side fits pipe T1; the wells' side, at 100 kPa at most, needs pipe T2.
 
 ## 7. Power
 
@@ -260,11 +284,11 @@ Generators, fuels, dispatch and the fuse are in GDD section 12; this section add
 | Geothermal generator | 3, entry | 20 steel, 30 concrete, 6 motor | 80 MW average on a normal vent; 4 × 4 × 4 |
 | Battery | 3 | 6 storage cell, 10 steel, 10 concrete | 600 MJ, 50 MW; 2 × 2 × 2 |
 | Fuel generator | 4 | 20 steel, 10 motor, 10 insulated cable | 100 MW; 12 m³ fuel per minute; 3 × 4 × 3 |
-| Gas turbine | 5 | 30 steel, 10 heat exchanger, 10 motor, 10 insulated cable | 250 MW; 150 m³ gas per minute at 2 bar or more; 5 × 3 × 3 |
+| Gas turbine | 5 | 30 steel, 10 heat exchanger, 10 motor, 10 insulated cable | 250 MW; 150 m³ gas per minute at 200 kPa or more; 5 × 3 × 3 |
 | Resonance reactor | 6 | 50 concordite ingot, 20 superconducting coil, 20 heat exchanger, 100 concrete, 50 steel | 1.5 GW; 1 resonance cell and 300 m³ water per minute; 8 × 8 × 8 |
 | Teleport beacon | 3 | 10 resonator, 4 storage cell, 20 steel, 20 concrete | draws 5 MW while powered (#105); 2 × 2 × 3 |
 
-**Power draw** (adds to the GDD table): assembler 8 MW, foundry 12 MW, mixer 10 MW, manufacturer 30 MW; every electric extractor 5 MW; item sink and fluid vent none.
+**Power draw** (adds to the GDD table): assembler 8 MW, foundry 12 MW, mixer 10 MW, manufacturer 30 MW, electric smelter 6 MW; extractors Mk2–Mk5 5, 7.5, 10 and 12.5 MW; item sink and fluid vent none.
 
 ## 8. Building pieces
 
@@ -294,18 +318,18 @@ Generators, fuels, dispatch and the fuse are in GDD section 12; this section add
 | 5 | 2 000 superconducting coils, 2 000 cryo lattices, 2 000 heat exchangers | frost relic | tier 6 | about 30 h |
 | 6 | 20 concordite assemblies per minute, held for 10 minutes | concord relic | the engine wakes | about 40 h |
 
-**How the quantities are sized** (open question 86). Each phase's quantities equal 60–105 minutes of output from a reference factory for that phase; the rest of the phase's time goes into building that factory, exploring and, from phase 3 on, fetching the relic. A team that builds bigger finishes sooner. Phase 6's rate is sized so that its production draws about 1.3 GW (#121), which one resonance reactor covers.
+**How the quantities are sized** (#156). Each phase's quantities equal 60–105 minutes of output from a reference factory for that phase; the rest of the phase's time goes into building that factory, exploring and, from phase 3 on, fetching the relic. A team that builds bigger finishes sooner. Phase 6's rate is sized so that its production draws about 1.4 GW (#121), which one resonance reactor covers.
 
 | Phase | Reference factory (machines, rounded up) | Raw input per minute | Grid power |
 |---|---|---|---|
 | 1 | 2 burner extractors, 2 furnaces, workbench crafting | 15 copper ore, 15 stone, 5 wood | none (1 coal/min) |
-| 2 | 5 extractors, 4 furnaces, 5 constructors, 4 assemblers, 1 foundry, 1 mixer, 1 tree farm, 1 water pump | 72 iron ore, 36 limestone, 30 copper ore, 12 coal, 12 wood, 28 m³ water (10 for the tree farm) | 75 MW |
-| 3 | 9 extractors, 10 furnaces, 10 constructors, 8 assemblers, 3 foundries, 6 mixers, 2 manufacturers, 2 water pumps | 168 iron ore, 100 copper ore, 60 limestone, 40 sulfur, 36 coal, 36 thrumite, 70 m³ water | 267 MW |
-| 4 | 13 extractors, 18 furnaces, 5 constructors, 8 assemblers, 5 foundries, 8 manufacturers, 2 refineries, 2 oil pumps | 144 sand, 128 copper ore, 128 iron ore, 64 coal, 48 pyrelith ore, 32 thrumite, 120 m³ crude oil | 486 MW |
-| 5 | 15 extractors, 15 furnaces, 10 constructors, 6 assemblers, 3 foundries, 14 mixers, 10 manufacturers, 1 refinery, 1 oil pump, 2 gas extractors, 2 water pumps | 180 copper ore, 140 rimeglass, 100 ice, 80 sand, 80 iron ore, 60 pyrelith ore, 40 coal, 40 thrumite, 200 m³ natural gas, 100 m³ water, 50 m³ crude oil | 660 MW |
-| 6 | 24 extractors, 29 furnaces, 24 constructors, 22 assemblers, 11 foundries, 14 mixers, 20 manufacturers, 1 refinery, 1 oil pump, 2 gas extractors, 2 water pumps | 340 copper ore, 300 rimeglass, 220 pyrelith ore, 120 thrumite, 100 ice, 80 sand, 80 iron ore, 40 coal, 200 m³ natural gas, 100 m³ water, 50 m³ crude oil | 1 284 MW |
+| 2 | 5 extractors, 3 electric smelters, 5 constructors, 4 assemblers, 1 foundry, 1 mixer, 1 tree farm, 1 water pump | 72 iron ore, 36 limestone, 30 copper ore, 12 coal, 12 wood, 28 m³ water (10 for the tree farm) | 85 MW |
+| 3 | 8 extractors, 5 electric smelters, 10 constructors, 8 assemblers, 3 foundries, 6 mixers, 2 manufacturers, 2 water pumps | 168 iron ore, 100 copper ore, 60 limestone, 40 sulfur, 36 coal, 36 thrumite, 70 m³ water | 294 MW |
+| 4 | 9 extractors, 11 electric smelters, 5 constructors, 8 assemblers, 5 foundries, 8 manufacturers, 2 refineries, 2 oil pumps | 144 sand, 128 copper ore, 128 iron ore, 64 coal, 48 pyrelith ore, 32 thrumite, 120 m³ crude oil | 533 MW |
+| 5 | 9 extractors, 9 electric smelters, 10 constructors, 6 assemblers, 3 foundries, 14 mixers, 10 manufacturers, 1 refinery, 1 oil pump, 2 gas extractors, 2 water pumps | 180 copper ore, 140 rimeglass, 100 ice, 80 sand, 80 iron ore, 60 pyrelith ore, 40 coal, 40 thrumite, 200 m³ natural gas, 100 m³ water, 50 m³ crude oil | 703 MW |
+| 6 | 12 extractors, 16 electric smelters, 24 constructors, 22 assemblers, 11 foundries, 14 mixers, 20 manufacturers, 1 refinery, 1 oil pump, 2 gas extractors, 2 water pumps | 340 copper ore, 300 rimeglass, 220 pyrelith ore, 120 thrumite, 100 ice, 80 sand, 80 iron ore, 40 coal, 200 m³ natural gas, 100 m³ water, 50 m³ crude oil | 1 367 MW |
 
-The power plants grow with the phases: three coal generators cover phase 2, geothermal and coal phase 3, one fuel generator on the refineries' by-product joins in phase 4 (two refineries make exactly its 12 m³/min), gas turbines carry phase 5, and the resonance reactor phase 6. Power for the plants' own fuel lines (coal extractors, water pumps, the resonance cell line at about 20 MW) comes on top.
+The power plants grow with the phases: four coal generators cover phase 2 with their own coal and water lines, geothermal and coal phase 3, one fuel generator on the refineries' by-product joins in phase 4 (two refineries make exactly its 12 m³/min), gas turbines carry phase 5, and the resonance reactor phase 6. Power for the plants' own fuel lines (coal extractors, water pumps, the resonance cell line at about 25 MW) comes on top. Machine counts use the best extractor of the phase's tier (#155) and electric smelters from phase 2 (#154).
 
 ### Engine link
 
@@ -318,7 +342,7 @@ Accepts the current phase's parts and its relic on any of its four inputs, by be
 | Structure | Where | How many |
 |---|---|---|
 | Wreck | surface, every biome | about one per 300 × 300 m |
-| Vault | caves, every biome | at least 3 per biome within the biome bound of #96, plus about one per km² of caves elsewhere. Desert and tundra vaults lie in their deep caves, inside the hazard zones (open question 87) |
+| Vault | caves, every biome | at least 3 per biome within the biome bound of #96, plus about one per km² of caves elsewhere. Desert and tundra vaults lie in their deep caves, inside the hazard zones (#157) |
 | Ancient seal | below −100 m, any biome | at least one within 3 km of the spawn, plus about one per 16 km² elsewhere |
 
 Every vault in forest and highland caves holds a humming relic, every desert vault an ember relic, every tundra vault a frost relic; loot is per player (#73), so no team waits for another. Grassland vaults hold no relic.
@@ -331,7 +355,7 @@ Every vault in forest and highland caves holds a humming relic, every desert vau
 | Grassland and forest vault | delivery | 20 copper wire/min and 10 iron plates/min for 2 minutes |
 | Highland vault | routing | rotate pipe pieces until the flow connects |
 | Desert vault | power | keep between 40 and 45 MW flowing into the door for one minute |
-| Tundra vault | pressure | fill a 1 000 m³ chamber with natural gas to 3–3.5 bar and hold it for one minute |
+| Tundra vault | pressure | fill a 1 000 m³ chamber with natural gas to 300–350 kPa and hold it for one minute |
 | Ancient seal | concordite pickaxe, then a large puzzle | deliver 4 superconducting coils/min while 200–210 MW flow into the seal, for 3 minutes |
 
 Each puzzle asks for what a team can already make when it needs the relic: tier 2 parts for the phase 3 relic, steady power for the desert, gas pressure (tier 5) for the tundra. The heat suit (tier 4) and the cold suit (tier 5) unlock with the phase before the relic is needed (#145).
@@ -370,6 +394,7 @@ Cracked plastic and recycled rubber give the tier 4 fuel by-product a second con
 
 ## 11. Checks for implementation
 
-- **Ratio identities** to pin in core tests once the catalogue moves into code: one copper wire constructor per furnace; three furnaces per two plate constructors; one extractor Mk2 on normal coal and one water pump feed two coal generators (60 MW, GDD section 12); one oil pump per refinery, two refineries per fuel generator; one gas extractor per gas turbine; one battery per normal geothermal vent; one resonance cell manufacturer per three reactors.
+- **Ratio identities** to pin in core tests once the catalogue moves into code: one copper wire constructor per furnace, two per electric smelter; three furnaces per two plate constructors, three electric smelters per four; one extractor Mk2 on normal coal and one water pump feed two coal generators (60 MW, GDD section 12); one oil pump per refinery, two refineries per fuel generator; one gas extractor per gas turbine; one battery per normal geothermal vent; one resonance cell manufacturer per three reactors.
+- **Logistics sizing** (#150): the tables in section 6 come from the same recipe model; re-check them with the reference factories.
 - **Entity budget:** the phase 6 reference factory has about 150 production buildings plus its power plant and logistics, well below the default team limit of 6 000 buildings (#139). The Stage 4 benchmark checks the tick budget at that size.
 - **Pacing** is a hypothesis: the first playtests measure time to each phase and tune quantities before recipes.

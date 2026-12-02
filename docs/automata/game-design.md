@@ -88,7 +88,7 @@ Terrain is smooth, static (not editable) and generated from the seed, with caves
 
 **Water (#132).** One sea level for every world: terrain below it is water, so a sea surrounds the world beyond its radius and inland basins become lakes. The spawn, every biome and every cave entrance lie on land. Players wade and swim slowly; the server stops swimmers a set distance beyond the radius. Buildings may stand on the ground under shallow water as on land.
 
-### Biomes (#38) — **Draft** for the deposit column
+### Biomes (#38)
 
 | Biome | Trees | Leaf colour | Ground | Relief | More common deposits |
 |---|---|---|---|---|---|
@@ -98,11 +98,11 @@ Terrain is smooth, static (not editable) and generated from the seed, with caves
 | Desert | almost none | olive | sand | gentle dunes | crude oil, sand, natural gas, limestone; pyrelith deep down |
 | Tundra | sparse | pale blue-green | snow | medium | natural gas, ice; rimeglass deep down |
 
-Every world contains each biome at least once, whatever its size and biome size (#71). Every biome also lies within a set distance of the spawn, scaled by biome size (target: about 2 km for normal biomes), whatever the world size (#96). One wood type and one tree model; only the leaf colour changes (#14).
+Every world contains each biome at least once, whatever its size and biome size (#71). Every biome also lies within a set distance of the spawn, scaled by biome size (target: about 2 km for normal biomes), whatever the world size (#96). One wood type and one tree model; only the leaf colour changes (#14). Deposit density and purity are in catalogue section 2 (#152).
 
 ### Spawn (#38, #40)
 
-Always in grassland or forest, with loose stones, branches, trees and a stone deposit nearby. **Draft:** copper ore and coal within about 200 m, so the first smelting does not need a long walk. There is no guarantee per team: once those deposits are taken, later teams venture further out (#88).
+Always in grassland or forest, with loose stones, branches, trees and a stone deposit nearby. The generator guarantees a stone deposit within 100 m, copper ore and coal within 200 m, limestone and open water within 500 m and iron ore within 1 km (#158), so the first smelting does not need a long walk. There is no guarantee per team: once those deposits are taken, later teams venture further out (#88).
 
 ### World objects
 
@@ -119,9 +119,9 @@ Always in grassland or forest, with loose stones, branches, trees and a stone de
 
 Trees and rock formations block building; loose stones and branches under a new building go into the builder's inventory; what does not fit is lost, and the build preview says how many (#39, #99).
 
-**Saplings (#41).** A tree grows in about 10 minutes of real time, also while the world is unloaded. Saplings go on natural ground only. An automated tree farm arrives at a mid tier.
+**Saplings (#41).** A tree grows in about 10 minutes of real time, also while the world is unloaded. Saplings go on natural ground only. The tree farm (tier 2) automates this: it grows and fells two trees a minute, 12 wood and 2 resin (#152).
 
-### Ruins — **Draft**
+### Ruins
 
 The old automata, a machine civilisation that came before the players, left ruins behind. They give the game its name and a reason to explore beyond deposits.
 
@@ -142,6 +142,8 @@ The old automata, a machine civilisation that came before the players, left ruin
 
 **Alternative recipes** from vaults change a recipe's ratios or ingredients, so players get optimisation choices.
 
+Placement, puzzle numbers and loot tables are in catalogue section 10. Desert vaults lie inside the heat zone and tundra vaults inside the cold zone, so the suit unlocked with the previous phase is the key to their relics (#157).
+
 ## 7. Gathering and tools
 
 - Hands pick up loose stones and branches.
@@ -154,13 +156,13 @@ The old automata, a machine civilisation that came before the players, left ruin
 ## 8. Crafting
 
 - **By hand:** basic tools (#16).
-- **Workbench:** everything beyond basic tools, i.e. better tools and intermediate parts (e.g. plates, gears, wire) until machines take over. The player has to be within reach of a placed workbench.
+- **Workbench:** everything beyond basic tools: better tools, suits, healing items, upgrades, scanners and the parts of tiers 0 and 1. From tier 2 on, parts come only from machines, so automating them pays off (#153). The player has to be within reach of a placed workbench.
 - Crafting by hand and at the workbench is instant (#77) and works from a recipe list, as in Satisfactory and Terraria: there is no crafting grid. The list shows the hand recipes, plus the workbench recipes while a workbench is in reach (#110).
 - **Buildings are not crafted (#56).** They are placed directly by paying their cost, the workbench itself included (wood).
-- **Machines** take over automated production. The furnace is the first machine: it smelts and burns wood or coal, no power needed.
+- **Machines** take over automated production. The furnace is the first machine: it smelts and burns wood or coal, no power needed. From tier 2 the electric smelter runs the same recipes at twice the speed on power, without fuel (#154).
 - **Unlock rule (#18, #64):** a tier's entry recipes (the pickaxe and extractor that mine its ore, and the machines that tap its other new sources) unlock when the team completes the engine phase before it (see *Tier ladder*). Within an unlocked tier, a recipe or building becomes available to a team once the team has obtained each of its inputs (or cost items) at least once; an item counts as obtained once any team member holds it (#74). Hand recipes are available from the start.
 
-## 9. Tier ladder — **Draft** for the contents
+## 9. Tier ladder
 
 **Structure (#17, #62).** A tier is not one new ore. It brings:
 
@@ -176,11 +178,11 @@ No single resource carries a tier; the engine phase checks that all of a tier's 
 | Tier | Tiered ore (where) | Mined with | Other new sources | New problem | Main unlocks | Fits stage |
 |---|---|---|---|---|---|---|
 | 0 | none; wood and loose stone (spawn) | hands | trees, rock formations, stone deposit | scarcity: nothing respawns | hand: stone axe and pickaxe; placeable: workbench (wood), wooden chest, furnace (stone), simple supports (wood); workbench: salve (resin, #144) | 3 |
-| 1 | copper ore (grassland, forest; surface) | stone pickaxe | coal deposits; stone and wood get processed | first automation; ratios (extractors vs. furnaces) | copper ingot, wire and sheet, stone brick, wooden beam, charcoal; burner extractor (burns wood, charcoal or coal), belts (30/min, #130), item sink (#134), splitter and merger, supports, vertical belts, scanner, engine link | 3–4 |
-| 2 | iron ore (highlands; surface and shallow caves) | copper pickaxe | water (wells, lakes and the sea, #132), limestone deposits, tree farm (renewable wood and resin) | shared power grid, water, recipes with several inputs | iron plate, rod and gear, steel (iron + coal), concrete (limestone + water); coal generator (burns wood, charcoal or coal; needs water) with water pump, wooden and steel poles, electric extractor, constructor, pipes (300 m³/min), tank, fluid vent (#134), faster belts (60/min), tree farm | 4–5 |
-| 3 | **thrumite**, a humming crystal that stores energy (cave floor deposits and wall formations below about −30 m in forest and highlands, #70) | iron pickaxe | geothermal vents with sulfur deposits around them (highlands) | caves: moving things up and down; storing power; power from fixed places | sulfuric acid (sulfur + water), resonator, storage cell; batteries, geothermal generator, power towers, faster belts (120/min), teleport beacons (#105) | 5 |
-| 4 | **pyrelith**, a stone that holds heat (deep under the desert, next to oil) | thrumite pickaxe | crude oil wells, sand deposits (desert) | **Draft** (#76 removed slag): refining: every refinery recipe makes fuel next to plastic or rubber, so the fuel needs a consumer | pyrelith ingot, glass (sand), plastic, rubber and fuel (oil, #92), insulated cable (copper wire + rubber, #126), heat suit and medkit (#144, #145); oil pump, refinery, fuel generator, faster belts (240/min), faster pipes (600 m³/min) | 5 |
-| 5 | **rimeglass**, a clear crystal (deep under the tundra) | pyrelith pickaxe | natural gas wells (tundra, desert), ice deposits (tundra) | gas pressure: pressurised natural gas handles more throughput, compressors raise pressure between networks | coolant (from ice, an ordinary ingredient, #76), rimeglass lens, superconducting wire (copper wire + rimeglass + coolant, #127), cold suit (#145); gas extractor, compressor, pressure tanks, gas turbine, superconducting towers, fastest belts (480/min) | 5 |
+| 1 | copper ore (grassland, forest; surface) | stone pickaxe | coal deposits; stone and wood get processed | first automation; ratios (extractors vs. furnaces) | copper ingot, wire and sheet, stone brick, wooden beam, charcoal; burner extractor (burns wood, charcoal or coal), belts (60/min, #130, #150), item sink (#134), splitter and merger, supports, vertical belts, scanner, engine link | 3–4 |
+| 2 | iron ore (highlands; surface and shallow caves) | copper pickaxe | water (wells, lakes and the sea, #132), limestone deposits, tree farm (renewable wood and resin) | shared power grid, water, recipes with several inputs | iron plate, rod and gear, steel (iron + coal), concrete (limestone + water); coal generator (burns wood, charcoal or coal; needs water) with water pump, wooden and steel poles, extractor Mk2, electric smelter (#154), constructor, pipes (240 m³/min), tank, fluid vent (#134), faster belts (120/min), tree farm | 4–5 |
+| 3 | **thrumite**, a humming crystal that stores energy (cave floor deposits and wall formations below about −30 m in forest and highlands, #70) | iron pickaxe | geothermal vents with sulfur deposits around them (highlands) | caves: moving things up and down; storing power; power from fixed places | sulfuric acid (sulfur + water), resonator, storage cell; batteries, geothermal generator, power towers, faster belts (240/min), teleport beacons (#105) | 5 |
+| 4 | **pyrelith**, a stone that holds heat (deep under the desert, next to oil) | thrumite pickaxe | crude oil wells, sand deposits (desert) | refining: every refinery recipe makes fuel next to plastic or rubber, so the fuel needs a consumer (#76 removed slag) | pyrelith ingot, glass (sand), plastic, rubber and fuel (oil, #92), insulated cable (copper wire + rubber, #126), heat suit and medkit (#144, #145); oil pump, refinery, fuel generator, faster belts (300/min) | 5 |
+| 5 | **rimeglass**, a clear crystal (deep under the tundra) | pyrelith pickaxe | natural gas wells (tundra, desert), ice deposits (tundra) | gas pressure: pressurised natural gas handles more throughput, compressors raise pressure between networks | coolant (from ice, an ordinary ingredient, #76), rimeglass lens, superconducting wire (copper wire + rimeglass + coolant, #127), cold suit (#145); gas extractor, compressor, pressure tanks, gas turbine, superconducting towers, fastest belts (800/min), faster pipes (600 m³/min, #160) | 5 |
 | 6 | **concordite**, an alloy fused from thrumite, pyrelith and rimeglass products (made, not mined) | — | — | long distances: three far-apart biomes at once | concordite ingot and parts, concordite tools; resonance cell, resonance reactor (#101) | 5 |
 
 Solids come first without a power grid (burner machines use fuel), which matches Stage 4; power, fluids and gases arrive with tiers 2 to 5, which matches Stage 5. Phase 1 gates tier 2, so the engine link and phase deliveries belong to Stage 4.
@@ -205,9 +207,9 @@ Part names and recipes are placeholders:
 | 5 | superconducting coils, cryo lattices, heat exchangers | a vault in the tundra | tier 6 |
 | 6 | concordite parts at a rate held over a set time, sized so the required production needs about 1–2 GW (#121) | an ancient seal | the engine wakes up: the final goal |
 
-**Scanner.** From tier 1, points to the nearest deposit of a chosen kind; a later upgrade also finds ruins.
+**Scanner.** From tier 1, points to the nearest deposit of a chosen kind; the advanced scanner (tier 3) reaches 1.5 km and also finds ruins (#152).
 
-**Names.** Thrumite, pyrelith, rimeglass, concordite and the resonance reactor are settled (#116); the engine part names are still placeholders.
+**Names.** Thrumite, pyrelith, rimeglass, concordite and the resonance reactor are settled (#116); every other name in the catalogue stays a placeholder until the string table (#135) and the team's art (#111) give a reason to change it (#159).
 
 **Pacing targets (to tune).** About 40 hours of play for a team of three from first login to waking the engine, roughly a semester at a few hours a week; each phase takes longer than the one before (#128).
 
@@ -221,7 +223,9 @@ Part names and recipes are placeholders:
 | First power grid | about 3 h: power needs tier 2, after phase 1 (#128) |
 | Engine wakes up | about 40 h (#128) |
 
-**For the author to decide:** the sources, products and engine parts per tier; the engine part names; whether hand-crafted stone tools need the workbench (draft: no).
+Each phase asks for about 60–105 minutes of a reference factory's output, which gives about 2.5, 6.5, 12.5, 20, 30 and 40 h for phases 1–6 (#156); quantities and reference factories are in catalogue section 9.
+
+Items, recipes and machines per tier are in catalogue section 4 (#152). Stone tools are made by hand, without the workbench.
 
 ## 10. Building
 
@@ -241,14 +245,14 @@ Part names and recipes are placeholders:
 
 ## 11. Logistics and production
 
-- **Belts** show every item they carry as a small 3D model (#8). Belt tiers have fixed speeds that double each time: 30, 60, 120, 240 and 480 items/min, one in each of tiers 1 to 5 (#130).
+- **Belts** show every item they carry as a small 3D model (#8). Belt tiers have fixed speeds: 60, 120, 240, 300 and 800 items/min, one in each of tiers 1 to 5 (#130, #150). Each tier's belt carries that tier's biggest lines with room for merging and stays below the next tier's, so every new belt has a job (checked in catalogue section 6). Belts cannot be upgraded or boosted.
 - **Splitters and mergers**; splitters can filter by item.
-- **Machine roster (#129).** One machine per job shape, as in Satisfactory: one input, two inputs, four inputs, smelting, alloy smelting, refining, fluid mixing. Production machines have no tiers; extractors get one tier per tiered ore (#17). Names, footprints, power and recipes come with the catalogue.
+- **Machine roster (#129).** One machine per job shape, as in Satisfactory: one input, two inputs, four inputs, smelting, alloy smelting, refining, fluid mixing. Production machines have no tiers; smelting is the one exception, with the furnace and, from tier 2, the electric smelter (#154). Extractors get one tier per tiered ore (#17), and each tier mines 30 items/min more: 60, 90, 120 and 150 for Mk2–Mk5 (#155). Names, footprints, power and recipes are in the catalogue.
 - **Item sink and fluid vent (#134)** destroy what they receive, without any reward, for by-products and overflow; the vent also takes gases.
 - **Machines** have input buffers, crafting progress and output buffers. A full output stops the machine. Every machine's speed can be set in its menu, which also holds its upgrade slots (#118): 1–100 % from the start, up to 250 % with speed upgrades (#123).
 - **Status everywhere:** each machine shows working, starved, blocked or unpowered; belts and pipes show their fill; a statistics panel shows produced and consumed amounts per resource, for the own team and for the whole world (#80).
 
-### Machine upgrades — **Draft**
+### Machine upgrades
 
 Slots as in Mekanism, rare ingredients from exploring as in Satisfactory. Each machine has 3 upgrade slots and 1 core slot.
 
@@ -264,7 +268,7 @@ Speeding up one machine moves the bottleneck to its inputs, its outputs or the p
 
 ## 12. Power, fluids and gases
 
-### Energy — **Draft** for generators, numbers and grid details
+### Energy (#161)
 
 Each tier's energy step matches the tier's new problem: tier 2 brings ratios and fuel logistics, tier 3 power from fixed places that needs storage, tier 4 a by-product that pays for itself, tier 5 generation that depends on pressure, tier 6 a reactor fed from three far-apart biomes. Power is shown in MW and energy in MJ; the simulation counts integer kW and kJ (one tick at 1 MW = 50 kJ). All numbers are starting values to tune.
 
@@ -297,7 +301,7 @@ Power towers arrive with geothermal in tier 3, because the vents sit in the high
 | Charcoal | 40 MJ | furnace, burner extractor, coal generator |
 | Coal | 60 MJ | furnace, burner extractor, coal generator |
 | Fuel (from the refinery) | 500 MJ/m³ | fuel generator |
-| Natural gas | 100 MJ/m³ at 1 bar | gas turbine |
+| Natural gas | 100 MJ/m³ at 100 kPa | gas turbine |
 
 Burner machines burn fuel while they work: the furnace at 1 MW (one coal per minute), the burner extractor at 2 MW.
 
@@ -308,12 +312,12 @@ Burner machines burn fuel while they work: the furnace at 1 MW (one coal per min
 | Coal generator | 2 | 30 MW | solid fuel (30 coal/min, more items of wood or charcoal), water 30 m³/min | stops without water or fuel |
 | Geothermal generator | 3 | 80 MW average on a normal vent; ×0.5 impure, ×2 pure | a geothermal vent | no fuel; output swings between 50 % and 150 % of its average over a 60 s cycle; cannot throttle, so surplus without batteries is lost |
 | Fuel generator | 4 | 100 MW | fuel 12 m³/min | burns the fuel every refinery recipe makes (#92) |
-| Gas turbine | 5 | 250 MW | natural gas 150 m³/min (at 1 bar), a minimum pressure (e.g. 2 bar) | stops below the minimum pressure, which ties power to tier 5's pressure problem |
+| Gas turbine | 5 | 250 MW | natural gas 150 m³/min (at 100 kPa), a minimum pressure (e.g. 200 kPa) | stops below the minimum pressure, which ties power to tier 5's pressure problem |
 | Resonance reactor | 6 | 1.5 GW | one resonance cell per minute (made from thrumite, pyrelith and rimeglass products), water 300 m³/min | no waste, no radiation (#101); its cells need all three far-apart biomes, and it powers the final rate test (#66) |
 
 **Battery** (tier 3, thrumite): stores 600 MJ, charges and discharges at up to 50 MW. One battery per normal geothermal vent smooths its swing into a steady 80 MW. Batteries also cover demand spikes and bridge fuel running out (#119).
 
-**Ratio targets** for the recipes: in tier 2, one electric extractor on a normal coal deposit (target 60 coal/min) and one water pump (target 60 m³/min) feed two coal generators, 60 MW in total. In tier 4, the fuel a refinery makes next to plastic or rubber runs slightly more than that refinery and its oil pump need.
+**Ratio targets** for the recipes: in tier 2, one extractor Mk2 on a normal coal deposit (target 60 coal/min) and one water pump (target 60 m³/min) feed two coal generators, 60 MW in total. In tier 4, the fuel a refinery makes next to plastic or rubber runs slightly more than that refinery and its oil pump need.
 
 **Power draw** (starting values; machines not listed get theirs with the machine roster):
 
@@ -322,7 +326,8 @@ Burner machines burn fuel while they work: the furnace at 1 MW (one coal per min
 | Water pump | 3 MW |
 | Tree farm | 3 MW |
 | Constructor | 4 MW |
-| Electric extractor | 5 MW |
+| Electric smelter | 6 MW |
+| Extractor Mk2 / Mk3 / Mk4 / Mk5 | 5 / 7.5 / 10 / 12.5 MW |
 | Gas extractor | 10 MW |
 | Oil pump | 15 MW |
 | Compressor | 15 MW |
@@ -336,8 +341,8 @@ Upgrades change these (section 11).
 
 ### Fluids and gases
 
-- **Fluids.** A pipe network carries one fluid. Its capacity is set by its weakest pipe tier (300 m³/min from tier 2, 600 m³/min from tier 4, #130); producers and consumers share it proportionally.
-- **Gases.** Like fluids, plus pressure: producers stop at their maximum pressure, consumers need a minimum, and compressors raise pressure between two networks.
+- **Fluids.** A pipe network carries one fluid. Its capacity is set by its weakest pipe tier (240 m³/min from tier 2, 600 m³/min from tier 5, #130, #150, #160); producers and consumers share it proportionally. Pipes cannot be upgraded or boosted.
+- **Gases.** Like fluids, plus pressure: producers stop at their maximum pressure, consumers need a minimum, and compressors raise pressure between two networks. Gases are measured in m³ at standard pressure (100 kPa) and pressure is shown in kPa (#151). A gas network carries its weakest pipe's capacity times its pressure over 100 kPa, so compressed gas moves more through the same pipe.
 - Fluids and gases never mix: connecting networks with different contents is refused.
 
 ## 13. Controls, camera and interface
@@ -393,6 +398,5 @@ Players have 100 HP. There is no combat and there are no creatures (spec non-goa
 
 ## 17. Open points
 
-- Review of every **Draft** marker: biome deposits and spawn distances (section 6), ruins and puzzles (6), tier and phase contents including the tier 4 problem, scanner and pacing (9), machine upgrades and their power factors (11), energy (12).
-- The full catalogue (items, machines, buildings, recipes with starting numbers): first draft in [`catalogue.md`](catalogue.md), framed by #128–#131 and under review as open questions 81–89. It proposes values for the **Draft** markers above; they stay until the author confirms the draft.
+- Playtests tune the catalogue's starting numbers ([`catalogue.md`](catalogue.md), #152), phase quantities before recipes (#156).
 - Recipes and balance numbers; inventory and stack sizes revisited with balancing (#112).
