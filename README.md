@@ -272,6 +272,24 @@ export AUTOMATA_INTERNAL_TOKEN="<shared secret>"
 
 `AUTOMATA_SERVER_URL` is the world server's base URL (`http`, `https`, `ws` or `wss`; a path prefix is kept). If it is unset, game assignments still appear in the list, but the game reports the server as unavailable. `AUTOMATA_INTERNAL_TOKEN` is the secret shared by the backend and the world server; it must be set to the same value on both. The backend sends it only to the world server, never to the browser, and never logs it. Keep the world server reachable from the backend only, not from the internet.
 
+The world server itself runs from `automata/server` and refuses to start without `AUTOMATA_INTERNAL_TOKEN`:
+
+```sh
+cd automata/server
+AUTOMATA_INTERNAL_TOKEN="<shared secret>" npm run start   # or npm run dev
+```
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `AUTOMATA_INTERNAL_TOKEN` | — (required) | the secret shared with the backend |
+| `AUTOMATA_PORT` | `3002` | port of the internal HTTP and WebSocket endpoint |
+| `MONGODB_URL` | unset | MongoDB for worlds and player profiles (collections prefixed `automata_`); unset keeps everything in memory, lost on restart |
+| `AUTOMATA_WORKERS` | CPUs − 1, at least 1 | worker threads that run the loaded worlds; each starts when a world first needs it |
+| `AUTOMATA_IDLE_UNLOAD_MINUTES` | `10` | a world without players is saved and unloaded after this time |
+| `AUTOMATA_MAX_LOADED_WORLDS` | `50` | memory guard: at the limit, the world that has been empty longest is unloaded early; if every loaded world has players, entering another world is refused |
+
+`GET /internal/health` answers `{"status":"ok"}` with the header `Authorization: Bearer <AUTOMATA_INTERNAL_TOKEN>`.
+
 
 ### Run the frontend separatly (only recommended for development and debugging purposes)
 

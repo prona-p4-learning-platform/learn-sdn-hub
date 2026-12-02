@@ -104,17 +104,17 @@
 **Files:**
 - Create: `automata/server/src/config.ts` (env parsing; fail fast without `AUTOMATA_INTERNAL_TOKEN`)
 - Create: `automata/server/src/Host.ts` (connections, hello check, lobby dispatch, routing to workers)
-- Create: `automata/server/src/WorkerPool.ts`, `automata/server/src/worker/worldWorker.ts`
+- Create: `automata/server/src/WorkerPool.ts`, `automata/server/src/worker/worldWorker.ts`, `automata/server/src/worker/messages.ts` (main thread ↔ worker messages)
 - Create: `automata/server/src/world/WorldRuntime.ts` (presence: players, 20 Hz tick, 10 Hz `PlayerStates`)
-- Create: `automata/server/src/store/{Store.ts,MemoryStore.ts,MongoStore.ts}` (`automata_worlds`, `automata_profiles` in this stage)
-- Create: `automata/server/src/http.ts` (`GET /internal/health`, bearer check)
-- Modify: `automata/server/src/main.ts`
-- Test: `automata/server/test/unit/{config,Host,WorldRuntime,WorkerPool,http}.test.ts`, `automata/server/test/integration/MongoStore.test.ts`
+- Create: `automata/server/src/store/{Store.ts,MemoryStore.ts,MongoStore.ts}` (`automata_worlds`, `automata_profiles` in this stage), `automata/server/src/store/PortStore.ts` (workers reach the main thread's `MemoryStore` over a port)
+- Create: `automata/server/src/http.ts` (`GET /internal/health`, bearer check), `automata/server/src/token.ts` (constant-time token comparison)
+- Modify: `automata/server/src/main.ts`, `automata/core/src/protocol/codes.ts` (`session.replaced`, `displayName.required`, `server.busy`; #181–#183), `README.md` (the world server's variables)
+- Test: `automata/server/test/unit/{config,Host,WorldRuntime,WorkerPool,http,MemoryStore}.test.ts`, `automata/server/test/unit/helpers/{sockets,inProcessWorkers}.ts`, `automata/server/test/storeContract.ts` (shared by both store tests), `automata/server/test/integration/{MongoStore,WorkerPool}.test.ts`
 
-- [ ] **Step 1:** Failing tests: config rejects a missing token; a wrong token closes the WS with 4401 and answers HTTP 401; protocol version mismatch → `Notice{protocol.version}` and close; two sessions entering the same world land in one runtime and receive each other's `PlayerJoined` and `PlayerStates`; different worlds are isolated; a world unloads after the idle timeout (fake timers) and its metadata records `lastActiveAt`; one test runs a real `WorkerPool` with one worker to cover `MessagePort` routing (#175: the worker owns writes for its loaded world).
-- [ ] **Step 2:** Implement. Unit tests run `WorldRuntime` in-process.
-- [ ] **Step 3:** `MongoStore` integration test with `@shelf/jest-mongodb` (config as in the backend's integration tests).
-- [ ] **Step 4:** Gates incl. `test:integration`. **Commit** `feat(automata): world server with worker pool and presence`
+- [x] **Step 1:** Failing tests: config rejects a missing token; a wrong token closes the WS with 4401 and answers HTTP 401; protocol version mismatch → `Notice{protocol.version}` and close; two sessions entering the same world land in one runtime and receive each other's `PlayerJoined` and `PlayerStates`; different worlds are isolated; a world unloads after the idle timeout (fake timers) and its metadata records `lastActiveAt`; one test runs a real `WorkerPool` with one worker to cover `MessagePort` routing (#175: the worker owns writes for its loaded world).
+- [x] **Step 2:** Implement. Unit tests run `WorldRuntime` in-process.
+- [x] **Step 3:** `MongoStore` integration test with `@shelf/jest-mongodb` (config as in the backend's integration tests).
+- [x] **Step 4:** Gates incl. `test:integration`. **Commit** `feat(automata): world server with worker pool and presence`
 
 ### Task 6: World server — lobby, worlds and moderation
 

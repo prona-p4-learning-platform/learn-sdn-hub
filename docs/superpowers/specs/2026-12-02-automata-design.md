@@ -133,7 +133,7 @@ The internal token never reaches the browser or a log line (checked by grep in S
 
 ### 8.1 Process model
 
-- **Main thread:** accepts the backend's connections, checks the hello, runs the lobby against the store, and routes in-world frames to the owning worker over a `MessagePort`.
+- **Main thread:** accepts the backend's connections, checks the hello, runs the lobby against the store, and routes in-world frames to the owning worker over a `MessagePort`. One session per user: a newer session replaces the older one (#181).
 - **Worker pool:** `AUTOMATA_WORKERS` (default CPU count − 1, at least 1). A world loads into the least-loaded worker.
 - **`WorldRuntime`** (one per loaded world): 20 Hz tick, simulation, occupancy, players and area of interest, persistence. No state shared between worlds. Write ownership per #175.
 
@@ -240,7 +240,7 @@ On unload a world stores measured per-entity rates over the last 60 s. On load, 
 | `MONGODB_URL` | server | unset | persistence; unset → in memory |
 | `AUTOMATA_WORKERS` | server | CPUs − 1 | worker threads |
 | `AUTOMATA_IDLE_UNLOAD_MINUTES` | server | `10` | unload empty worlds |
-| `AUTOMATA_MAX_LOADED_WORLDS` | server | `50` | memory guard |
+| `AUTOMATA_MAX_LOADED_WORLDS` | server | `50` | memory guard; at the cap the world empty longest unloads early, else `server.busy` (#183) |
 | `AUTOMATA_MAX_WORLDS_PER_USER` | server | `3` | #44 |
 | `AUTOMATA_MAX_WORLD_RADIUS` | server | `16384` | cap for the world size setting |
 | `AUTOMATA_MAX_PLAYERS_PER_WORLD` | server | `64` | cap; the world default is 32 (#139) |

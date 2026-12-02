@@ -879,12 +879,32 @@ While writing the proxy (Stage 1 Task 4), the plan's internal hello `{ token, us
 
 - **Failing access check.** If the access check itself fails (an auth provider throws, e.g. the user database is unreachable), the proxy sends `Notice{server.unavailable}` and closes with 1011, rather than `access.denied`: the user is not refused, the platform is failing, and trying again later is the right advice. Implemented this way in Stage 1 Task 4.
 
+## 2026-12-02 — Stage 1 Task 5: the world server
+
+While building the world server (Stage 1 Task 5), three cases came up that neither the plan nor this log covered: a user with two sessions, entering a world before choosing a display name, and the loaded-world cap of spec section 17. The author decided them (#181–#183). The smaller wire details the server needed are proposed below.
+
+### Decided
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 181 | Sessions per user | The world server keeps one game session per user. A newer session (a second tab, a reconnect) replaces the older one, which gets `Notice{session.replaced}` and is closed with 4409. | Stage 3 stores players per world and user, so a user is never two players in one world; a dropped connection never blocks reconnecting. The frontend (Task 7) does not reconnect automatically after `session.replaced`, so two tabs do not take turns. New reason code `session.replaced`. |
+| 182 | Entering without a display name | `EnterWorld` is refused with `displayName.required` until the user has chosen a display name; a username never stands in for one (#108). | The frontend asks for the name at the first start (Task 7); Task 6 Step 8 adds `SetDisplayName` with its rules. New reason code `displayName.required`. |
+| 183 | Loaded-world cap | At `AUTOMATA_MAX_LOADED_WORLDS`, entering a world that is not loaded first unloads the loaded world that has been empty longest; only if every loaded world has players does `EnterWorld` answer `server.busy`. | New reason code `server.busy`. |
+
+### Proposed, awaiting confirmation
+
+- **Close codes of the world server.** 4401 when the internal hello is missing after 10 s, malformed, or carries a wrong token, without a Notice, since the peer is not authenticated (#180 passes the code on to the browser); 1002 after `Notice{protocol.version}` or `Notice{protocol.malformed}`; 4409 for #181; 1011 when a world's worker dies; 1001 on shutdown. The frontend (Task 7) can treat 4401 like `server.unavailable`: a deployment fault, not the user's. Implemented this way in Stage 1 Task 5.
+- **PlayerStates** lists every player in the world, the receiver included, so one encoded frame serves the whole world; the client skips its own `playerId` (from `Welcome`). Stage 2's area of interest replaces this.
+- **Frames around EnterWorld.** The world server passes a world's frames only to sessions still in that world. When a session leaves a world and enters it again, frames of its earlier stay can still arrive between `Result{ok}` and the new `Welcome`; the client ignores in-world frames from its `EnterWorld` until the next `Welcome` (Task 7's `GameConnection`).
+- **`lastActiveAt`** of a world is when its last player left (at shutdown with players inside, the shutdown time), written by the world's worker when it unloads the world (#175); until someone has played, it is the creation time. The admin tab's "last activity" (spec section 16) shows it.
+- **Store failures.** When the world server's store fails (e.g. MongoDB unreachable), a request is answered with `server.unavailable`, the proxy's "try again later"; the code's comment in `codes.ts` says so.
+
 ## Where things stand (end of 2026-12-02)
 
 The design is complete and the plan is rewritten. Every open question up to 90 is answered; #162–#176 record the technical decisions of the rewrite.
 
 1. **Review the new spec and plans:** [`docs/superpowers/specs/2026-12-02-automata-design.md`](../superpowers/specs/2026-12-02-automata-design.md) and the six `2026-12-02-automata-stage-*.md` plans. The schedule in spec section 22 is a proposal.
-2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`, target 2026-12-20): Tasks 1–4 are done (workspaces, protocol in core, game assignment type with loader validation, access check and WebSocket proxy; #165's check passed; #177, #179, #180); #171 is raised as [issue 457](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/457). Next: Task 5 (world server: host, workers, stores, presence), which implements the other side of #180. How the proxy answers a failing access check is proposed in the 2026-12-02 Task 4 entry. [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
+2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`, target 2026-12-20): Tasks 1–5 are done (workspaces, protocol in core, game assignment type with loader validation, access check and WebSocket proxy, world server with worker pool, stores and presence; #165's check passed; #177, #179–#183); #171 is raised as [issue 457](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/457). Next: Task 6 (lobby, worlds and moderation), which adds the remaining lobby requests, the entry rules and member ids (#177). Proposed and awaiting confirmation: how the proxy answers a failing access check (2026-12-02 Task 4 entry) and the world server's wire details (2026-12-02 Task 5 entry). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
 
 - **Re-checking numbers:** the reference factories (catalogue section 9) and the belt and pipe tables (section 6) come from a throwaway recipe model outside the repo. When a recipe, a machine rate or a phase quantity changes, re-check them from the recipe tables in section 4; from Stage 4 on, core tests do this (Stage 4 Task 1).
 - **Known thin spot:** tier 4's biggest line (256 items/min) is only 7 % above belt T3 (#150), because phase 4's lines grow little; playtests decide whether phase 4 or the belts change.

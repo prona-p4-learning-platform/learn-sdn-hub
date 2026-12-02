@@ -1,0 +1,464 @@
+import type http from "node:http";
+import type net from "node:net";
+import { once } from "node:events";
+import WebSocket from "ws";
+import {
+  AUTOMATA_PROTOCOL_VERSION,
+  type PlayerStates,
+  type Welcome,
+  encodeMessage,
+} from "@learn-sdn-hub/automata-core";
+
+import { Host } from "../../src/Host";
+import { createInternalServer } from "../../src/http";
+import { WorkerPool } from "../../src/WorkerPool";
+import { MemoryStore } from "../../src/store/MemoryStore";
+import { inProcessWorkers } from "./helpers/inProcessWorkers";
+import { Peer, delay, listen } from "./helpers/sockets";
+
+// The world server's session endpoint as the backend proxy uses it (#180):
+// the internal hello, then the browser's frames. Worlds run in in-process
+// workers (spec section 8.1).
+
+const TOKEN = "test-internal-token";
+const HELLO_TIMEOUT_MS = 200;
+
+let store: MemoryStore;
+let workers: ReturnType<typeof inProcessWorkers>;
+let pool: WorkerPool;
+let host: Host;
+let server: http.Server;
+let port: number;
+let sockets: Set<net.Socket>;
+let clients: WebSocket[];
+let nextRequestId: number;
+
+beforeEach(async () => {
+  // refused hellos and crashed workers are logged; expected here
+  jest.spyOn(console, "warn").mockImplementation(() => {});
+  jest.spyOn(console, "error").mockImplementation(() => {});
+
+  store = new MemoryStore();
+  const createdAt = new Date("2026-12-01T09:00:00Z");
+  for (const [worldId, name] of [
+    ["w1", "One"],
+    ["w2", "Two"],
+  ]) {
+    await store.insertWorld({
+      worldId,
+      name,
+      ownerId: "alice",
+      visibility: "private",
+      createdAt,
+      lastActiveAt: createdAt,
+    });
+  }
+  for (const [userId, displayName] of [
+    ["alice", "Alice"],
+    ["bob", "Bob"],
+    ["carol", "Carol"],
+  ]) {
+    await store.putProfile({ userId, displayName });
+  }
+
+  workers = inProcessWorkers(store);
+  pool = new WorkerPool({
+    size: 2,
+    idleUnloadMs: 60_000,
+    maxLoadedWorlds: 50,
+    spawn: workers.spawn,
+  });
+  host = new Host({
+    internalToken: TOKEN,
+    store,
+    pool,
+    helloTimeoutMs: HELLO_TIMEOUT_MS,
+  });
+  server = createInternalServer({
+    internalToken: TOKEN,
+    onSession: (socket) => host.accept(socket),
+  });
+  ({ port, sockets } = await listen(server));
+  clients = [];
+  nextRequestId = 1;
+});
+
+afterEach(async () => {
+  jest.restoreAllMocks();
+  for (const client of clients) client.terminate();
+  for (const socket of sockets) socket.destroy();
+  host.closeAll();
+  await pool.close();
+  workers.terminateAll();
+  await new Promise((resolve) => server.close(resolve));
+});
+
+function helloFor(id: string, token = TOKEN): string {
+  return JSON.stringify({ token, user: { id, username: id, role: null } });
+}
+
+// a connection as the proxy opens it; null sends no hello
+async function connect(hello: string | Uint8Array | null): Promise<Peer> {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/internal/session`);
+  clients.push(socket);
+  const peer = new Peer(socket);
+  await once(socket, "open");
+  if (hello !== null) socket.send(hello);
+  return peer;
+}
+
+function hello(protocolVersion = AUTOMATA_PROTOCOL_VERSION): Uint8Array {
+  return encodeMessage({ type: "Hello", protocolVersion });
+}
+
+// a session past both hellos, in the lobby
+async function lobby(userId: string): Promise<Peer> {
+  const peer = await connect(helloFor(userId));
+  peer.send(hello());
+  expect(await peer.nextMessage()).toEqual({
+    type: "Hello",
+    protocolVersion: AUTOMATA_PROTOCOL_VERSION,
+  });
+  return peer;
+}
+
+function enterWorld(peer: Peer, worldId: string): number {
+  const requestId = nextRequestId++;
+  peer.send(encodeMessage({ type: "EnterWorld", requestId, worldId }));
+  return requestId;
+}
+
+// EnterWorld answered with Result{ok}, then Welcome
+async function enter(peer: Peer, worldId: string): Promise<Welcome> {
+  const requestId = enterWorld(peer, worldId);
+  expect(await peer.nextMessage()).toEqual({
+    type: "Result",
+    requestId,
+    code: "ok",
+  });
+  const welcome = await peer.nextMessage();
+  expect(welcome).toMatchObject({ type: "Welcome", worldId });
+  return welcome as Welcome;
+}
+
+function move(x: number, z: number): Uint8Array {
+  return encodeMessage({ type: "Move", seq: 1, x, y: 0, z, yaw: 0 });
+}
+
+async function statesWhere(
+  peer: Peer,
+  matches: (states: PlayerStates) => boolean,
+): Promise<PlayerStates> {
+  for (;;) {
+    const states = await peer.nextOf("PlayerStates");
+    if (matches(states)) return states;
+  }
+}
+
+describe("internal hello (#180)", () => {
+  it("closes with 4401 for a wrong token", async () => {
+    const peer = await connect(helloFor("alice", "wrong-token"));
+
+    expect((await peer.closed).code).toBe(4401);
+    expect(peer.frames).toEqual([]);
+  });
+
+  it.each<[string, string | Uint8Array]>([
+    ["a binary frame", Buffer.from(helloFor("alice"))],
+    ["text that is not JSON", "hello"],
+    [
+      "no token",
+      JSON.stringify({ user: { id: "alice", username: "alice", role: null } }),
+    ],
+    ["no user", JSON.stringify({ token: TOKEN })],
+    [
+      "an empty user id",
+      JSON.stringify({
+        token: TOKEN,
+        user: { id: "", username: "alice", role: null },
+      }),
+    ],
+    [
+      "a role that is not a string",
+      JSON.stringify({
+        token: TOKEN,
+        user: { id: "alice", username: "alice", role: 1 },
+      }),
+    ],
+  ])("closes with 4401 for %s", async (_case, frame) => {
+    const peer = await connect(frame);
+    expect((await peer.closed).code).toBe(4401);
+  });
+
+  it("closes with 4401 when no hello arrives in time", async () => {
+    const peer = await connect(null);
+    expect((await peer.closed).code).toBe(4401);
+  });
+});
+
+describe("protocol Hello", () => {
+  it("answers with its protocol version", async () => {
+    await lobby("alice");
+  });
+
+  it("refuses another protocol version with Notice{protocol.version}", async () => {
+    const peer = await connect(helloFor("alice"));
+    peer.send(hello(AUTOMATA_PROTOCOL_VERSION + 1));
+
+    expect(await peer.nextMessage()).toEqual({
+      type: "Notice",
+      code: "protocol.version",
+    });
+    expect((await peer.closed).code).toBe(1002);
+  });
+
+  it.each<[string, string | Uint8Array]>([
+    ["a text frame", "Hello"],
+    ["an empty frame", new Uint8Array(0)],
+    ["an unknown tag", new Uint8Array([0x3f])],
+    [
+      "a request",
+      encodeMessage({ type: "EnterWorld", requestId: 1, worldId: "w1" }),
+    ],
+    ["a move", move(0, 0)],
+  ])(
+    "closes with Notice{protocol.malformed} for %s before Hello",
+    async (_case, frame) => {
+      const peer = await connect(helloFor("alice"));
+      peer.send(frame);
+
+      expect(await peer.nextMessage()).toEqual({
+        type: "Notice",
+        code: "protocol.malformed",
+      });
+      expect((await peer.closed).code).toBe(1002);
+    },
+  );
+
+  it.each<[string, string | Uint8Array]>([
+    ["a text frame", "ListWorlds"],
+    ["a second Hello", hello()],
+    [
+      "a message only the server sends",
+      encodeMessage({ type: "Notice", code: "ok" }),
+    ],
+    ["a control frame that is not JSON", new Uint8Array([0x14, 0x7b])],
+  ])(
+    "closes with Notice{protocol.malformed} for %s in the lobby",
+    async (_case, frame) => {
+      const peer = await lobby("alice");
+      peer.send(frame);
+
+      expect(await peer.nextMessage()).toEqual({
+        type: "Notice",
+        code: "protocol.malformed",
+      });
+      expect((await peer.closed).code).toBe(1002);
+    },
+  );
+});
+
+describe("worlds", () => {
+  it("lets two sessions in the same world see each other", async () => {
+    const alice = await lobby("alice");
+    const bob = await lobby("bob");
+    const aliceWelcome = await enter(alice, "w1");
+    const bobWelcome = await enter(bob, "w1");
+    expect(bobWelcome.playerId).not.toBe(aliceWelcome.playerId);
+
+    expect(await bob.nextOf("PlayerJoined")).toEqual({
+      type: "PlayerJoined",
+      playerId: aliceWelcome.playerId,
+      displayName: "Alice",
+    });
+    expect(await alice.nextOf("PlayerJoined")).toEqual({
+      type: "PlayerJoined",
+      playerId: bobWelcome.playerId,
+      displayName: "Bob",
+    });
+
+    alice.send(move(3 * 256, -2 * 256));
+    const states = await statesWhere(bob, (s) =>
+      s.entries.some((e) => e.playerId === aliceWelcome.playerId && e.x > 0),
+    );
+    expect(states.entries).toContainEqual({
+      playerId: aliceWelcome.playerId,
+      x: 768,
+      y: 0,
+      z: -512,
+      yaw: 0,
+    });
+  });
+
+  it("keeps worlds apart", async () => {
+    const alice = await lobby("alice");
+    const bob = await lobby("bob");
+    const carol = await lobby("carol");
+    await enter(alice, "w1");
+    await enter(bob, "w1");
+    const carolWelcome = await enter(carol, "w2");
+
+    for (let i = 0; i < 3; i++) await carol.nextOf("PlayerStates");
+    await statesWhere(alice, (s) => s.entries.length === 2);
+
+    const seen = carol.messages().slice(3); // after Hello, Result, Welcome
+    expect(seen.length).toBeGreaterThanOrEqual(3);
+    for (const message of seen) {
+      expect(message).toEqual({
+        type: "PlayerStates",
+        tick: expect.any(Number) as number,
+        entries: [
+          { playerId: carolWelcome.playerId, x: 0, y: 0, z: 0, yaw: 0 },
+        ],
+      });
+    }
+  });
+
+  it("tells the others when a player leaves the world", async () => {
+    const alice = await lobby("alice");
+    const bob = await lobby("bob");
+    await enter(alice, "w1");
+    const bobWelcome = await enter(bob, "w1");
+
+    const requestId = nextRequestId++;
+    bob.send(encodeMessage({ type: "LeaveWorld", requestId }));
+
+    expect(await bob.nextOf("Result")).toEqual({
+      type: "Result",
+      requestId,
+      code: "ok",
+    });
+    expect(await alice.nextOf("PlayerLeft")).toEqual({
+      type: "PlayerLeft",
+      playerId: bobWelcome.playerId,
+    });
+  });
+
+  it("tells the others when a session closes", async () => {
+    const alice = await lobby("alice");
+    const bob = await lobby("bob");
+    await enter(alice, "w1");
+    const bobWelcome = await enter(bob, "w1");
+    bob.socket.close();
+
+    expect(await alice.nextOf("PlayerLeft")).toEqual({
+      type: "PlayerLeft",
+      playerId: bobWelcome.playerId,
+    });
+  });
+
+  it("answers world.notFound for a world that does not exist", async () => {
+    const alice = await lobby("alice");
+    const requestId = enterWorld(alice, "w9");
+
+    expect(await alice.nextMessage()).toEqual({
+      type: "Result",
+      requestId,
+      code: "world.notFound",
+    });
+  });
+
+  it("answers displayName.required before the user has a display name (#182)", async () => {
+    const dave = await lobby("dave");
+    const requestId = enterWorld(dave, "w1");
+
+    expect(await dave.nextMessage()).toEqual({
+      type: "Result",
+      requestId,
+      code: "displayName.required",
+    });
+    expect(pool.isLoaded("w1")).toBe(false);
+  });
+
+  it("ignores moves outside a world", async () => {
+    const alice = await lobby("alice");
+    alice.send(move(256, 256));
+    await enter(alice, "w1");
+  });
+
+  it.each<[string, Uint8Array]>([
+    ["a truncated Move", new Uint8Array([0x41, 1, 2])],
+    [
+      "a message only the server sends",
+      encodeMessage({ type: "PlayerLeft", playerId: 1 }),
+    ],
+  ])(
+    "closes with Notice{protocol.malformed} for %s in a world",
+    async (_case, frame) => {
+      const alice = await lobby("alice");
+      await enter(alice, "w1");
+      alice.send(frame);
+
+      expect(await alice.nextOf("Notice")).toEqual({
+        type: "Notice",
+        code: "protocol.malformed",
+      });
+      expect((await alice.closed).code).toBe(1002);
+    },
+  );
+
+  it("passes a world's frames only to sessions still in that world", async () => {
+    const alice = await lobby("alice"); // the Host's first session: id 1
+    await enter(alice, "w1");
+    alice.send(encodeMessage({ type: "LeaveWorld", requestId: 99 }));
+    await alice.nextOf("Result");
+    await enter(alice, "w2");
+
+    // a frame w1's worker sent before it saw the leave
+    host.deliver("w1", [1], encodeMessage({ type: "PlayerLeft", playerId: 7 }));
+    host.deliver("w2", [1], encodeMessage({ type: "PlayerLeft", playerId: 8 }));
+
+    expect(await alice.nextOf("PlayerLeft")).toEqual({
+      type: "PlayerLeft",
+      playerId: 8,
+    });
+  });
+
+  it("closes with 1011 when the world's worker dies", async () => {
+    const alice = await lobby("alice");
+    await enter(alice, "w1");
+    workers.crash(0);
+
+    expect((await alice.closed).code).toBe(1011);
+  });
+});
+
+describe("one session per user (#181)", () => {
+  it("replaces the older session with Notice{session.replaced} and 4409", async () => {
+    const first = await lobby("alice");
+    const bob = await lobby("bob");
+    const firstWelcome = await enter(first, "w1");
+    await enter(bob, "w1");
+
+    const second = await lobby("alice");
+    expect(await first.nextOf("Notice")).toEqual({
+      type: "Notice",
+      code: "session.replaced",
+    });
+    expect((await first.closed).code).toBe(4409);
+    expect(await bob.nextOf("PlayerLeft")).toEqual({
+      type: "PlayerLeft",
+      playerId: firstWelcome.playerId,
+    });
+
+    const secondWelcome = await enter(second, "w1");
+    expect(await bob.nextOf("PlayerJoined")).toEqual({
+      type: "PlayerJoined",
+      playerId: secondWelcome.playerId,
+      displayName: "Alice",
+    });
+  });
+});
+
+describe("shutdown", () => {
+  it("closes every session with 1001", async () => {
+    const alice = await lobby("alice");
+    await enter(alice, "w1");
+    const bob = await connect(null);
+    await delay(10);
+    host.closeAll();
+
+    expect((await alice.closed).code).toBe(1001);
+    expect((await bob.closed).code).toBe(1001);
+  });
+});
