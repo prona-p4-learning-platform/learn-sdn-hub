@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020"],
+    "types": ["node", "jest"],
+    "module": "CommonJS",
+    "outDir": "dist",
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    // world workers run ts-node/register/transpile-only, which compiles file
+    // by file (#165)
+    "isolatedModules": true,
+
+    /* Transpiler options */
+    "sourceMap": true,
+    "declaration": false,
+    "removeComments": true,
+
+    /* Linting */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true
+  },
+  "include": ["src", "test"]
+}

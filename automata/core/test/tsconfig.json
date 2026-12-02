@@ -1,0 +1,9 @@
+{
+  // tests may use jest's globals; src stays checked by ../tsconfig.json
+  // without any ambient types
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["jest"]
+  },
+  "include": [".", "../src"]
+}

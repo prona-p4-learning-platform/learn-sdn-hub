@@ -17,7 +17,9 @@
   "homepage": "https://github.com/prona-p4-learning-platform/learn-sdn-hub#readme",
   "workspaces": [
     "backend",
-    "frontend"
+    "frontend",
+    "automata/core",
+    "automata/server"
   ],
   "overrides": {
     "@types/connect-history-api-fallback@1.5.4": {

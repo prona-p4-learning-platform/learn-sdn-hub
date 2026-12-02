@@ -1,0 +1,24 @@
+{
+  // core runs in the world server (Node) and in the browser (frontend, web
+  // workers): no Node or DOM API, no ambient globals (types: []), and every
+  // file must compile on its own (isolatedModules), because Vite and ts-node's
+  // transpile-only workers compile file by file
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020"],
+    "types": [],
+    "module": "CommonJS",
+    "skipLibCheck": true,
+    "noEmit": true,
+    "isolatedModules": true,
+
+    /* Linting */
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true
+  },
+  "include": ["src"]
+}

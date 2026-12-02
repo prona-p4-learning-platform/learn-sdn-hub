@@ -29,18 +29,19 @@
 ### Task 1: Workspaces for `automata/core` and `automata/server`
 
 **Files:**
-- Modify: `package.json` (root `workspaces`)
-- Create: `automata/core/{package.json,tsconfig.json,eslint.config.mjs,jest.config.cjs}`, `automata/core/src/index.ts`, `automata/core/test/smoke.test.ts`
-- Create: `automata/server/{package.json,tsconfig.json,eslint.config.mjs,jest.config.cjs}`, `automata/server/test/integration/jest.config.cjs`, `automata/server/src/main.ts`
+- Modify: `package.json` (root `workspaces`), `package-lock.json`, `frontend/package.json` (Step 7)
+- Create: `automata/core/{package.json,tsconfig.json,eslint.config.mjs,jest.config.cjs,.gitignore}`, `automata/core/src/index.ts`, `automata/core/test/{tsconfig.json,smoke.test.ts}` (the test tsconfig adds jest's types; `src` keeps `types: []`)
+- Create: `automata/server/{package.json,tsconfig.json,eslint.config.mjs,jest.config.cjs,.gitignore}`, `automata/server/test/integration/jest.config.cjs`, `automata/server/src/main.ts`
+- Test: `automata/server/test/unit/workerRuntime.test.ts`, `automata/server/test/unit/fixtures/coreVersionWorker.ts` (keeps Step 6's worker check in CI)
 
-- [ ] **Step 1:** Add `"automata/core"` and `"automata/server"` to the root `workspaces`.
-- [ ] **Step 2:** Core `package.json`: name `@learn-sdn-hub/automata-core`, `"private": true`, `"main": "src/index.ts"`, `"types": "src/index.ts"`, scripts `test`, `lint`, `type-check` as in `backend/package.json`. `tsconfig.json` per the global constraints, `target ES2020`, `noUnusedLocals`, `noUnusedParameters`. ESLint config copied from the backend's, plus `no-restricted-properties` for `Math.sin`, `Math.cos`, `Math.tan`, `Math.pow`, `Math.exp`, `Math.log`, `Math.random` and `Date.now` in `src/{terrain,gen,grid,sim}/**` (rule active now so later stages inherit it).
-- [ ] **Step 3:** `src/index.ts` exports `AUTOMATA_PROTOCOL_VERSION = 1`; the smoke test asserts it.
-- [ ] **Step 4:** Server `package.json`: name `@learn-sdn-hub/automata-server`, deps `ws` and `mongodb` (backend's versions), `"@learn-sdn-hub/automata-core": "file:../automata/core"` (#164); scripts `start: ts-node src/main.ts`, `dev: nodemon src/main.ts`, `test`, `test:integration`, `lint`, `type-check`.
-- [ ] **Step 5:** `src/main.ts` logs `automata protocol <version>` from core.
-- [ ] **Step 6: Verify ts-node with the linked core (#165).** Run `npm install && cd automata/server && npx ts-node src/main.ts`. Expected: `automata protocol 1`. If ts-node skips the core sources as `node_modules`, add `"ts-node": { "ignore": ["/node_modules/(?!@learn-sdn-hub/)"] }` to the server `tsconfig.json` and re-run. Then start a `worker_threads` worker with `execArgv: ["--require", "ts-node/register/transpile-only"]` that imports core and posts the version back; measure its start time. If either check fails, switch to the `tsc -b` fallback before going on, and record the outcome in the PR.
-- [ ] **Step 7:** Check that the frontend can import core: a temporary `import { AUTOMATA_PROTOCOL_VERSION } from "@learn-sdn-hub/automata-core"` in `Game.tsx` passes `npm run build` (Vite) and `tsc` with the frontend's `isolatedModules`; add `"@learn-sdn-hub/automata-core": "file:../automata/core"` to `frontend/package.json`.
-- [ ] **Step 8:** Gates in core and server. **Commit** `chore(automata): scaffold core and server workspaces`
+- [x] **Step 1:** Add `"automata/core"` and `"automata/server"` to the root `workspaces`.
+- [x] **Step 2:** Core `package.json`: name `@learn-sdn-hub/automata-core`, `"private": true`, `"main": "src/index.ts"`, `"types": "src/index.ts"`, scripts `test`, `lint`, `type-check` as in `backend/package.json`. `tsconfig.json` per the global constraints, `target ES2020`, `noUnusedLocals`, `noUnusedParameters`. ESLint config copied from the backend's, plus `no-restricted-properties` for `Math.sin`, `Math.cos`, `Math.tan`, `Math.pow`, `Math.exp`, `Math.log`, `Math.random` and `Date.now` in `src/{terrain,gen,grid,sim}/**` (rule active now so later stages inherit it).
+- [x] **Step 3:** `src/index.ts` exports `AUTOMATA_PROTOCOL_VERSION = 1`; the smoke test asserts it.
+- [x] **Step 4:** Server `package.json`: name `@learn-sdn-hub/automata-server`, deps `ws` and `mongodb` (backend's versions), `"@learn-sdn-hub/automata-core": "file:../core"` (#164; the path is relative to `automata/server`); scripts `start: ts-node src/main.ts`, `dev: nodemon src/main.ts`, `test`, `test:integration`, `lint`, `type-check`.
+- [x] **Step 5:** `src/main.ts` logs `automata protocol <version>` from core.
+- [x] **Step 6: Verify ts-node with the linked core (#165).** Run `npm install && cd automata/server && npx ts-node src/main.ts`. Expected: `automata protocol 1`. If ts-node skips the core sources as `node_modules`, add `"ts-node": { "ignore": ["/node_modules/(?!@learn-sdn-hub/)"] }` to the server `tsconfig.json` and re-run. Then start a `worker_threads` worker with `execArgv: ["--require", "ts-node/register/transpile-only"]` that imports core and posts the version back; measure its start time. If either check fails, switch to the `tsc -b` fallback before going on, and record the outcome in the PR.
+- [x] **Step 7:** Check that the frontend can import core: a temporary `import { AUTOMATA_PROTOCOL_VERSION } from "@learn-sdn-hub/automata-core"` in `Game.tsx` passes `npm run build` (Vite) and `tsc` with the frontend's `isolatedModules`; add `"@learn-sdn-hub/automata-core": "file:../automata/core"` to `frontend/package.json`.
+- [x] **Step 8:** Gates in core and server. **Commit** `chore(automata): scaffold core and server workspaces`
 
 ### Task 2: Core — framing, control messages, presence protocol
 
