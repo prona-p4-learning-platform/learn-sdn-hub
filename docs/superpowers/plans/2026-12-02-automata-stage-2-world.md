@@ -1,87 +1,377 @@
 # Automata Stage 2 — World, Movement and Map Implementation Plan
 
-> **Refine before execution (#176):** this plan is at task level. At the start of the stage, expand each task into steps (failing test → implementation → gates → commit) as in Stage 1, against the code as it exists then.
+> **Refined on 2026-12-03 (#176)** against the code after Stage 1 (`3b5e643`): each task is broken into steps (failing test → implementation → gates → commit), as in Stage 1. Numbers marked _starting value_ are proposals. Each one goes into the decision log with the task that implements it, under "Proposed, awaiting confirmation".
 
-**Goal:** Players walk, sprint, jump, wade and swim through a deterministic world generated from its stored settings and seed: five biomes, sea and lakes, caves with entrances, deposits, trees, stones, branches, rock and wall formations, and ruins. Hazard zones exist as data. The server checks movement against the same terrain. Day and night run, and the map and minimap show the explored area. Nothing can be harvested or built yet.
+**Goal:** Players walk, sprint, jump, wade and swim through a deterministic world generated from its stored settings and seed. The world has five biomes, sea and lakes, caves with entrances, deposits, trees, stones, branches, rock and wall formations, and ruins. Hazard zones exist as data. The server checks movement against the same terrain and the same colliders. Day and night run, and the map and minimap show the explored area. Players re-enter a world where they left it. Nothing can be harvested or built yet.
 
-**Spec:** sections 9, 10, 11 (movement), 21.
-**Decisions covered:** #14, #15, #19, #38, #40, #69–#71, #91, #95, #96, #100, #102, #104 (terrain part), #105 (walking, sprinting), #106, #132, #138 (first settings), #143 (zones as data), #157, #158, #168; review B5 (golden vectors per version), B7, determinism lint.
-**Depends on:** Stage 1 merged.
+**Spec:** sections 7 (protocol), 8.4 (`automata_players`, `automata_profiles`), 9, 10, 11 (movement), 21.
+**Decisions covered:** #14, #15, #19, #38, #40, #69–#71, #91, #95, #96, #100, #102, #104 (terrain part), #105 (walking, sprinting), #106, #132, #138 (first settings), #143 (zones as data), #157, #158, #168, #203–#206; review B5 (golden vectors per version), B7, determinism lint.
+**Depends on:** Stage 1, finished and reviewed (#200).
 **Target:** 2027-01-17.
 
 ## Global constraints
 
-- Everything the server checks uses integer and fixed-point math (lint rule from Stage 1); floats only in client rendering.
-- Terrain, biomes, deposits, objects and ruins are never stored or sent; only the world settings, seed and `generatorVersion` are.
+- Committed on `feature/lax-trauty-automata`, one commit per task, no stage branch (#202). Conventional Commits; English only. No push unless the author says so.
+- `automata/core` stays free of Node and DOM APIs (`lib: ["ES2020"]`, `types: []`). Everything the server checks uses integers and Q16.16 fixed point. JS numbers only ever hold integers below 2^53 there, so every `+ - * /` followed by `Math.floor` is exact on every platform. Floats appear only in client rendering data (mesh vertices, normals, colours).
+- The determinism lint (`no-restricted-properties`) grows. It now covers `src/math/**` and `src/physics/**` next to `src/terrain/**`, `src/gen/**`, `src/grid/**` and `src/sim/**`, and restricts `Math.sqrt`, `Math.hypot`, `Math.atan2`, `Math.cbrt` and the `**` operator as well. `Math.sqrt` is allowed only in `src/math/fixed.ts`, through a file override in `eslint.config.mjs` with its reason: `isqrt` corrects its result to the exact integer floor. No inline `eslint-disable`.
+- Terrain, biomes, deposits, objects and ruins are never stored or sent. Only the world settings, seed and `generatorVersion` are stored and sent (B5).
+- **Generator version:** `GENERATOR_VERSION` stays 1. Stage 1 worlds generated nothing, so v1 is the first generator. Its golden vectors live in `automata/core/test/golden/v1/`. They may be regenerated within Stage 2 as tasks add features; from Stage 2's last commit on, any change to them is a deliberate version bump (B5). The generator refuses versions it does not know.
+- **Protocol version 2:** introduced in Task 5 and extended until Stage 2's last commit; no world server or frontend outside this branch speaks it.
 - Workers exchange transferable `ArrayBuffer`s; no `SharedArrayBuffer`.
-- Generation numbers (deposit density, purity, spawn distances, vault counts) come from catalogue sections 2 and 10.
+- Generation numbers for deposits (density, purity, kinds by biome and depth), spawn distances and ruin counts come from catalogue sections 2 and 10. The rest are starting values (see the note at the top).
+- New dependencies only as listed in spec section 24; ask before adding anything else.
+- Every UI text goes through the string table (#173); the server sends reason codes, never text (#166).
+- Gates at the end of every task, for each workspace it touches, with the output quoted in the stage's review comment (#202). Core and server: `npm test`, `npm run lint`, `npm run type-check`; the server also `npm run test:integration`. Frontend: `npm run lint`, `npm test`, `npm run type-check`, `npm run build`. Backend, if touched: `npm test`, `npm run lint`, `npm run type-check`.
+- Browser checks (Tasks 5–8) use the headless Chromium with WebGPU (SwiftShader) driven over CDP, as in Stage 1 Task 9. Run `ss -ltnp` first and use ports 3100–3102. Never stop or touch the author's running stack.
 
 ## Review focus
 
-- **Determinism:** golden vectors for noise, density, biome map, deposits, objects and ruins, committed per `generatorVersion`; changing them is a deliberate version bump (B5).
-- **Guarantees:** a test over sampled seeds and every combination of world size and biome size checks every biome present and within the distance bound (#71, #96), cave entrances (#69), spawn guarantees (#158), vault counts and zone placement (#157), spawn on land (#132).
-- **Server/client agreement:** a dev-build self-test in the terrain worker compares golden values at startup.
+- **Determinism:** golden vectors for noise, heights, biomes, density, caves, chunk meshes, deposits, objects and ruins, committed per `generatorVersion`; changing them is a deliberate version bump (B5).
+- **Guarantees by construction, pinned by tests** over sampled seeds and every combination of world size and biome size: every biome present and within 1.5 / 2 / 3 km (#71, #96, #206); deep caves under desert and tundra (#71); every cave system has a walkable entrance on land with room for a belt or pipe (#69, #132); spawn guarantees (#158); ≥ 3 vaults per biome within the bound, desert and tundra vaults in their zones (#157); a seal within 3 km; spawn on land at the clearing's edge (#132, #203).
+- **Server/client agreement:** core's capsule and the server's check use the same terrain and colliders (#205). A dev-build self-test in the terrain worker compares golden values at startup.
+- **Movement check:** teleports, flying, clipping into terrain or colliders and speed hacks get a `PositionCorrection`; normal play gets none.
 - **Performance:** ≤ 5 ms per chunk in a worker; 60 fps on an integrated GPU at the default view distance; numbers in the review comment.
 
 ---
 
-### Task 1: Fixed-point math and noise (core)
+### Task 1: Fixed-point math, hashing and noise (core)
 
-`automata/core/src/math/{fixed.ts,hash.ts}`, `src/terrain/noise.ts`. Q16.16 helpers, `Math.imul` lattice hashing, 2D/3D gradient noise with fixed-point interpolation, fractal sums, inputs up to ±32 768 m (#91). Tests: golden vectors, bounds, no `NaN`, repeatability.
+**Files:**
 
-### Task 2: Biomes and terrain (core)
+- Create: `automata/core/src/math/fixed.ts`, with Q16.16 helpers and exact integer operations:
+  - `ONE = 65536`, `mulQ(a, b)`, `divQ(a, b)`, `lerpQ(a, b, t)`;
+  - `fadeQ(t)`, the quintic 6t⁵ − 15t⁴ + 10t³;
+  - `floorDiv`, `mod`;
+  - `isqrt(n)`, the exact floor for 0 ≤ n < 2^52.
+- Create: `automata/core/src/math/hash.ts`: `hash2(seed, x, z)`, `hash3(seed, x, y, z)` (Math.imul mixing, murmur3 `fmix32`), `unitQ(hash)` (Q16 in [0, ONE)), `rangeInt(hash, min, max)`, a seeded `Rng` (mulberry32 on Math.imul) for sequences.
+- Create: `automata/core/src/terrain/noise.ts`: `noise2Q(seed, xq, zq)` and `noise3Q(seed, xq, yq, zq)` (gradient noise on Q16.16 lattice coordinates; integer gradients from the hash; fixed-point fade and lerps; output Q16 in [−ONE, ONE]), `toLatticeQ(metres, wavelength)` (integer metres up to ±32 768, #91), `fractal2Q`/`fractal3Q` (octaves, gain by halving).
+- Create: `automata/core/src/math/index.ts`, `automata/core/src/terrain/index.ts`; modify `automata/core/src/index.ts`.
+- Modify: `automata/core/eslint.config.mjs` (the lint of the global constraints).
+- Create: `automata/core/test/golden/{golden.ts,README.md}`. `golden.ts` loads `v<N>/*.json` and writes them when the test runs with `AUTOMATA_GOLDEN=write`; a missing file fails, and CI never writes. The README says when a change is a version bump.
+- Test: `automata/core/test/math/{fixed,hash}.test.ts`, `automata/core/test/terrain/noise.test.ts`, `automata/core/test/golden/v1/noise.json`, `automata/core/test/lint.test.ts` (ESLint's API on fixture files: `Math.sqrt` and `**` fail in `src/terrain`, pass in `src/math/fixed.ts`).
 
-`src/terrain/{biomes.ts,density.ts,sea.ts,caves.ts,spawn.ts}`.
+- [ ] **Step 1:** Failing tests.
+  - `mulQ`, `divQ`, `lerpQ` and `isqrt` equal a BigInt reference over 10 000 seeded inputs, including the extremes: ±32 768 m in Q16, perfect squares ± 1, 2^52 − 1.
+  - Hash sanity: flipping one input bit flips 16 ± 4 output bits on average; buckets are uniform within 5 %.
+  - Noise: outputs are integers in [−ONE, ONE], with no `NaN`, over 10^5 samples up to ±32 768 m; repeatable; a different seed gives different values; continuous (steps of 1/16 lattice cell change the value by a bounded amount).
+  - Golden vectors (200 samples per function).
+  - The lint fixtures.
+- [ ] **Step 2:** Implement; write `v1/noise.json` once with `AUTOMATA_GOLDEN=write` and check it in.
+- [ ] **Step 3:** Gates (core). **Commit** `feat(automata): fixed-point math, hashing and gradient noise`
 
-- Biome map from seed and biome size; five biomes with relief, colours and densities (#38); every biome present and within the bound (#71, #96).
-- `density(x, y, z)`: surface by biome relief and the relief setting; sea level 0, terrain lowered towards the radius (#132, #168); caves as tunnels and chambers, every system with a walkable entrance that a belt or pipe can follow (#69); bedrock and ceiling.
-- `surfaceHeight`, `findGround`, `isWater`, `hazardZone(x, y, z)` (#143), `spawnPoint` (grassland or forest, on land).
-- Tests: golden vectors; the guarantee test of the review focus.
+### Task 2: World plan, biomes and terrain (core)
+
+**Files:**
+
+- Create: `automata/core/src/terrain/params.ts`: the numbers below, one frozen table per generator version.
+- Create: `automata/core/src/terrain/biomes.ts`: `Biome` in stored order (grassland, forest, highlands, desert, tundra; never reordered), ground and leaf colours (#14, #38; render data), `biomeAt(x, z)` (the nearest biome site; the second site and a blend weight within the blend band).
+- Create: `automata/core/src/terrain/plan.ts`: `planWorld(settings, version)`, computed once per world and cached. It holds:
+  - the biome sites near the origin;
+  - the clearing and the spawn;
+  - the guaranteed pond;
+  - the planned vault chambers (3 per biome) and the planned seal chamber;
+  - the spawn's guaranteed deposits (filled in by Task 4).
+- Create: `automata/core/src/terrain/height.ts`: `surfaceHeightQ(x, z)`, the base heightfield, biome relief, coast, lakes, clearing and the flat discs Task 4 adds.
+- Create: `automata/core/src/terrain/caves.ts`: `caveSystem(crx, crz)` (cave regions of 512 m), segments and chambers near a box.
+- Create: `automata/core/src/terrain/density.ts`: `densityQ(x, y, z)` on the 1 m lattice, `densityBlock(...)` (the chunk fast path), `sampleDensityQ(px, py, pz)` (trilinear, positions in 1/256 m), `findGround(px, py, pz)`.
+- Create: `automata/core/src/terrain/water.ts`: `SEA_LEVEL = 0`, `isWater`, `waterDepthQ`.
+- Create: `automata/core/src/terrain/zones.ts`: `hazardZone(x, y, z)` → `"heat" | "cold" | null` (#143).
+- Create: `automata/core/src/terrain/terrain.ts`: `createTerrain(settings, generatorVersion)`, the one object the client worker, the server and the tests use; it throws for an unknown version.
+- Modify: `automata/core/src/world/settings.ts`: `SUPPORTED_GENERATOR_VERSIONS`.
+- Test: `automata/core/test/terrain/{biomes,height,caves,density,water,zones,plan}.test.ts`, `automata/core/test/terrain/guarantees.test.ts`, `automata/core/test/golden/v1/terrain.json`.
+
+Starting values:
+
+- **Biome sites:** a jittered grid of 768 / 1024 / 1536 m by biome size (#206), with ±25 % jitter, so every point within a quarter cell of a site lies in that site's biome.
+  - The site nearest the origin is grassland or forest (seeded, #203).
+  - The four nearest sites after it take the other four biomes in a seeded order. Every biome therefore lies within 1.5 / 2 / 3 km (#96, #206).
+  - All other sites take their biome from their hash.
+  - Relief and colours blend over 64 m at cell borders.
+- **Relief** (base height ± amplitude, times 0.6 / 1 / 1.5 for gentle / normal / rugged): grassland +8 ± 10 m, forest +12 ± 18 m, highlands +40 ± 60 m, desert +6 ± 8 m (dunes, 48 m wavelength), tundra +16 ± 24 m. The heightfield stays below +160 m (the ceiling is +192 m, #168).
+- **Sea and lakes (#132):** the sea level is y = 0. From 85 % of the radius the terrain blends down to −24 m at the radius and stays there beyond it.
+  - Inland basins form where a low-frequency basin noise dips (about 5 % of the land), down to −12 m.
+  - A guaranteed pond (24 m radius, 3 m deep) lies 200–400 m from the spawn (#158).
+  - Open water is the space between the terrain and the sea level. Caves keep at least 6 m of rock under the ground, so they stay dry.
+- **Clearing and spawn (#203):** the clearing is flat within 48 m of the origin, at the base height there but at least +4 m, and blends into the terrain over the next 32 m. The spawn lies on a 56 m ring at a seeded angle, facing the origin. The clearing and the planned sites are lifted to at least +2 m, so they are always land.
+- **Caves (#69, #70, #71):**
+  - **Cave regions:** each 512 m region holds at most one system: with a 60 % chance, 80 % in highlands, and always where a planned chamber lies. The system is a tree rooted at its entrance.
+  - **Entrance:** a tunnel starting on land at ≥ +2 m, where the ground slopes at most 30°.
+  - **Tunnels:** 16–32 m segments with a radius of 2.5–4 m, sloping at most 1:2 (#60). They are wide enough for the walking path next to a belt or pipe.
+  - **Chambers:** 8–16 m radius, with flat floors for deposits.
+  - **Depth:** from 6 m below the surface down to −150 m, never into bedrock (−160 m).
+  - **Deep systems:** below −60 m under desert and tundra, below −30 m in forest and highlands.
+  - **Planned chambers:** the 3 vault chambers per biome lie within a quarter cell of the biome's site, below −60 m for desert and tundra (#157). The seal chamber lies within 3 km of the spawn, below −100 m (catalogue section 10).
+- **Density** (Q16 metres, solid > 0): the smaller of the heightfield term (surface height − y) and the cave term (distance − radius). Bedrock below −158 m is always solid; above +192 m is always air.
+
+- [ ] **Step 1:** Failing tests.
+  - **Unit behaviour:**
+    - `biomeAt` is stable across region borders and its blend weights sum to ONE.
+    - The clearing's height varies by 0 within 48 m.
+    - `isWater` is true over a lake, false in a cave below sea level and false on land.
+    - `hazardZone` is `"heat"` exactly in the desert below −60 m and `"cold"` exactly in the tundra below −60 m.
+    - `sampleDensityQ` equals `densityQ` at lattice points.
+    - `findGround` lands on the surface and on cave floors.
+    - `createTerrain` throws for version 2.
+  - **Golden vectors:** a height grid, a biome grid, density samples, three cave systems and the spawn for five seeds.
+  - **Guarantees:** 8 seeds × 3 world sizes × 3 biome sizes, relief normal plus one rugged and one gentle seed per size.
+    - Every biome has land within its bound.
+    - The spawn is on land in grassland or forest at the clearing's edge.
+    - The pond lies within 500 m.
+    - For every cave system within 3 km of the spawn:
+      - the entrance is on land and open to the sky (air from the mouth up to +3 m);
+      - every segment slopes at most 1:2 and has a radius of at least 2.5 m;
+      - along every segment the floor line has at least 2 m of air, sampled every 1 m;
+      - every chamber is reachable from the entrance;
+      - nothing lies below −150 m.
+    - Deep systems exist under the forced desert and tundra sites.
+    - The planned vault and seal chambers exist with their depths.
+- [ ] **Step 2:** Implement `params`, `biomes`, `plan`, `height`, `water`, `zones`, then `caves` and `density`; write `v1/terrain.json`.
+- [ ] **Step 3:** Record the starting values of this task in the decision log ("Stage 2 Task 2" entry, proposed).
+- [ ] **Step 4:** Gates (core). **Commit** `feat(automata): world plan, biomes, terrain, sea and caves`
 
 ### Task 3: Chunks and meshing (core)
 
-`src/terrain/{chunk.ts,surfaceNets.ts}`: 32³ chunks (+1 border), surface nets, normals from the gradient, per-vertex biome and depth attributes. Tests: closed sphere, no cracks between neighbours, empty and full chunks, unit normals.
+**Files:**
+
+- Create: `automata/core/src/terrain/chunk.ts`: `CHUNK_SIZE = 32`, chunk keys and bounds.
+  - `columnSummary(cx, cz)`: the minimum and maximum surface height of the chunk column, and whether caves reach it.
+  - `classifyChunk(cx, cy, cz)`: empty, full or mixed.
+  - `sampleChunk(cx, cy, cz)`: 34³ density samples, one sample beyond each side for seams and gradients. Surface heights are computed once per column, and caves are rasterised only inside their bounding boxes.
+- Create: `automata/core/src/terrain/surfaceNets.ts`: `meshChunk(samples, cx, cy, cz)` returns chunk-local float positions, normals from the density gradient, per-vertex biome, second biome and blend, depth below the surface, and `Uint32` indices. It also returns the chunk's water quads, one quad per column run where open water lies in the chunk. Rendering data only: the server never meshes.
+- Test: `automata/core/test/terrain/{chunk,surfaceNets}.test.ts`, `automata/core/test/golden/v1/mesh.json` (vertex and index counts and a checksum for 6 chunks), `automata/core/test/terrain/chunkTiming.test.ts` (prints ms per chunk; fails only above 20 ms as a regression guard; the 5 ms budget is measured in the worker, Task 5).
+
+- [ ] **Step 1:** Failing tests.
+  - A sphere field gives a closed mesh: every edge is shared by exactly two triangles, and every vertex lies within 0.5 m of the sphere.
+  - Two neighbouring terrain chunks have bit-identical vertices along their shared face (no cracks).
+  - Empty and full chunks give no triangles.
+  - `classifyChunk` agrees with sampling.
+  - Normals have unit length within 10⁻⁵ and point out of solid.
+  - Meshing is deterministic.
+  - Water quads lie exactly where `isWater` holds at y = −0.5 m.
+- [ ] **Step 2:** Implement; write `v1/mesh.json`.
+- [ ] **Step 3:** Gates (core). **Commit** `feat(automata): terrain chunks and surface nets meshing`
 
 ### Task 4: Generation of deposits, objects and ruins (core)
 
-`src/gen/{deposits.ts,objects.ts,ruins.ts,regions.ts}`.
+**Files:**
 
-- Deposits per 64 × 64 m region: Poisson disc, kinds by biome and depth, purity distribution, density setting (catalogue section 2); flat footprint; ids `dep:<rx>:<rz>:<i>`; spawn guarantees (#158).
-- Objects: trees, loose stones, branches, rock formations, wall formations in caves, by biome and the surface-resources setting (#14, #19, #70); stable ids so harvested state can be stored in Stage 3.
-- Ruins: wrecks, vaults (≥ 3 per biome within the bound, desert and tundra vaults inside their zones, #157), ancient seals; footprints kept clear of deposits.
-- Tests: determinism, minimum distances, guarantees.
+- Create: `automata/core/src/gen/regions.ts`: 64 m regions and keys. Poisson-disc sampling uses per-region seeded candidates, thinned by hash priority against the 8 neighbouring regions' candidates. The result does not depend on the order in which regions are generated.
+- Create: `automata/core/src/gen/deposits.ts`: `DepositKind` in stored order and `depositsIn(rx, rz)`.
+  - **Kinds** by biome and depth, as in catalogue section 2: surface, shallow caves, below −30 m and below −60 m; wells and vents included.
+  - **Density:** one deposit of each common kind per 200 × 200 m of its biome, one of each rarer kind per 400 × 400 m of its biome or zone, times 0.5 / 1 / 1.5 for the deposits setting.
+  - **Purity:** 30 / 50 / 20 %.
+  - **Spacing:** at least 24 m between deposits.
+  - **Flat footprint:** the terrain lies at the deposit's height within 4 m and blends out by 8 m (fed into `surfaceHeightQ`).
+  - **Cave deposits** lie on chamber floors.
+  - **Ids** are `dep:<rx>:<rz>:<i>`.
+  - **Spawn guarantees (#158):** planned deposits of stone (≤ 100 m), copper ore and coal (≤ 200 m), limestone (≤ 500 m) and iron ore (≤ 1 km).
+- Create: `automata/core/src/gen/objects.ts`: `objectsIn(rx, rz)`: trees, loose stones, branches, rock formations and wall formations (#14, #19, #70).
+  - **Starting values per region at normal surface resources:** trees: grassland 6, forest 28, highlands 4, desert 0 (catalogue: no trees in the desert), tundra 5. Loose stones: 6. Branches: half the trees plus 1, none in the desert. Rock formations: 1, highlands 3. Wall formations: 4 per chamber in thrumite (forest and highland caves below −30 m) and rimeglass (tundra caves below −60 m) depths.
+  - **Scaling:** times 0.5 / 1 / 1.5 for the surface-resources setting.
+  - **Exclusions:** nothing in water, in the clearing (#203) or on deposit and ruin footprints; trees only on slopes ≤ 30°.
+  - **Ids** are `<kind>:<rx>:<rz>:<i>`, stable so Stage 3 can store harvested objects.
+  - **Colliders (#205):** trunks (cylinder, 0.4 m radius), rock formations (1.5–2.5 m) and wall formations (1 m).
+- Create: `automata/core/src/gen/ruins.ts`: wrecks, vaults and ancient seals (catalogue section 10).
+  - **Wrecks:** on the surface in every biome, about one per 300 × 300 m. One in three is sealed. Their 8 × 8 m footprint is flattened.
+  - **Vaults:** in the planned chambers, plus about one per km² of caves elsewhere. Each holds its biome's relic kind and has a door.
+  - **Seals:** the planned one, plus about one per 16 km² below −100 m.
+  - **Ids:** `wreck:…`, `vault:…`, `seal:…`.
+  - **Footprints** are kept clear of deposits.
+  - **Colliders (#205):** wreck walls, closed vault doors and seal rings.
+- Create: `automata/core/src/gen/colliders.ts`: `collidersNear(box)` from objects and ruins; physics uses it in Task 6.
+- Modify: `automata/core/src/terrain/{height.ts,plan.ts}`, to add the flat discs and the planned deposits.
+- Test: `automata/core/test/gen/{regions,deposits,objects,ruins,colliders}.test.ts`, the guarantee test extended, `automata/core/test/golden/v1/generation.json`; regenerate `terrain.json` and `mesh.json` (the flat discs change heights).
+
+- [ ] **Step 1:** Failing tests.
+  - **Determinism:** generating regions in two different orders gives identical results.
+  - **Spacing:** minimum distances hold across region borders.
+  - **Ids:** unique and stable.
+  - **Kinds** match catalogue section 2's table by biome and depth.
+  - **Density** over a 4 km² sample lies within ±30 % of the catalogue's expectation per kind, with fixed seeds.
+  - **Purity** shares lie within ±5 points.
+  - **Footprints:** the ground under a deposit's 3 × 3 m footprint varies by ≤ 0.25 m.
+  - **Exclusions:** no object in water, in the clearing or on a footprint.
+  - **Guarantees**, over the same seeds and combinations as Task 2:
+    - the spawn guarantees (#158);
+    - ≥ 3 vaults per biome within the bound, with desert and tundra vaults in their hazard zones (#157);
+    - a seal within 3 km below −100 m;
+    - every pyrelith and rimeglass deposit lies inside its zone (#143).
+  - **Golden vectors.**
+- [ ] **Step 2:** Implement; regenerate the v1 golden files (allowed within Stage 2, global constraints).
+- [ ] **Step 3:** Record the starting values in the decision log.
+- [ ] **Step 4:** Gates (core). **Commit** `feat(automata): generation of deposits, world objects and ruins`
 
 ### Task 5: Client terrain streaming and rendering
 
-`frontend/src/automata/workers/terrainWorker.ts`, `render/{ChunkManager.ts,layers/TerrainLayer.ts,layers/WaterLayer.ts,layers/ObjectLayer.ts,layers/RuinLayer.ts,layers/SkyLayer.ts}`, shaders.
+**Files:**
 
-- Worker pool `min(4, hardwareConcurrency − 1)`; chunk selection rule: the surface band within the view distance plus every chunk within a smaller radius around the player in all directions (B7); priority by distance; unload far chunks.
-- Camera-relative positions (#91); triplanar terrain colour by biome, slope and depth; water surface; instanced trees (leaf colour by biome), stones, branches, formations, deposits, ruins (placeholders built in code, #111).
-- Sky, sun and ambient light from the shared 30-minute cycle computed from world time (#100, #102); nights bright enough to read status; caves dark with the player's light.
-- Dev self-test of golden values in the worker.
+- Modify: `automata/core/src/protocol/{binary.ts,framing.ts}`, `automata/core/src/index.ts` (`AUTOMATA_PROTOCOL_VERSION = 2`): `Welcome` gains the world's settings, `generatorVersion`, `dayTimeMs` (milliseconds into the day cycle when sent) and the player's start pose.
+- Create: `automata/core/src/world/dayCycle.ts`: `DAY_CYCLE_MS = 1_800_000`, `DAY_MS = 1_200_000` (#102), `dayTimeAt(createdAt, now)`. A new world starts in the morning.
+- Create: `automata/core/src/terrain/selfTest.ts`: a dozen golden values and `terrainSelfTest()`. Jest checks it, and so does the worker.
+- Modify: `automata/server/src/world/WorldRuntime.ts`, `automata/server/src/worker/worldWorker.ts`: the runtime gets the world's settings and creation time at load and sends the new `Welcome`. Players still start at the spawn; Task 6 adds the movement check and stored positions.
+- Create: `frontend/src/automata/workers/{terrainWorker.ts,messages.ts,TerrainWorkerPool.ts}`.
+  - A module worker built by Vite. It runs `createTerrain` once, then answers column summaries, chunk meshes with water, and region objects and ruins as instances.
+  - The pool runs `min(4, hardwareConcurrency − 1)` workers, at least 1. Jobs are prioritised, and stale ones are cancelled.
+  - In development the worker runs `terrainSelfTest()` at startup and logs any mismatch as an error.
+- Create: `frontend/src/automata/render/{ChunkManager.ts,selection.ts,frustum.ts,lighting.ts,placeholders.ts}`.
+  - **Selection rule (B7):** the surface band of every chunk column within the view distance (from the column's minimum surface − 8 m to its maximum + 8 m), plus every chunk within 64 m of the player in all directions.
+  - **Priority:** by distance, chunks in the frustum first.
+  - **Unloading:** beyond the view distance + 64 m.
+  - **Lighting:** the sun, sky and ambient light follow the day cycle (#100, #102). Nights keep at least 35 % of the day's ambient light. In caves the ambient light fades to 5 % between 8 and 24 m below the surface, and the player's light reaches 16 m. Always-day pins noon.
+  - **Placeholders (#111):** meshes built in code for trees with leaves tinted by biome, stones, branches, rock and wall formations, deposit mounds by kind, wrecks, vault doors and seals.
+- Create: `frontend/src/automata/render/layers/{TerrainLayer.ts,WaterLayer.ts,ObjectLayer.ts,RuinLayer.ts,SkyLayer.ts}` and `render/shaders/{terrain,water,objects,sky}.wgsl`.
+  - The terrain is coloured by biome, slope and depth, with triplanar procedural detail.
+  - The water surface comes from the chunks' water quads.
+  - Objects and ruins are drawn instanced.
+  - Everything is camera-relative (#91).
+  - Delete `GroundLayer.ts` and `ground.wgsl`.
+- Modify: `frontend/src/automata/ui/WorldView.tsx`, `frontend/src/automata/net/GameConnection.ts`, `frontend/src/automata/world/presence.ts`. The view starts at the Welcome's pose and shows "Loading terrain" until the chunks around the player are meshed. Until Task 6 the player stands on `findGround`.
+- Test: `automata/core/test/protocol/binary.test.ts` (Welcome v2), `automata/core/test/world/dayCycle.test.ts`, `automata/core/test/terrain/selfTest.test.ts`; `frontend/src/automata/render/__tests__/{selection,lighting,placeholders}.test.ts`, `frontend/src/automata/workers/__tests__/terrainWorker.test.ts` (the handler called directly; jsdom has no Worker); server `WorldRuntime.test.ts` (Welcome carries the settings).
+
+- [ ] **Step 1:** Failing tests.
+  - **Protocol:** Welcome v2 round trip, with guards against settings out of bounds.
+  - **Day cycle:** `dayTimeAt` at creation, after 30 min, and before creation (clamped).
+  - **Self-test:** `terrainSelfTest()` finds no mismatch.
+  - **Selection rule:** it takes the surface band and the near sphere, and nothing in between above or below; its priority order is right; unloading has hysteresis.
+  - **Lighting:** noon, midnight (ambient light ≥ 35 %), a cave 30 m deep, always-day.
+  - **Placeholders:** indices in range.
+  - **Worker handler:** a chunk request returns transferable buffers.
+- [ ] **Step 2:** Implement core and server changes; then the worker and pool; then the layers and the view.
+- [ ] **Step 3:** Browser check (headless WebGPU, own ports):
+  - the terrain renders around the spawn, with the clearing visible;
+  - a lake, a cave entrance and a deposit;
+  - day and night, by jumping `dayTimeMs` in a dev build;
+  - screenshots;
+  - chunk times logged by the worker: mean and 95th percentile, for the review comment.
+- [ ] **Step 4:** Gates (core, server, frontend). **Commit** `feat(frontend): terrain streaming, water, objects, ruins and sky`
 
 ### Task 6: Movement, swimming and the server check
 
-`automata/core/src/physics/capsule.ts`, `frontend/src/automata/input/FirstPersonControls.ts`, `automata/server/src/world/{MovementCheck.ts,DensityCache.ts}`, protocol (`PositionCorrection`, protocol version 2).
+> **Depends on open question 92 (movement options).** The movement numbers below are starting values until it is answered; this task is re-checked against the answers before it starts.
 
-- Capsule against the density field; walking 5 m/s, sprinting 8 m/s, jump, step-up; wading and slow swimming at the surface (#105, #132); client prediction with `Move{seq}`.
-- Server: spawn at `spawnPoint`; accepts moves within speed and penetration tolerance, otherwise `PositionCorrection`; LRU density cache (B7); swimmers stopped a set distance beyond the radius; fall heights recorded for Stage 3's health (#143).
-- Tests: cannot pass through solid, walks gentle slopes, swims at the surface, server rejects teleport-sized moves.
+**Files:**
 
-### Task 7: Map, minimap and settings
+- Create: `automata/core/src/physics/capsule.ts`: a capsule of 0.3 m radius and 1.8 m height, positions in 1/256 m. `moveCapsule(world, pos, velocity, dtMs)` collides and slides against the density field and against `collidersNear` (#205). Also `penetrationQ(world, pos)` and `pathClear(world, from, to)`.
+- Create: `automata/core/src/physics/movement.ts`, with these starting values:
+  - walking 5 m/s and sprinting 8 m/s (#105);
+  - a jump with an apex of 1.25 m, gravity 20 m/s², terminal speed 50 m/s;
+  - stepping up 0.5 m, walkable slopes up to 45°;
+  - wading where the water at the feet is over 0.5 m deep, at 3 m/s;
+  - swimming where it is over 1.4 m deep, at 2 m/s or 3 m/s sprinting, with the feet held at −1.3 m (eye above the water, no diving, #132);
+  - swimmers stopped 256 m beyond the radius.
+- Create: `automata/core/src/physics/check.ts`: `checkMove(state, move, nowMs, world)`, the server's rules as a pure function. Starting tolerances:
+  - **Horizontal speed:** a budget of 1.25 × the maximum speed for the mode, plus 0.5 m, refilled by server time and capped at 1 s.
+  - **Rising:** at most 1.25 + 0.5 + 0.25 m above the last ground.
+  - **Long airtime:** after 1 s in the air the player must fall along the ballistic curve, with 1 m of slack.
+  - **Collision:** penetration over 0.1 m, or a path through solid or through a collider, is corrected.
+  - **Edge:** the swim limit applies.
+  - **Falls:** each landing reports its height (highest point in the air minus landing height) for Stage 3 (#143).
+- Modify: `automata/core/src/protocol/{binary.ts,framing.ts,index.ts}`: `PositionCorrection{seq, correction, x, y, z}` (tag 0x45, server → client). `Move` gains a `correction` (u8) that echoes the last correction received. The server drops moves with an old counter, so moves still in flight cause no second correction.
+- Create: `automata/server/src/world/{DensityCache.ts,MovementCheck.ts}`.
+  - `DensityCache` is an LRU of sampled chunks: column heights, cave pieces and region colliders per chunk, 512 chunks per world (B7).
+  - `MovementCheck` keeps the state per player and uses core's `checkMove`.
+- Create: `automata/server/src/store/players.ts` (types); modify `automata/server/src/store/{Store.ts,MemoryStore.ts,MongoStore.ts,PortStore.ts}`: `automata_players`, keyed by world and user (#169), with `getPlayer` and `putPlayer`. It holds the position and heading (#204); Task 7 adds the explored area and markers. `MongoStore` gets a unique index on `(worldId, userId)`.
+- Modify: `automata/server/src/world/WorldRuntime.ts`, `automata/server/src/worker/worldWorker.ts`.
+  - On join, the runtime reads the player record. It starts there, or at the spawn on the first visit (#204).
+  - Moves are checked and either accepted or answered with `PositionCorrection`.
+  - The worker writes the record on leave and on unload (#175).
+  - `PlayerStates` still lists every player in the world; Stage 3 Task 10's area of interest filters it.
+- Modify: `frontend/src/automata/input/FirstPersonControls.ts`: jump on Space; key bindings stay fixed until Task 7.
+- Create: `frontend/src/automata/world/movement.ts`: prediction with core's capsule every frame, `Move{seq, correction}` at 20 Hz, and applying `PositionCorrection`.
+- Modify: `frontend/src/automata/ui/WorldView.tsx`.
+- Test: `automata/core/test/physics/{capsule,movement,check}.test.ts`, `automata/core/test/protocol/binary.test.ts`, server `test/unit/world/{MovementCheck,DensityCache}.test.ts`, `WorldRuntime.test.ts`, `test/storeContract.ts` (players), `test/integration/MongoStore.test.ts`; frontend `world/__tests__/movement.test.ts`.
 
-`frontend/src/automata/ui/{MapOverlay.tsx,Minimap.tsx,SettingsDialog.tsx}`, `render/map/*`, server: explored-area mask per player in `automata_players` (#106).
+- [ ] **Step 1:** Failing core tests.
+  - **Capsule:** a walk into a hillside stops at the surface; a 30° slope is walkable and a 60° one is not; a 0.4 m step is climbed and a 0.7 m one is not; gravity and the jump apex hold; the player wades slower in shallow water, swims at the surface in deep water and climbs out on a shore; the swim limit stops them.
+  - **Colliders:** trunks, rock formations and closed doors block; stones, branches and deposits don't (#205).
+  - **Check:** a recorded client walk (core's capsule output) is accepted move by move. A teleport, flying, clipping into a hillside or a trunk, and a sprint at 12 m/s are corrected. A stale correction counter is dropped. A 12 m fall is reported as 12 m.
+- [ ] **Step 2:** Failing server tests.
+  - First entry at the spawn; re-entry at the stored pose (#204).
+  - A teleport is answered by `PositionCorrection` and later valid moves are accepted.
+  - The density cache evicts the least recently used chunk.
+  - The player record survives unload and reload (store contract, MongoDB integration).
+- [ ] **Step 3:** Implement core, then server, then the client prediction.
+- [ ] **Step 4:** Browser check: walk, sprint, jump, wade and swim in the pond, walk into a cave through its entrance, bump into a trunk. Count the corrections over a 2-minute scripted walk; expected: none.
+- [ ] **Step 5:** Record the movement numbers and tolerances in the decision log.
+- [ ] **Step 6:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): movement, swimming and the server's movement check`
 
-- Map (key M) drawn from the biome and height functions, explored area only, water shaded, the player's own markers; minimap top right, north up, can be hidden. Later stages add buildings, team members, the engine, ruins, scanner hits and beacons.
-- Settings (#138): key bindings, mouse sensitivity, field of view, view distance, graphics quality (per device), always day, minimap on/off; synced settings in `automata_profiles`.
+### Task 7: Map, minimap, explored area and settings
+
+**Files:**
+
+- Create: `automata/core/src/world/explored.ts`: the explored area in 32 m cells, revealed within 160 m of the player. It is stored as sparse tiles of 32 × 32 cells (128 bytes each), with `reveal`, `encode` and `decode`. The server and client run the same rule.
+- Create: `automata/core/src/world/markers.ts`: at most 100 markers per player. A marker is an x and z position and a label of 0–32 code points under the name rules of #190.
+- Create: `automata/core/src/world/userSettings.ts`: the guard for the synced settings (#138). These are:
+  - key bindings by action (forward, back, left, right, jump, sprint, map); later stages add theirs, and an unknown action is dropped;
+  - mouse sensitivity 1–100;
+  - field of view 60–110°;
+  - always day;
+  - minimap on or off.
+    View distance and graphics quality stay per device (#138).
+- Modify: `automata/core/src/protocol/{control.ts,binary.ts,framing.ts,index.ts,codes.ts}`.
+  - **Lobby:** `GetProfile` → `{displayName, settings}`; `SaveSettings{settings}`.
+  - **In-world control** (tags 0x30–0x3F): `AddMapMarker{x, z, label}` → `{markerId}`, `RemoveMapMarker{markerId}`, and the server's `MapMarkers{markers}` after `Welcome`.
+  - **Binary:** `ExploredTiles{tiles}` (tag 0x46) after `Welcome`, split to fit 64 KiB.
+  - **Reason codes:** `marker.limit`, `marker.notFound`.
+- Modify: `automata/server/src/Host.ts`: in-world control tags go to the session's world worker undecoded, like binary frames. Outside a world they answer `permission.denied`.
+- Modify: `automata/server/src/lobby/Lobby.ts`: `GetProfile`, `SaveSettings` in `automata_profiles`.
+- Modify: `automata/server/src/store/*`: profile settings, plus the player record's explored tiles and markers.
+- Modify: `automata/server/src/world/WorldRuntime.ts`: the explored area is updated from accepted moves. The player record is written on leave, every 30 s while changed, and on unload.
+- Create: `frontend/src/automata/render/map/{mapTiles.ts,MapCanvas.ts}`, with the tiles rendered by the terrain worker:
+  - 256 px tiles at 2, 8 and 32 m per pixel;
+  - coloured by biome, with hillshade from the heights and water shaded;
+  - unexplored cells hidden.
+- Create: `frontend/src/automata/ui/{MapOverlay.tsx,Minimap.tsx,SettingsDialog.tsx}`.
+  - The map opens on M and shows the player and their markers; markers are added and removed there.
+  - The minimap sits top right, north up, showing 384 m, and can be hidden.
+  - The settings dialog opens from the main menu and from the in-world menu.
+- Create: `frontend/src/automata/settings/{settings.ts,useSettings.ts}`.
+  - Per device, in `localStorage`: view distance 128 / 256 / 384 / 512 / 768 m (default 384 m, to be confirmed by Task 8's numbers), and graphics quality low / medium / high (render scale 0.75 / 1 / device pixel ratio up to 2; object distance 128 / 192 / 256 m).
+  - Synced through the lobby.
+  - Key bindings apply to the controls.
+  - The display-name dialog suggests the stored name from `GetProfile` (Stage 1 Task 7 entry).
+- Modify: `frontend/src/automata/i18n/en.ts` (new keys), `frontend/src/automata/ui/{WorldMenu.tsx,MainMenu.tsx,WorldView.tsx}`, `frontend/src/automata/net/{GameConnection.ts,lobby.ts}`.
+- Modify: `backend/src/assignments/automata.md`: the lab sheet's controls (jump, map, settings).
+- Test: core `world/{explored,markers,userSettings}.test.ts`, `protocol/control.test.ts`, `protocol/binary.test.ts`; server `Host.test.ts` (routing of in-world control), `lobby/Lobby.test.ts` (profile and settings), `WorldRuntime.test.ts`, the store contract and integration; frontend `ui/__tests__/{SettingsDialog,MapOverlay,Minimap}.test.tsx`, `settings/__tests__/settings.test.ts`, the string-table test.
+
+- [ ] **Step 1:** Failing core tests.
+  - **Explored area:** reveal, the radius at cell borders, and an encode/decode round trip.
+  - **Markers:** the limit and labels.
+  - **Settings:** guard bounds; unknown actions are dropped and duplicate keys refused.
+  - **Messages:** guards of the new messages.
+  - **Frames:** `ExploredTiles` splitting stays under 64 KiB for a fully explored large world.
+- [ ] **Step 2:** Failing server tests.
+  - `GetProfile` and `SaveSettings` round trip.
+  - Markers are owned per player and limited to 100.
+  - The explored area grows with moves and survives leave and re-entry and unload.
+  - In-world control outside a world answers `permission.denied`.
+- [ ] **Step 3:** Failing frontend tests.
+  - **Settings dialog:** rebinding captures a key and refuses one already used; sensitivity and field of view are clamped; per-device values go to `localStorage`, synced ones are sent.
+  - **Map:** M opens it; markers show, and adding one sends `AddMapMarker`.
+  - **Minimap:** hidden when the setting is off.
+- [ ] **Step 4:** Implement.
+- [ ] **Step 5:** Browser check: walk, open the map, see the explored area grow; leave and re-enter; the map and the position are kept; change a key binding and the field of view; reload; they stay.
+- [ ] **Step 6:** Record the explored-area, marker and settings details in the decision log.
+- [ ] **Step 7:** Gates (core, server incl. integration, frontend, backend for the lab sheet). **Commit** `feat(automata): map, minimap, explored area and player settings`
 
 ### Task 8: Verification
 
-- All gates; performance numbers in the review comment.
-- Two users: identical terrain, deposits, objects and ruins at the same coordinates; walking into a cave through its entrance; swimming in a lake; the same time of day; corrections rare in normal play.
+- [ ] **Step 1:** All gates in the four workspaces.
+- [ ] **Step 2:** Numbers for the review comment:
+  - chunk generation and meshing per chunk in the worker (mean and 95th percentile) and in Node;
+  - fps at the default view distance. Measured on the machine's GPU in Chromium if it offers a hardware adapter; otherwise the author measures it on an integrated GPU, since SwiftShader's numbers say nothing about a GPU;
+  - bytes per second per client during the two-user check.
+- [ ] **Step 3:** Two users in headless Chromium against an own stack.
+  - **Same world:** at the same coordinates, terrain, deposits, objects and ruins match (screenshots from the same pose, and mesh checksums of 20 chunks from both workers).
+  - **Movement:** walking into a cave through its entrance, swimming in a lake, the same time of day.
+  - **Corrections:** none, or close to none, in normal play.
+  - **Re-entry:** leaving and re-entering keeps the pose and the explored area.
+- [ ] **Step 4:** If a budget is missed, document the gap and a plan (acceptance criteria).
+- [ ] **Step 5:** Update the decision log's "Where things stand", tick this plan's boxes, and draft the review comment for issue 443 (gates, manual check, screenshots, numbers, AI usage; spec section 25) for the author to post. **Commit** `docs(automata): stage 2 verification` (if docs changed)
 
 ## Acceptance criteria
 
-- Golden vectors and guarantee tests green for every size combination.
-- Two clients and the server agree on the world (visual check and dev self-test).
-- Budgets met or the gap documented with a plan.
+- Golden vectors and guarantee tests green for every combination of world size and biome size.
+- Two clients and the server agree on the world (visual check, mesh checksums and the dev self-test).
+- The movement check corrects cheats and leaves normal play alone.
+- Budgets met, or the gap documented with a plan.
