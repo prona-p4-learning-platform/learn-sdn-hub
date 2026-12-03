@@ -9,7 +9,11 @@
 import { ONE, clamp, floorDiv, isqrt } from "../math/fixed";
 import { type PhysicsWorld, UNIT } from "./world";
 
-const m = (metres: number) => Math.round(metres * UNIT);
+// Math's functions bound once: under jest's sandbox every global lookup
+// is slow, and these run per lattice point (exactly the same elsewhere)
+const { max, min, abs, round } = Math;
+
+const m = (metres: number) => round(metres * UNIT);
 
 export const RADIUS = m(0.3);
 export const HEIGHT = m(1.8);
@@ -113,7 +117,7 @@ export function bodyBlocked(
     [-ring, -ring],
   ];
   for (let level = from; ; level += m(0.4)) {
-    const at = Math.min(level, height - m(0.05));
+    const at = min(level, height - m(0.05));
     for (const [dx, dz] of columns) {
       if (world.solid(x + dx, y + at, z + dz)) return true;
     }
@@ -121,9 +125,14 @@ export function bodyBlocked(
   }
 }
 
-// is the ground under a point steeper than 45°? (density gradient)
+// is the ground under a point steeper than 45°? The density gradient over
+// most of a lattice cell either side: the terrain's resolution, which the
+// mesh shows. Over less, the kinks of trilinear interpolation inside a cell
+// would count as slopes no one sees (#209, #214).
+const SLOPE_SPAN = m(0.75);
+
 function steep(world: PhysicsWorld, x: number, y: number, z: number): boolean {
-  const d = m(0.25);
+  const d = SLOPE_SPAN;
   const at = y + m(0.1);
   const gx = world.sampleQ(x + d, at, z) - world.sampleQ(x - d, at, z);
   const gz = world.sampleQ(x, at, z + d) - world.sampleQ(x, at, z - d);
@@ -135,9 +144,7 @@ function steep(world: PhysicsWorld, x: number, y: number, z: number): boolean {
 }
 
 function towards(value: number, target: number, step: number): number {
-  return value < target
-    ? Math.min(target, value + step)
-    : Math.max(target, value - step);
+  return value < target ? min(target, value + step) : max(target, value - step);
 }
 
 // one frame of movement
@@ -150,13 +157,7 @@ export function stepBody(
 ): Body {
   let state = { ...body };
   for (let left = dtMs; left > 0; left -= SUBSTEP_MS) {
-    state = substep(
-      world,
-      state,
-      input,
-      Math.min(SUBSTEP_MS, left),
-      radiusLimit,
-    );
+    state = substep(world, state, input, min(SUBSTEP_MS, left), radiusLimit);
   }
   return state;
 }
@@ -184,9 +185,10 @@ function substep(
   }
   const height = b.crouched ? CROUCH_HEIGHT : HEIGHT;
 
-  // water at the feet (#132)
+  // water at the feet (#132): in the open water above the bed, not in a
+  // cave under a lake
   const water = world.waterDepth(b.x, b.z);
-  const underSea = b.y < m(0.2);
+  const underSea = b.y < m(0.2) && b.y > -water - m(0.5);
   b.swimming = !b.flying && water > SWIM_DEPTH && underSea;
   b.wading = !b.flying && !b.swimming && water > WADE_DEPTH && underSea;
 
@@ -202,8 +204,8 @@ function substep(
   const control =
     b.grounded || b.swimming || b.flying ? 100 : AIR_CONTROL_PERCENT;
   const accel = floorDiv(speed * GROUND_ACCEL * dt * control, 100 * 1000);
-  b.vx = towards(b.vx, targetX, Math.max(1, accel));
-  b.vz = towards(b.vz, targetZ, Math.max(1, accel));
+  b.vx = towards(b.vx, targetX, max(1, accel));
+  b.vz = towards(b.vz, targetZ, max(1, accel));
 
   // vertical speed
   if (b.flying) {
@@ -216,13 +218,13 @@ function substep(
       b.grounded = false;
     }
     if (!b.grounded) {
-      b.vy = Math.max(-TERMINAL, b.vy - floorDiv(GRAVITY * dt, 1000));
+      b.vy = max(-TERMINAL, b.vy - floorDiv(GRAVITY * dt, 1000));
     }
   }
 
   // sliding down slopes steeper than 45° (#209)
   if (!b.flying && b.grounded && steep(world, b.x, b.y, b.z)) {
-    const d = m(0.25);
+    const d = SLOPE_SPAN;
     const at = b.y + m(0.1);
     const gx =
       world.sampleQ(b.x + d, at, b.z) - world.sampleQ(b.x - d, at, b.z);
@@ -264,7 +266,7 @@ function substep(
     b.grounded = false;
   } else if (b.swimming) {
     const ground = world.groundBelow(b.x, b.y, b.z, STEP, m(3));
-    b.y = Math.max(SWIM_FEET, ground ?? SWIM_FEET);
+    b.y = max(SWIM_FEET, ground ?? SWIM_FEET);
     b.grounded = false;
   } else {
     let dy = floorDiv(b.vy * dt, 1000);
@@ -345,7 +347,7 @@ function moveFlat(
         STEP,
         b.grounded ? STEP : 0,
       );
-      const distance = Math.max(Math.abs(mx), Math.abs(mz));
+      const distance = max(abs(mx), abs(mz));
       if (ground !== null && ground > b.y) {
         // uphill: no steeper than 45° unless a step's edge
         const rise = ground - b.y;

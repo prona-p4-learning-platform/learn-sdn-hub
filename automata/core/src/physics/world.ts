@@ -8,6 +8,10 @@ import { ONE, floorDiv } from "../math/fixed";
 import type { Collider } from "../gen/colliders";
 import type { Box } from "../terrain/caves";
 
+// Math's functions bound once: under jest's sandbox every global lookup
+// is slow, and these run per lattice point (exactly the same elsewhere)
+const { floor } = Math;
+
 export const UNIT = 256; // position units per metre
 
 // where the densities, colliders and water come from: a world's Terrain,
@@ -85,8 +89,8 @@ export class PhysicsWorld {
   cachedKeys(): string[] {
     return [...this.blocks.keys()].map((key) => {
       const bz = (key % 2048) - 1024;
-      const by = (Math.floor(key / 2048) % 2048) - 1024;
-      const bx = Math.floor(key / 2048 / 2048) - 1024;
+      const by = (floor(key / 2048) % 2048) - 1024;
+      const bx = floor(key / 2048 / 2048) - 1024;
       return `${bx},${by},${bz}`;
     });
   }

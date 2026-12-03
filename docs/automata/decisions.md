@@ -1176,6 +1176,29 @@ Implemented this way in Stage 2 Task 6.
 
 94. **Teachers reaching students.** Flying is capped at 1.25 × 48 m/s, so a teacher crossing a 3 km world waits about a minute. Should platform admins get a "go to player" (it would need its own server check)? Decided before Stage 3 Task 10.
 
+## 2026-12-03 — Walkable cave floors
+
+214. **Cave floors are walkable both ways.** The generator gives cave tunnels a walkway floor without lips where tunnels meet, still within generator version 1. A core test walks every planned system of 8 seeds down and back up with the physics body, and Task 2's cave guarantees are checked again. The alternatives were straighter entrances (random systems could still trap a player), steeper steps in caves (departing from #209) and leaving it to Return to spawn. Decided by the author after Stage 2 Task 6's browser check (2026-12-03 Task 6 entry).
+
+### Proposed, awaiting confirmation
+
+Implemented this way after Stage 2 Task 6. Generator version 1 changed (its golden files are rewritten); generator version 1 stays open until Stage 2's last commit (B5).
+
+- **No hairpins.** Where a path must change height more steeply than 1:2, it circles an octagon (radius 20 m) through its way in whole laps. It enters and leaves within 22.5° of its heading and turns at most 45°. This replaces the spirals that stepped out radially from a centre and back (112° turns). Each lap changes the height by at least 2r + 4 m, so stacked laps keep rock between them, and laps never overshoot: the walks before and after take at most 3/4 of what their slope allows.
+- **Laps away from chambers.** A path circles at a site on its way clear of its system's chambers and entrance spiral: the middle, a third, two thirds, or 16 m or 32 m to the side. Only where none is clear does it circle at its end as before.
+- **Chambers' connections spread out.** A chamber's next tunnel joins it at least r1 + r2 + 4 m from the earlier ones, turned in 22.5° steps from the side facing its target. Paths leave and arrive radially through a point outside the rim, level with the connection, and walk round the chamber in 45° steps until they face their target. No tunnel runs back across or under a chamber's floor.
+- **Unrelated pieces keep 2 m of rock between them.** A new tunnel step keeps clear of the system's pieces it does not meet; near its own chambers, the tunnels already joined there are exempt. Each path tries up to eight random streams, and only if all fail is it built unchecked.
+- **Walkways.** Each tunnel has a floor straight between its ends' floors: the radius below the joint, or the floor of the chamber the end lies in. Chambers have their flat floor. Near pieces, the cave field is raised to the blend of these floors, by at most 3 m.
+  - The weights fall off with the squared distance in plan, fade out at r + 2 m and 1.5 m beyond a tunnel's ends, and count only within 2 m of the piece's own surface.
+  - Only the walkways of the piece whose air holds the point most deeply count there, with those of the pieces it meets. So a passage crossing another keeps its floor and headroom.
+  - The fill only adds rock, so chambers keep their flat middles.
+- **Cost.** Cave chunks mesh in 2.1 ms on average (p95 2.6 ms) in Node; surface chunks are unchanged at 1.4 ms.
+- **The test.** 8 seeds × every planned system, every chain of tunnels walked joint by joint to its end and back: 5,211 legs, none stuck (`test/physics/{walk.ts,caves.test.ts,cavesMore.test.ts}`).
+- **Movement, changed by this work** (2026-12-03 Task 6 entry):
+  - Swimming and wading apply only in open water, at most 0.5 m below the bed. Before, walking in a cave under a lake counted as swimming and lifted the body to the surface, which the server corrected again and again.
+  - Slopes are judged by the density gradient over ±0.75 m instead of ±0.25 m. That is the terrain's resolution, which the mesh shows, so kinks of the interpolation inside a lattice cell no longer count as slopes over 45°.
+- **Faster core tests.** Hot generator and physics modules bind `Math`'s functions to module constants. Under jest's sandbox a global lookup is about 100 times slower; outside it nothing changes. The core suite runs in 43 s instead of 58 s.
+
 ## Where things stand (end of 2026-12-03)
 
 The design is complete and the plan is rewritten. Every open question up to 91 is answered; #162–#176 record the technical decisions of the rewrite.
@@ -1186,7 +1209,8 @@ The design is complete and the plan is rewritten. Every open question up to 91 i
    - Tasks 1–4: math, terrain, chunks and meshing, deposits, objects and ruins;
    - Task 5: terrain streaming and rendering in the browser;
    - Task 6: movement, swimming, the server's movement check, stored positions and return to spawn.
-   Next, a generator fix that makes planned cave entrances walkable both ways (2026-12-03 Task 6 entry), then Task 7 (map, minimap, explored area, settings) and Task 8 (verification). The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93); open question 94 (teachers reaching students) until Stage 3 Task 10.
+   - Walkable cave floors (#214, 2026-12-03 "Walkable cave floors" entry).
+   Next, Task 7 (map, minimap, explored area, settings) and Task 8 (verification). The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93); open question 94 (teachers reaching students) until Stage 3 Task 10.
 4. **Still open from Stage 1**, not blocking Stage 2. Two hardening notes from the Stage 1 review: a cap on queued lobby requests per session in the world server's `Host.ts`, and `maxPayload` on the proxy's upstream socket (`GameHandler.ts`). Proposed and awaiting confirmation: how the proxy answers a failing access check (2026-12-02 Task 4 entry), the world server's wire details (2026-12-02 Task 5 entry), the lobby's wire details (2026-12-03 Task 6 entry), the frontend's details (2026-12-03 Task 7 entry: reconnecting, client codes, position conventions, presence, dialog defaults, a retrying tab taking over, the lab sheet's advice for fast mice) and the details of CI, images and compose (2026-12-03 Task 8 entry). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
 
 - **Re-checking numbers:** the reference factories (catalogue section 9) and the belt and pipe tables (section 6) come from a throwaway recipe model outside the repo. When a recipe, a machine rate or a phase quantity changes, re-check them from the recipe tables in section 4; from Stage 4 on, core tests do this (Stage 4 Task 1).

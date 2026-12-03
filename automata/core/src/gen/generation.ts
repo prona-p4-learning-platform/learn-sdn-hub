@@ -44,6 +44,10 @@ import { ObjectKind, type WorldObject } from "./objects";
 import { type Candidate, regionKey, survives } from "./regions";
 import { RuinKind, type Ruin, vaultRelic } from "./ruins";
 
+// Math's functions bound once: under jest's sandbox every global lookup
+// is slow, and these run per lattice point (exactly the same elsewhere)
+const { max, abs, ceil } = Math;
+
 const SALT_DEPOSITS = 0xde90;
 const SALT_SPAWN_DEPOSITS = 0x5de9;
 const SALT_OBJECTS = 0x0b1e;
@@ -163,8 +167,7 @@ export class Generation {
       [reach, reach],
       [-reach, -reach],
     ]) {
-      if (Math.abs(heights.heightQ(x + dx, z + dz) - height) > rise)
-        return false;
+      if (abs(heights.heightQ(x + dx, z + dz) - height) > rise) return false;
     }
     return true;
   }
@@ -189,8 +192,8 @@ export class Generation {
     const { caves } = this.ctx;
     const near = (system: CaveSystem | null) =>
       system !== null &&
-      Math.abs(system.mouthX - x) < distance &&
-      Math.abs(system.mouthZ - z) < distance &&
+      abs(system.mouthX - x) < distance &&
+      abs(system.mouthZ - z) < distance &&
       distanceQ8(system.mouthX - x, system.mouthZ - z) < distance * 256;
     if (caves.planned.some(near)) return true;
     for (
@@ -471,7 +474,7 @@ export class Generation {
           }
         }
       }
-      const wreckRadius = Math.ceil((params.wreckSize * 3) / 4) + 1;
+      const wreckRadius = ceil((params.wreckSize * 3) / 4) + 1;
       const wreckReach = wreckRadius + 6;
       const cell = params.ruinCell;
       for (
@@ -645,7 +648,7 @@ export class Generation {
         const formation = hash1(hash, 8 + i);
         const y = c.floorY + 1 + rangeInt(formation, 0, floorDiv(c.radius, 2));
         const across = isqrt(c.radius * c.radius - (y - c.y) * (y - c.y));
-        const [dx, dz] = headingOffset(first + i * 4, Math.max(1, across - 1));
+        const [dx, dz] = headingOffset(first + i * 4, max(1, across - 1));
         features.walls.push({
           kind: ObjectKind.wall,
           x: c.x + dx,
@@ -684,8 +687,7 @@ export class Generation {
         )) {
           const reach =
             params.depositFlatRadius + params.depositFlatBlend + clearance;
-          if (Math.abs(d.x - x) < reach && Math.abs(d.z - z) < reach)
-            return false;
+          if (abs(d.x - x) < reach && abs(d.z - z) < reach) return false;
         }
       }
     }
@@ -757,8 +759,8 @@ export class Generation {
       for (const { system, chamber } of this.chambersIn(rx, rz)) {
         for (const wall of this.featuresOf(system).walls) {
           const near =
-            Math.abs(wall.x - chamber.x) <= chamber.radius &&
-            Math.abs(wall.z - chamber.z) <= chamber.radius &&
+            abs(wall.x - chamber.x) <= chamber.radius &&
+            abs(wall.z - chamber.z) <= chamber.radius &&
             wall.groundQ >= chamber.floorY * ONE &&
             wall.groundQ <= (chamber.y + chamber.radius) * ONE;
           if (near) out.push(wall);

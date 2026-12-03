@@ -8,6 +8,10 @@ import type { Terrain } from "../terrain/terrain";
 import { SEA_LEVEL } from "../terrain/water";
 import { surfaceNets } from "./surfaceNets";
 
+// Math's functions bound once: under jest's sandbox every global lookup
+// is slow, and these run per lattice point (exactly the same elsewhere)
+const { floor, max, min, round } = Math;
+
 export interface ChunkMesh {
   cx: number;
   cy: number;
@@ -32,7 +36,7 @@ interface Column {
 }
 
 // the chunk whose top face is the sea level carries the water surface
-export const WATER_CHUNK_Y = Math.floor(SEA_LEVEL / CHUNK_SIZE) - 1;
+export const WATER_CHUNK_Y = floor(SEA_LEVEL / CHUNK_SIZE) - 1;
 
 export function meshChunk(
   terrain: Terrain,
@@ -59,7 +63,7 @@ export function meshChunk(
       found = {
         biome: first.biome,
         second: second.biome,
-        share: Math.round((first.weight * 255) / ONE),
+        share: round((first.weight * 255) / ONE),
         surfaceQ: terrain.surfaceHeightQ(x, z),
       };
       columns.set(key, found);
@@ -73,12 +77,12 @@ export function meshChunk(
     const x = nets.positions[v * 3];
     const y = nets.positions[v * 3 + 1];
     const z = nets.positions[v * 3 + 2];
-    const info = column(ox + Math.floor(x), oz + Math.floor(z));
-    const depth = Math.floor((info.surfaceQ - (oy + y) * ONE) / ONE);
+    const info = column(ox + floor(x), oz + floor(z));
+    const depth = floor((info.surfaceQ - (oy + y) * ONE) / ONE);
     attributes[v * 4] = info.biome;
     attributes[v * 4 + 1] = info.second;
     attributes[v * 4 + 2] = info.share;
-    attributes[v * 4 + 3] = Math.max(0, Math.min(255, depth));
+    attributes[v * 4 + 3] = max(0, min(255, depth));
   }
 
   const water = cy === WATER_CHUNK_Y ? waterSurface(terrain, ox, oz) : null;

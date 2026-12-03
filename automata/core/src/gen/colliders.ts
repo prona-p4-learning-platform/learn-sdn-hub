@@ -9,6 +9,10 @@ import { headingOffset } from "../math/directions";
 import { ObjectKind, type WorldObject } from "./objects";
 import { RuinKind, type Ruin } from "./ruins";
 
+// Math's functions bound once: under jest's sandbox every global lookup
+// is slow, and these run per lattice point (exactly the same elsewhere)
+const { max, min } = Math;
+
 export interface CylinderCollider {
   kind: "cylinder";
   x: number;
@@ -106,12 +110,12 @@ function turnedBox(
   const [[ax, az], [bx, bz]] = corners;
   return {
     kind: "box",
-    minX: r.x * ONE + Math.min(ax, bx),
+    minX: r.x * ONE + min(ax, bx),
     minY: r.groundQ,
-    minZ: r.z * ONE + Math.min(az, bz),
-    maxX: r.x * ONE + Math.max(ax, bx),
+    minZ: r.z * ONE + min(az, bz),
+    maxX: r.x * ONE + max(ax, bx),
     maxY: r.groundQ + height,
-    maxZ: r.z * ONE + Math.max(az, bz),
+    maxZ: r.z * ONE + max(az, bz),
   };
 }
 

@@ -28,6 +28,10 @@ import { fractal2Q, latticeQ, noise2Q } from "./noise";
 import type { GeneratorParams } from "./params";
 import type { WorldPlan } from "./plan";
 
+// Math's functions bound once: under jest's sandbox every global lookup
+// is slow, and these run per lattice point (exactly the same elsewhere)
+const { max, min, abs } = Math;
+
 const SALT_HEIGHT = 0x4e16;
 const SALT_RIDGE = 0x41d6;
 const SALT_DUNE = 0xd0e5;
@@ -59,7 +63,7 @@ export class HeightField {
     this.lakeSeed = deriveSeed(seed, SALT_LAKE);
     this.reliefScale = params.reliefScale[relief];
     this.step = params.heightStep;
-    this.clearingHeightQ = Math.max(
+    this.clearingHeightQ = max(
       this.naturalQ(0, 0),
       params.clearingMinHeight * ONE,
     );
@@ -127,7 +131,7 @@ export class HeightField {
     if (highlands > 0) {
       const ridge =
         ONE -
-        Math.abs(
+        abs(
           fractal2Q(this.ridgeSeed, x, z, {
             wavelength: params.ridgeWavelength,
             octaves: 3,
@@ -153,9 +157,9 @@ export class HeightField {
     );
     if (basin > params.lakeThreshold) {
       const depth = fadeQ(
-        Math.min(ONE, divQ(basin - params.lakeThreshold, params.lakeRamp)),
+        min(ONE, divQ(basin - params.lakeThreshold, params.lakeRamp)),
       );
-      height = Math.min(height, lerpQ(height, params.lakeFloor * ONE, depth));
+      height = min(height, lerpQ(height, params.lakeFloor * ONE, depth));
     }
 
     // 3. the coast (#132)
@@ -163,7 +167,7 @@ export class HeightField {
     const coastQ = mulQ(radiusQ, params.coastStart);
     const fromOriginQ = distanceQ8(x, z) * 256;
     if (fromOriginQ > coastQ) {
-      const t = Math.min(ONE, divQ(fromOriginQ - coastQ, radiusQ - coastQ));
+      const t = min(ONE, divQ(fromOriginQ - coastQ, radiusQ - coastQ));
       height = lerpQ(height, params.seaFloor * ONE, fadeQ(t));
     }
 
@@ -176,7 +180,7 @@ export class HeightField {
         lift.radius,
         params.liftBlend,
       );
-      if (t < ONE) height = Math.max(height, lerpQ(liftQ, height, t));
+      if (t < ONE) height = max(height, lerpQ(liftQ, height, t));
     }
 
     return clamp(height, params.seaFloor * ONE, params.maxHeight * ONE);
@@ -204,7 +208,7 @@ export class HeightField {
       params.pondBlend,
     );
     if (pond < ONE) {
-      height = Math.min(height, lerpQ(params.pondFloor * ONE, height, pond));
+      height = min(height, lerpQ(params.pondFloor * ONE, height, pond));
     }
     return height;
   }

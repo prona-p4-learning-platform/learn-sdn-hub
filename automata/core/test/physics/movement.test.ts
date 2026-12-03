@@ -9,7 +9,7 @@ import {
   bodyBlocked,
   stepBody,
 } from "../../src/physics/movement";
-import type { PhysicsWorld } from "../../src/physics/world";
+import { PhysicsWorld } from "../../src/physics/world";
 import { M, field } from "./field";
 
 // spec section 11; #105, #132, #205, #207-#213
@@ -151,6 +151,31 @@ describe("movement", () => {
     const out = run(lake, swum, { ...east, sprint: true }, 12_000);
     expect(out.swimming).toBe(false);
     expect(out.y / M).toBeGreaterThan(0);
+  });
+
+  it("walks in a cave under a lake without swimming (#132)", () => {
+    // a lake 5 m deep over rock, with a cave from 32 to 28 m down
+    const density = (y: number) =>
+      y >= -32 && y <= -28 ? -ONE : (-5 - y) * ONE;
+    const cave = new PhysicsWorld({
+      densityQ: (_x, y) => density(y),
+      densityBlock(_x0, y0, _z0, nx, ny, nz) {
+        const out = new Int32Array(nx * ny * nz);
+        for (let i = 0; i < out.length; i++) {
+          out[i] = density(y0 + (Math.floor(i / nx) % ny));
+        }
+        return out;
+      },
+      waterDepthQ: () => 5 * ONE,
+      collidersIn: () => [],
+    });
+    const start = run(cave, bodyAt(0, -31 * M, 0), {}, 500);
+    expect(start.grounded).toBe(true);
+    const end = run(cave, start, east, 1000);
+    expect(end.swimming).toBe(false);
+    expect(end.wading).toBe(false);
+    expect(end.y / M).toBeLessThan(-25);
+    expect(end.x / M).toBeGreaterThan(4);
   });
 
   it("stops swimmers 256 m beyond the radius", () => {

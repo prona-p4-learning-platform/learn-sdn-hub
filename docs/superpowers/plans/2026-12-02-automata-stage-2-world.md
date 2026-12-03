@@ -336,11 +336,21 @@ Movement follows #207–#213 (open question 92). Built as planned, with these di
   - a returning player entered where they left;
   - the admin flew from 8 m to 47 m, seen by the student, without corrections.
     Found and fixed: sticking dead centre on trunks (now glided round). Found and not fixed here:
-  - the planned entrance spirals cannot be walked back up at their top joint (a lip of about 60° where two tunnels meet; the generator fix follows as its own commit);
+  - the planned entrance spirals cannot be walked back up at their top joint (a lip of about 60° where two tunnels meet; fixed by "Walkable cave floors" below, #214);
   - the edge guard is covered by the core tests only, since the scripted walk to a drop 470 m out was blocked on the way;
   - one `speed` correction at the spawn in an earlier run is unexplained.
 - [x] **Step 6:** Movement numbers and tolerances recorded in the decision log ("Stage 2 Task 6").
 - [x] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): movement, swimming and the server's movement check`
+
+### Walkable cave floors (#214)
+
+Between Task 6 and Task 7, after Task 6's browser check: planned cave systems become walkable both ways. Rules and numbers are in the decision log ("Walkable cave floors").
+
+**Files:** `automata/core/src/terrain/{caves.ts,density.ts}` (laps, spiral sites, spread connections, rim paths, clearance, walkways); `automata/core/src/physics/{movement.ts,check.ts}` (open-water swimming, slopes over ±0.75 m); `Math` bindings in hot core modules; `automata/core/test/physics/{walk.ts,caves.test.ts,cavesMore.test.ts}`; golden files of generator version 1.
+
+- [x] Failing test: the walk over 8 seeds (5–9 stuck legs per seed at first).
+- [x] Generator and movement changes until every leg is walked; core golden files rewritten (version 1 is still open).
+- [x] Gates (core, server incl. integration, frontend). **Commit** `fix(automata): walkable cave floors and paths`
 
 ### Task 7: Map, minimap, explored area and settings
 

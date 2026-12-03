@@ -35,7 +35,11 @@ import {
 } from "./movement";
 import { type PhysicsWorld, UNIT } from "./world";
 
-const m = (metres: number) => Math.round(metres * UNIT);
+// Math's functions bound once: under jest's sandbox every global lookup
+// is slow, and these run per lattice point (exactly the same elsewhere)
+const { max, min, abs, ceil, round } = Math;
+
+const m = (metres: number) => round(metres * UNIT);
 
 const SPEED_PERCENT = 125;
 const SLACK = m(0.5);
@@ -123,7 +127,7 @@ export function corrected(
     budget: 0,
     correction: (state.correction + 1) & 0xff,
     groundY: moved ? to.y : state.groundY,
-    peakY: moved ? to.y : Math.max(state.peakY, to.y),
+    peakY: moved ? to.y : max(state.peakY, to.y),
     launchY: to.y,
     launchSpeed: moved ? JUMP_SPEED : 0,
     airMs: 0,
@@ -158,7 +162,7 @@ export function checkMove(
   // horizontal speed: a budget refilled by the server's clock
   const fastest = flying ? FLY_SPRINT : SPRINT;
   const cap = floorDiv(fastest * SPEED_PERCENT, 100);
-  const budget = Math.min(
+  const budget = min(
     cap,
     state.budget + floorDiv(fastest * SPEED_PERCENT * elapsed, 100 * 1000),
   );
@@ -174,7 +178,7 @@ export function checkMove(
   if (flying) {
     // no collision and no movement rules; the vertical speed has the
     // same cap
-    if (Math.abs(move.y - state.y) > cap + SLACK) {
+    if (abs(move.y - state.y) > cap + SLACK) {
       return { accepted: false, reason: "speed" };
     }
     return {
@@ -212,10 +216,7 @@ export function checkMove(
     return { accepted: false, reason: "solid" };
   }
   const rise = move.y - state.y;
-  const steps = Math.max(
-    1,
-    Math.ceil(Math.max(distance, Math.abs(rise)) / PATH_STEP),
-  );
+  const steps = max(1, ceil(max(distance, abs(rise)) / PATH_STEP));
   const middle = floorDiv(height, 2) + m(0.1);
   for (let i = 1; i < steps; i++) {
     const px = state.x + floorDiv(dx * i, steps);
@@ -229,13 +230,15 @@ export function checkMove(
 
   // support: ground under the feet, or deep water
   const ground = world.groundBelow(move.x, move.y, move.z, m(0.25), m(0.35));
+  // in the open water above the bed, not in a cave under a lake
+  const water = world.waterDepth(move.x, move.z);
   const swimming =
-    world.waterDepth(move.x, move.z) > SWIM_DEPTH && move.y < m(0.2);
+    water > SWIM_DEPTH && move.y < m(0.2) && move.y > -water - m(0.5);
   const supported = ground !== null || swimming;
 
   if (supported) {
     const fall =
-      state.airMs > 0 && !swimming ? Math.max(0, state.peakY - move.y) : null;
+      state.airMs > 0 && !swimming ? max(0, state.peakY - move.y) : null;
     return {
       accepted: true,
       state: {
@@ -258,7 +261,7 @@ export function checkMove(
   // in the air: no higher than a jump above the last ground, and after a
   // second along the ballistic curve
   if (move.y - state.groundY > RISE) return { accepted: false, reason: "rise" };
-  const airMs = Math.min(MAX_AIR_MS, state.airMs + elapsed);
+  const airMs = min(MAX_AIR_MS, state.airMs + elapsed);
   if (airMs > BALLISTIC_AFTER_MS) {
     const highest =
       state.launchY +
@@ -276,7 +279,7 @@ export function checkMove(
       z: move.z,
       atMs: nowMs,
       budget: left,
-      peakY: Math.max(state.peakY, move.y),
+      peakY: max(state.peakY, move.y),
       airMs,
     },
     fall: null,
