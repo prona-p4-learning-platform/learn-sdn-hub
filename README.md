@@ -295,6 +295,14 @@ AUTOMATA_INTERNAL_TOKEN="<shared secret>" npm run start   # or npm run dev
 
 `GET /internal/health` answers `{"status":"ok"}` with the header `Authorization: Bearer <AUTOMATA_INTERNAL_TOKEN>`.
 
+The world server's container image builds from the repository root, as do the frontend image (`frontend/Dockerfile`) and the all-in-one image (`Dockerfile`), so that `automata/core` is linked from the repository and never fetched from the npm registry:
+
+```sh
+docker build -f automata/server/Dockerfile -t learn-sdn-hub-automata-server .
+```
+
+`docker-compose.yml` and `docker-compose-build.yml` run it as the service `automata-server` on its internal port 3002, which is not published; the backend reaches it at `http://automata-server:3002` (set `AUTOMATA_SERVER_URL` to override). Set `AUTOMATA_INTERNAL_TOKEN` in the shell that runs `docker-compose`, not in the tracked `.env`; without it the world server does not start and the game reports the server as unavailable. The compose service keeps worlds in memory; add `MONGODB_URL` to its environment to keep them.
+
 
 ### Run the frontend separatly (only recommended for development and debugging purposes)
 

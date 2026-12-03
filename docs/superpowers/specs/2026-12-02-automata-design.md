@@ -253,10 +253,10 @@ On unload a world stores measured per-entity rates over the last 60 s. On load, 
 ## 18. Deployment and CI
 
 - **Local:** `automata/server` `npm run dev` (port 3002) next to backend (3001) and frontend (3000); Vite's existing `^/ws/.*` proxy covers `/ws/game/…`.
-- **Images (#164):** `automata/server/Dockerfile` (repo-root context); frontend and all-in-one images move to the repo-root context; the backend image is unchanged (#162).
-- **Compose:** service `automata-server`, internal port only.
+- **Images (#164):** `automata/server/Dockerfile` (repo-root context; starts ts-node directly, not through npm, so `docker stop` reaches the server's shutdown, #196); frontend and all-in-one images move to the repo-root context; the backend image is unchanged (#162). Like the other images, `automata-server` is built on branch pushes and PRs and pushed to `ghcr.io` only for release tags (#198).
+- **Compose:** service `automata-server`, internal port only; the backend reaches it at `http://automata-server:3002`, the token comes from the shell.
 - **Helm:** `deployment-automata-server.yaml` and `service-automata-server.yaml` (ClusterIP, never in the ingress), `automataServer.enabled`, 1 replica, token from a Kubernetes secret.
-- **CI (review A2):** path filters gain `automata/**`; a job runs core and server tests, lint and type-check; frontend jobs also run on `automata/core/**` changes; `build-push-images.yaml` builds the `automata-server` image. PRs into `feature/**` run both workflows.
+- **CI (review A2):** path filters gain `automata/**`; a job runs core and server tests, lint and type-check (`ci-checks.yaml` also the server's integration tests); frontend jobs also run on `automata/core/**` changes; `build-push-images.yaml` builds the `automata-server` image. PRs into `feature/**` run both workflows.
 
 ## 19. Security
 

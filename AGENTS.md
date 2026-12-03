@@ -4,7 +4,7 @@
 
 ## Purpose
 
-This repository is a web-based teaching and learning platform for network and IT labs (SDN/P4, cloud computing, programming environments). Backend and frontend form a single npm workspace; lab environments are deployed through interchangeable **instance providers** (Docker, Proxmox-LXC, Firecracker, OpenStack, Kubernetes/vcluster, **containerlab** via clab-api-server).
+This repository is a web-based teaching and learning platform for network and IT labs (SDN/P4, cloud computing, programming environments). Backend, frontend and the Automata game packages (`automata/core`, `automata/server`) form a single npm workspace; lab environments are deployed through interchangeable **instance providers** (Docker, Proxmox-LXC, Firecracker, OpenStack, Kubernetes/vcluster, **containerlab** via clab-api-server).
 
 The rules below apply to **all** contributions — hand-written, autocompleted, or agent-generated.
 
@@ -12,7 +12,7 @@ The rules below apply to **all** contributions — hand-written, autocompleted, 
 
 ```sh
 # Requirements: Node.js 22 (.nvmrc), Git, a terminal; for instances Docker or access to a containerlab host
-npm install                      # workspaces: backend + frontend
+npm install                      # workspaces: backend, frontend, automata/core, automata/server
 
 # Backend (one entry point per provider), Docker example:
 cd backend
@@ -22,6 +22,10 @@ DOCKER_IMAGE=prona/p4-container DOCKER_CMD=-s npm run start:docker
 
 # Frontend (Vite, port 3000; proxies /api/* and /ws/* to the backend on :3001)
 cd frontend && npm run dev
+
+# Automata world server for game assignments (port 3002; README "Automata game server");
+# the backend reaches it with AUTOMATA_SERVER_URL=http://localhost:3002 and the same token
+cd automata/server && AUTOMATA_INTERNAL_TOKEN=<shared secret> npm run start   # or npm run dev
 ```
 
 Persistence/authentication: `MONGODB_URL` (MongoDB) or the respective development path with `BACKEND_USERS`/`BACKEND_USER_MAPPING`. `start:containerlab` aborts without `MONGODB_URL`.
@@ -34,9 +38,16 @@ cd backend && npm test            # jest unit tests
 cd backend && npm run lint
 cd backend && npm run type-check
 
-# Frontend — these two run in CI:
+# Frontend — these four run in CI:
 cd frontend && npm run lint
+cd frontend && npm test                  # Vitest
+cd frontend && npm run type-check
 cd frontend && npm run build
+
+# Automata — these run in CI:
+cd automata/core && npm test && npm run lint && npm run type-check
+cd automata/server && npm test && npm run lint && npm run type-check
+cd automata/server && npm run test:integration   # @shelf/jest-mongodb (starts MongoDB locally)
 
 # additionally useful locally:
 cd backend && npm run test:integration   # needs @shelf/jest-mongodb (starts MongoDB locally)
@@ -59,6 +70,9 @@ npm run format:check                     # prettier, per workspace
 | `backend/src/database/`, `authentication/`, `service/` | Persistence (memory/MongoDB), auth providers, JWT |
 | `backend/src/assignments/*.md` | Lab sheets (Markdown, Mermaid) |
 | `frontend/src/{views,components,api,stores}` | React UI, Monaco editor, xterm terminals, API access |
+| `automata/core/` | Automata game core (`@learn-sdn-hub/automata-core`): protocol, world settings, later terrain, catalogue and simulation; pure TypeScript without Node or DOM APIs, consumed as source by the frontend and the world server |
+| `automata/server/` | Automata world server (`@learn-sdn-hub/automata-server`): internal HTTP/WebSocket endpoint behind the backend's game proxy (`backend/src/websocket/GameHandler.ts`), lobby, worker pool, stores |
+| `automata/assets/` | Automata source art, not shipped: conventions, credits, tools (`docs/automata/decisions.md` #51); not created yet |
 | `examples/` | Example assignments, startup scripts, sample topologies |
 | `docs/superpowers/` | Spec/plan artifacts for larger changes |
 | `onboarding-german/` | German onboarding material for new student cohorts (intro material only) |
@@ -69,7 +83,7 @@ npm run format:check                     # prettier, per workspace
 ## Conventions
 
 - **Commits:** Conventional Commits (`feat(backend): …`, `fix(frontend): …`, `chore: …`, `docs: …`).
-- **Branches:** `feature/<issue>-<short-description>` or `fix/<issue>-…`. PR target: `master` or `feature/**` — **PRs against `develop` do not trigger the existing CI** (see `.github/workflows/build-push-images.yaml`); a lightweight `ci-checks.yaml` covering `develop` without image builds is planned, until then run the gates locally and document them in the PR.
+- **Branches:** `feature/<issue>-<short-description>` or `fix/<issue>-…`. PR target: `master` or `feature/**`. CI: `.github/workflows/ci-checks.yaml` runs the quality gates above for the changed areas on pushes to `master`, `develop`, `feature/**` and `fix/**` and on PRs into `master`, `develop` and `feature/**`; `.github/workflows/build-push-images.yaml` also builds the container images on pushes to `master`, `feature/**` and `fix/**` and on PRs into `master` and `feature/**` (not `develop`), and pushes them to `ghcr.io` only for release tags (`v*.*.*`). Run the gates locally anyway and quote them in the PR.
 - **Formatting/linting:** Prettier and ESLint are configured; do not reformat unrelated files. Only add new `eslint-disable` comments with a justification/TODO (as done elsewhere in the repo).
 - **No unsolicited refactorings**, no repo-wide renames, no "cleanup on the side" — separate PRs.
 - **No new runtime dependencies** without agreement (the backend already ships `ws`, `js-yaml`, `toad-scheduler`, `ssh2`).

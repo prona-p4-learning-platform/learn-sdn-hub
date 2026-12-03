@@ -22,6 +22,19 @@ services:
       - SSH_PASSWORD="${SSH_PASSWORD}"
       - BACKEND_USERS="${BACKEND_USERS}"
       - BACKEND_USER_MAPPING="${BACKEND_USER_MAPPING}"
+      # Automata world server (game assignments), reached over the compose network
+      - AUTOMATA_SERVER_URL=${AUTOMATA_SERVER_URL:-http://automata-server:3002}
+      - AUTOMATA_INTERNAL_TOKEN=${AUTOMATA_INTERNAL_TOKEN}
     command: -p ${BACKEND_HTTP_PORT} -t ${BACKEND_TYPE} -a ${VBOX_IP_ADDRESSES} -s ${VBOX_SSH_PORTS} -u ${SSH_USERNAME} -w ${SSH_PASSWORD} -b ${BACKEND_USERS} -m ${BACKEND_USER_MAPPING}
     container_name: learn-sdn-hub-backend
+    restart: unless-stopped
+  automata-server:
+    image: learn-sdn-hub-automata-server
+    # internal port only (AUTOMATA_PORT): never published, only the backend connects
+    expose:
+      - "3002"
+    environment:
+      # required, the same secret as the backend's; set it in the shell, not in the tracked .env
+      - AUTOMATA_INTERNAL_TOKEN=${AUTOMATA_INTERNAL_TOKEN}
+    container_name: automata-server
     restart: unless-stopped

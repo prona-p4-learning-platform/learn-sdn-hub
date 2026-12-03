@@ -163,15 +163,15 @@ Rules to implement and test, each with an allowed and a refused case:
 
 **Files:**
 - Modify: `.github/workflows/ci-checks.yaml` (filter `automata: 'automata/**'`; job "Automata checks": install, core and server `npm test`, `lint`, `type-check`, server `test:integration`; frontend job also on `automata/core/**`)
-- Modify: `.github/workflows/build-push-images.yaml` (same filters; frontend build context `.`; new `automata-server` image)
-- Modify: `frontend/Dockerfile` (root context: copy root `package.json`, `package-lock.json`, `frontend/`, `automata/core/`; `npm ci --workspace frontend`), `Dockerfile` (also copy `automata/core`)
-- Create: `automata/server/Dockerfile` (root context; `npm ci --workspace automata/server`; non-root user; `npm run start --workspace automata/server`)
+- Modify: `.github/workflows/build-push-images.yaml` (same filters; frontend build context `.`; new `check-automata` job and `automata-server` image, pushed only for release tags like the others, #198)
+- Modify: `frontend/Dockerfile` (root context: copy root `package.json`, `package-lock.json`, `frontend/`, `automata/core/`; `npm ci --workspace frontend`), `Dockerfile` (also copy `automata/core`), `.dockerignore` (the automata workspaces' `node_modules`)
+- Create: `automata/server/Dockerfile` (root context; `npm ci --workspace automata/server`; non-root user; starts ts-node directly, not through npm, so `docker stop` reaches the server's shutdown, #196)
 - Modify: `docker-compose.yml`, `docker-compose-build.yml` (service `automata-server`, internal port 3002, not published; backend gets `AUTOMATA_SERVER_URL`, `AUTOMATA_INTERNAL_TOKEN` from the environment)
-- Modify: `AGENTS.md` (architecture map gains `automata/core`, `automata/server`, `automata/assets`; the `ci-checks.yaml` sentence no longer says "planned"; setup gains `start` of the world server)
+- Modify: `AGENTS.md` (architecture map gains `automata/core`, `automata/server`, `automata/assets` (not created yet, #197); the `ci-checks.yaml` sentence no longer says "planned"; setup gains `start` of the world server; the quality gates follow CI, #199), `README.md` (section "Automata game server": the image's root context and the compose service, #199)
 
-- [ ] **Step 1:** Build all three images locally from the repo root; confirm none of them resolves `@learn-sdn-hub/automata-core` from the registry (`npm ls @learn-sdn-hub/automata-core` inside the build shows a link).
-- [ ] **Step 2:** Push the branch and check that both workflows run the new jobs on a change under `automata/`.
-- [ ] **Step 3: Commit** `ci(automata): checks, images and compose service for the world server`
+- [x] **Step 1:** Build all three images locally from the repo root; confirm none of them resolves `@learn-sdn-hub/automata-core` from the registry (`npm ls @learn-sdn-hub/automata-core` inside the build shows a link). All three show `-> ./automata/core`; the server image also entered a world through its internal endpoint and, under `docker-compose.yml`, through the all-in-one backend's proxy, and stops with its shutdown (#196).
+- [ ] **Step 2:** Push the branch and check that both workflows run the new jobs on a change under `automata/`. Needs Step 3's commit; the push builds the images but pushes none (#198).
+- [x] **Step 3: Commit** `ci(automata): checks, images and compose service for the world server`
 
 ### Task 9: End-to-end verification
 

@@ -2,6 +2,8 @@
 node_modules
 frontend/node_modules
 backend/node_modules
+automata/core/node_modules
+automata/server/node_modules
 
 # Build folders
 frontend/build

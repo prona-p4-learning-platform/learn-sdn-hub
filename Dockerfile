@@ -13,9 +13,11 @@ EXPOSE 3001/tcp
 RUN useradd -m -s /bin/bash p4
 WORKDIR /home/p4/learn-sdn-hub
 
-# copy necessary files to image
+# copy necessary files to image; the frontend links the workspace
+# automata/core from here, never from the registry (#164)
 COPY frontend frontend
 COPY backend backend
+COPY automata/core automata/core
 COPY package.json .
 COPY package-lock.json .
 

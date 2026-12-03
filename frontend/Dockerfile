@@ -1,3 +1,7 @@
+# Build context: the repository root (docker build -f frontend/Dockerfile .),
+# so the frontend's workspace dependency automata/core is in the context and is
+# linked from it, never fetched from the registry (#164).
+
 # stage I: build with node
 ARG NODE_VERSION=22-slim
 ARG NGINX_VERSION=1.29-trixie
@@ -15,28 +19,32 @@ ENV VITE_REACT_APP_WS_HOST=""
 
 WORKDIR /app
 
-COPY package.json .
-RUN npm install
+# install the frontend workspace from the root lockfile
+COPY package.json package-lock.json ./
+COPY automata/core/package.json automata/core/
+COPY frontend/package.json frontend/
+RUN npm ci --workspace frontend
 
-COPY . .
+COPY automata/core automata/core
+COPY frontend frontend
 
-# install dependencies and build
-RUN npm run build
+# build
+RUN npm run build --workspace frontend
 
 # stage II: Runtime with nginx
 FROM nginx:${NGINX_VERSION} AS runtime
 
 # nginx-config (SPA-Routing)
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
 
 # copy static files to nginx root
-COPY --from=build /app/build /app
+COPY --from=build /app/frontend/build /app
 
-# change permissions      
+# change permissions
 RUN chown -R www-data:www-data /app
 
 # create entry point for github actions
-COPY entrypoint.sh /entrypoint.sh
+COPY frontend/entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 # port for nginx

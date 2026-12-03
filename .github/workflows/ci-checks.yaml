@@ -1,5 +1,6 @@
-# Fast checks: backend tests/lint/type-check and frontend lint/type-check/build
-# without container image builds. Complements build-push-images.yaml (image
+# Fast checks: backend tests/lint/type-check, frontend lint/test/type-check/build
+# and Automata (core and world server) tests/lint/type-check, without container
+# image builds. Complements build-push-images.yaml (image
 # builds, master/feature/fix and tags only). This workflow additionally runs on
 # develop (push and PR) and checks the onboarding material (deck render and
 # credential scan).
@@ -27,6 +28,7 @@ jobs:
     outputs:
       backend: ${{ steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
+      automata: ${{ steps.filter.outputs.automata }}
       onboarding: ${{ steps.filter.outputs.onboarding }}
     steps:
       - name: Checkout repository
@@ -44,6 +46,10 @@ jobs:
               - 'backend/**'
             frontend:
               - 'frontend/**'
+              # the frontend imports automata/core as TypeScript source
+              - 'automata/core/**'
+            automata:
+              - 'automata/**'
             onboarding:
               - 'onboarding/**'
               - 'onboarding-german/**'
@@ -116,6 +122,55 @@ jobs:
       - name: Build
         working-directory: ./frontend
         run: npm run build
+
+  automata:
+    name: Automata checks
+    needs: changes
+    if: ${{ needs.changes.outputs.automata == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      # the server links core from the workspace (file:../core), never from the registry
+      - name: Install dependencies
+        run: npm ci --workspace automata/core --workspace automata/server
+
+      - name: Run core tests
+        working-directory: ./automata/core
+        run: npm test
+
+      - name: Run core lint
+        working-directory: ./automata/core
+        run: npm run lint
+
+      - name: Run core type check
+        working-directory: ./automata/core
+        run: npm run type-check
+
+      - name: Run server tests
+        working-directory: ./automata/server
+        run: npm test
+
+      - name: Run server lint
+        working-directory: ./automata/server
+        run: npm run lint
+
+      - name: Run server type check
+        working-directory: ./automata/server
+        run: npm run type-check
+
+      # @shelf/jest-mongodb starts an in-memory MongoDB
+      - name: Run server integration tests
+        working-directory: ./automata/server
+        run: npm run test:integration
 
   onboarding:
     name: Onboarding material

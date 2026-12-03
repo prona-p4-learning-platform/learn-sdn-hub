@@ -12,6 +12,7 @@ env:
   REGISTRY: ghcr.io
   FRONTEND_IMAGE: 'prona-p4-learning-platform/learn-sdn-hub-frontend'
   BACKEND_IMAGE: 'prona-p4-learning-platform/learn-sdn-hub-backend'
+  AUTOMATA_SERVER_IMAGE: 'prona-p4-learning-platform/learn-sdn-hub-automata-server'
 
 jobs:
   # PHASE 1: CHANGE DETECTION
@@ -22,6 +23,7 @@ jobs:
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
       backend: ${{ steps.filter.outputs.backend }}
+      automata: ${{ steps.filter.outputs.automata }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,8 +36,12 @@ jobs:
           filters: |
             frontend:
               - 'frontend/**'
+              # the frontend imports automata/core as TypeScript source
+              - 'automata/core/**'
             backend:
               - 'backend/**'
+            automata:
+              - 'automata/**'
 
   # PHASE 2: CODE QUALITY CHECKS (CI)
   check-frontend:
@@ -96,6 +102,48 @@ jobs:
         working-directory: ./backend
         run: npm run type-check
 
+  check-automata:
+    needs: changes
+    if: ${{ needs.changes.outputs.automata == 'true' || startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
+
+      - name: Install Dependencies
+        run: npm ci --workspace automata/core --workspace automata/server
+
+      - name: Run Core Tests
+        working-directory: ./automata/core
+        run: npm test
+
+      - name: Run Core Lint
+        working-directory: ./automata/core
+        run: npm run lint
+
+      - name: Run Core Type Check
+        working-directory: ./automata/core
+        run: npm run type-check
+
+      - name: Run Server Tests
+        working-directory: ./automata/server
+        run: npm test
+
+      - name: Run Server Lint
+        working-directory: ./automata/server
+        run: npm run lint
+
+      - name: Run Server Type Check
+        working-directory: ./automata/server
+        run: npm run type-check
+
   # PHASE 3: DOCKER BUILD & PUSH (CD)
   frontend:
     needs: [changes, check-frontend]
@@ -137,7 +185,8 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:
-          context: ./frontend
+          # repository root: the frontend links automata/core from the context (#164)
+          context: .
           file: ./frontend/Dockerfile
           # NOTE: Currently configured to push ONLY on release tags.
           # To enable pushing feature branches (e.g., for cluster testing), change this line to:
@@ -193,6 +242,59 @@ jobs:
           context: ./backend
           file: ./backend/Dockerfile
           # NOTE: Currently configured to push ONLY on release tags.
+          # To enable pushing feature branches (e.g., for cluster testing), change this line to:
+          # push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ startsWith(github.ref, 'refs/tags/') }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          platforms: linux/amd64,linux/arm64
+
+  automata-server:
+    needs: [changes, check-automata]
+    if: ${{ needs.changes.outputs.automata == 'true' || startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log into registry ${{ env.REGISTRY }}
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.AUTOMATA_SERVER_IMAGE }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=tag
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          # repository root: the server links automata/core from the context (#164)
+          context: .
+          file: ./automata/server/Dockerfile
+          # NOTE: Currently configured to push ONLY on release tags, like the other images.
           # To enable pushing feature branches (e.g., for cluster testing), change this line to:
           # push: ${{ github.event_name != 'pull_request' }}
           push: ${{ startsWith(github.ref, 'refs/tags/') }}
