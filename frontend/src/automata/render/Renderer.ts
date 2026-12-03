@@ -1,7 +1,9 @@
 // frame loop: one render pass per frame, drawn by a list of layers
-// each pipeline (triangle now, players, terrain, entities, belt items later)
-// is its own RenderLayer
+// each pipeline (ground and players now, terrain, entities, belt items
+// later) is its own RenderLayer; the pass has a depth buffer that follows
+// the canvas size (depth.ts)
 
+import { DepthTarget } from "./depth";
 import { syncCanvasSize, type GpuContext } from "./gpu";
 
 export interface FrameInfo {
@@ -17,12 +19,18 @@ export interface RenderLayer {
 
 export class Renderer {
   private readonly layers: RenderLayer[] = [];
+  private readonly depth: DepthTarget;
   private frameHandle: number | null = null;
+
+  // runs before each frame is drawn: input, camera, layer data
+  onFrame: ((frame: FrameInfo) => void) | null = null;
 
   constructor(
     private readonly gpu: GpuContext,
     private readonly clearValue: GPUColor = { r: 0.1, g: 0.1, b: 0.1, a: 1 },
-  ) { }
+  ) {
+    this.depth = new DepthTarget(gpu.device);
+  }
 
   addLayer(layer: RenderLayer): void {
     this.layers.push(layer);
@@ -45,6 +53,7 @@ export class Renderer {
     this.stop();
     for (const layer of this.layers) layer.destroy();
     this.layers.length = 0;
+    this.depth.destroy();
   }
 
   private readonly frame = (time: number): void => {
@@ -60,6 +69,7 @@ export class Renderer {
       height: canvas.height,
       time,
     };
+    this.onFrame?.(frameInfo);
 
     const encoder = device.createCommandEncoder({ label: "frame" });
     const pass = encoder.beginRenderPass({
@@ -72,6 +82,12 @@ export class Renderer {
           storeOp: "store",
         },
       ],
+      depthStencilAttachment: {
+        view: this.depth.view(canvas.width, canvas.height),
+        depthClearValue: 1,
+        depthLoadOp: "clear",
+        depthStoreOp: "discard",
+      },
     });
     for (const layer of this.layers) layer.draw(pass, frameInfo);
     pass.end();

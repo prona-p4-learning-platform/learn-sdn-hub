@@ -1,92 +1,128 @@
-import { useEffect, useRef, useState } from "react";
-import { Box } from "@mui/material";
+import { useState } from "react";
+import { useParams } from "react-router";
+import {
+  Box,
+  Button,
+  CircularProgress,
+  Stack,
+  Typography,
+} from "@mui/material";
 
-import { configureCanvas, requestGpuDevice } from "../automata/render/gpu";
-import { Renderer } from "../automata/render/Renderer";
-import { TriangleLayer } from "../automata/render/layers/TriangleLayer";
+import { t } from "../automata/i18n/t";
+import { useGameSession } from "../automata/net/useGameSession";
+import { isWebGpuAvailable } from "../automata/render/gpu";
+import ConnectionStatus from "../automata/ui/ConnectionStatus";
+import DisplayNameDialog from "../automata/ui/DisplayNameDialog";
+import LabSheetDrawer from "../automata/ui/LabSheetDrawer";
+import MainMenu from "../automata/ui/MainMenu";
 import NoWebGpu from "../automata/ui/NoWebGpu";
+import WorldView from "../automata/ui/WorldView";
+import { useAuthStore } from "../stores/authStore";
 
-// route /game/:assignment: the assignment parameter is used once the start
-// screen and world connection exist (Stage 1 Task 8)
+// route /game/:assignment: the Automata game view. One connection per view
+// (#162); the main menu works without WebGPU, entering a world needs it
+// (#193).
 function Game(): JSX.Element {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { assignment = "" } = useParams();
+  const session = useGameSession(assignment);
+  const username = useAuthStore((state) => state.username);
+  const isPlatformAdmin = useAuthStore((state) => state.role === "admin");
+  const [gpuAvailable] = useState(isWebGpuAvailable);
+  const [nameDialogOpen, setNameDialogOpen] = useState(false);
+  const [savedName, setSavedName] = useState<string | null>(null);
+  const [labSheetOpen, setLabSheetOpen] = useState(false);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    let disposed = false;
-    let dispose: (() => void) | undefined;
-
-    void requestGpuDevice().then((result) => {
-      if (!result.ok) {
-        if (!disposed) setError(result.reason);
-        return;
-      }
-      const { device } = result;
-
-      if (disposed) {
-        device.destroy();
-        return;
-      }
-
-      const gpu = configureCanvas(canvas, device);
-      if (!gpu) {
-        device.destroy();
-        setError("The canvas could not create a WebGPU context.");
-        return;
-      }
-
-      const renderer = new Renderer(gpu);
-      renderer.addLayer(new TriangleLayer(device, gpu.format));
-
-      void device.lost.then((info) => {
-        if (info.reason === "destroyed") return; // own cleanup
-        renderer.stop();
-        setError(`The GPU device was lost: ${info.message}`);
-      });
-
-      renderer.start();
-
-      dispose = () => {
-        renderer.destroy();
-        gpu.context.unconfigure();
-        device.destroy();
-      };
-    });
-
-    return () => {
-      disposed = true;
-      dispose?.();
-    };
-  }, []);
+  const { state, phase } = session;
+  const ready = state.status === "ready";
+  const inWorld =
+    ready && phase === "world" && gpuAvailable && session.worldId !== null;
 
   return (
     <Box
       sx={{
         position: "relative",
         height: { xs: "calc(100vh - 56px)", sm: "calc(100vh - 64px)" },
+        overflow: "hidden",
       }}
     >
-      <canvas
-        ref={canvasRef}
-        style={{ display: "block", width: "100%", height: "100%" }}
-      />
-      {error && (
-        <Box
+      {inWorld && (
+        <WorldView
+          connection={session.connection}
+          presence={session.presence}
+          lobby={session.lobby}
+          worldId={session.worldId ?? ""}
+          isPlatformAdmin={isPlatformAdmin}
+          onLeave={session.leave}
+        />
+      )}
+
+      {!inWorld && (
+        <Stack
+          spacing={2}
+          alignItems="center"
           sx={{
             position: "absolute",
             inset: 0,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
             p: 2,
+            pt: 8,
+            overflow: "hidden",
           }}
         >
-          <NoWebGpu reason={error} />
-        </Box>
+          {!gpuAvailable && <NoWebGpu reason="gpu.missing" menuOnly />}
+          {!ready && (
+            <ConnectionStatus
+              state={state}
+              onRetry={() => session.connection.retryNow()}
+            />
+          )}
+          {ready && phase === "entering" && (
+            <Stack direction="row" spacing={2} alignItems="center">
+              <CircularProgress size={24} />
+              <Typography>{t("menu.entering")}</Typography>
+            </Stack>
+          )}
+          {ready && phase === "lobby" && (
+            <MainMenu
+              lobby={session.lobby}
+              isPlatformAdmin={isPlatformAdmin}
+              canEnter={gpuAvailable}
+              onEnter={session.enter}
+              onOpenDisplayName={() => setNameDialogOpen(true)}
+              notice={session.notice}
+              onDismissNotice={session.dismissNotice}
+            />
+          )}
+        </Stack>
       )}
+
+      <Button
+        variant="contained"
+        color="inherit"
+        onClick={() => setLabSheetOpen(true)}
+        sx={{ position: "absolute", top: 12, right: 12 }}
+      >
+        {t("menu.labSheet")}
+      </Button>
+
+      <DisplayNameDialog
+        open={ready && (nameDialogOpen || session.displayNameRequired)}
+        lobby={session.lobby}
+        initialName={savedName ?? username}
+        onClose={() => {
+          setNameDialogOpen(false);
+          session.dismissDisplayName();
+        }}
+        onSaved={(name) => {
+          setSavedName(name);
+          setNameDialogOpen(false);
+          session.displayNameSaved();
+        }}
+      />
+      <LabSheetDrawer
+        open={labSheetOpen}
+        assignment={assignment}
+        onClose={() => setLabSheetOpen(false)}
+      />
     </Box>
   );
 }

@@ -1,0 +1,156 @@
+// The other players in the world (Stage 1 presence): who they are, from
+// Welcome, PlayerJoined and PlayerLeft, and where, from PlayerStates at
+// 10 Hz. PlayerStates lists every player, the receiver included; the own
+// playerId from Welcome is skipped (2026-12-02 Task 5 entry). Positions are
+// drawn INTERPOLATION_DELAY_MS in the past, between the two states around
+// that time, so 10 Hz looks smooth.
+//
+// Wire conventions (proposed in the 2026-12-03 Task 7 entry): y is up, x
+// east, z south (north is -z); a position is the player's feet in 1/256 m;
+// yaw is the compass heading, 0 north, a quarter turn (16 384) east.
+
+import type { PlayerState } from "@learn-sdn-hub/automata-core";
+
+import type { WorldMessage } from "../net/GameConnection";
+
+export const POSITION_SCALE = 256; // wire units per metre
+export const YAW_STEPS = 65_536; // wire units per full turn
+export const INTERPOLATION_DELAY_MS = 150; // 1.5 PlayerStates intervals
+const KEPT_STATES = 8;
+
+export interface PlayerPose {
+  x: number; // metres
+  y: number;
+  z: number;
+  yaw: number; // radians, compass heading
+}
+
+export interface RemotePlayer extends PlayerPose {
+  playerId: number;
+  displayName: string;
+}
+
+interface TimedPose extends PlayerPose {
+  time: number; // ms, the receiver's clock
+}
+
+interface Tracked {
+  playerId: number;
+  displayName: string;
+  poses: TimedPose[];
+}
+
+export function toWireMetres(metres: number): number {
+  return Math.round(metres * POSITION_SCALE);
+}
+
+export function fromWireMetres(units: number): number {
+  return units / POSITION_SCALE;
+}
+
+export function yawToWire(radians: number): number {
+  const steps = Math.round((radians / (2 * Math.PI)) * YAW_STEPS);
+  return ((steps % YAW_STEPS) + YAW_STEPS) % YAW_STEPS;
+}
+
+export function yawFromWire(steps: number): number {
+  return (steps / YAW_STEPS) * 2 * Math.PI;
+}
+
+function poseOf(state: PlayerState, time: number): TimedPose {
+  return {
+    x: fromWireMetres(state.x),
+    y: fromWireMetres(state.y),
+    z: fromWireMetres(state.z),
+    yaw: yawFromWire(state.yaw),
+    time,
+  };
+}
+
+// the short way round
+function lerpAngle(from: number, to: number, f: number): number {
+  const turn = 2 * Math.PI;
+  const delta = ((((to - from) % turn) + turn * 1.5) % turn) - turn / 2;
+  return from + delta * f;
+}
+
+function poseOnly({ x, y, z, yaw }: TimedPose): PlayerPose {
+  return { x, y, z, yaw };
+}
+
+function interpolate(poses: TimedPose[], time: number): PlayerPose {
+  const first = poses[0];
+  if (time <= first.time) return poseOnly(first);
+  for (let i = 1; i < poses.length; i++) {
+    const after = poses[i];
+    if (time <= after.time) {
+      const before = poses[i - 1];
+      const f = (time - before.time) / (after.time - before.time || 1);
+      return {
+        x: before.x + (after.x - before.x) * f,
+        y: before.y + (after.y - before.y) * f,
+        z: before.z + (after.z - before.z) * f,
+        yaw: lerpAngle(before.yaw, after.yaw, f),
+      };
+    }
+  }
+  return poseOnly(poses[poses.length - 1]); // no newer state: stand still
+}
+
+export class Presence {
+  private selfId: number | null = null;
+  private readonly players = new Map<number, Tracked>();
+
+  get playerId(): number | null {
+    return this.selfId;
+  }
+
+  receive(message: WorldMessage, now: number): void {
+    switch (message.type) {
+      case "Welcome":
+        this.clear();
+        this.selfId = message.playerId;
+        return;
+      case "PlayerJoined":
+        if (message.playerId === this.selfId) return;
+        this.players.set(message.playerId, {
+          playerId: message.playerId,
+          displayName: message.displayName,
+          poses: this.players.get(message.playerId)?.poses ?? [],
+        });
+        return;
+      case "PlayerLeft":
+        this.players.delete(message.playerId);
+        return;
+      case "PlayerStates":
+        for (const state of message.entries) {
+          const player = this.players.get(state.playerId);
+          if (!player) continue; // the own player never joins (PlayerJoined)
+          player.poses.push(poseOf(state, now));
+          if (player.poses.length > KEPT_STATES) player.poses.shift();
+        }
+        return;
+    }
+  }
+
+  clear(): void {
+    this.selfId = null;
+    this.players.clear();
+  }
+
+  // the other players as they stood INTERPOLATION_DELAY_MS ago; players
+  // without a state yet are left out
+  sample(now: number): RemotePlayer[] {
+    const time = now - INTERPOLATION_DELAY_MS;
+    const result: RemotePlayer[] = [];
+    for (const player of this.players.values()) {
+      if (player.poses.length === 0) continue;
+      result.push({
+        playerId: player.playerId,
+        displayName: player.displayName,
+        ...interpolate(player.poses, time),
+      });
+    }
+    return result;
+  }
+}

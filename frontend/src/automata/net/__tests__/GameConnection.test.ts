@@ -1,0 +1,405 @@
+import {
+  AUTOMATA_PROTOCOL_VERSION,
+  type Message,
+  encodeFrame,
+} from "@learn-sdn-hub/automata-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  type ConnectionState,
+  GameConnection,
+  REQUEST_TIMEOUT_MS,
+  RETRY_MAX_MS,
+} from "../GameConnection";
+import { FakeSocket } from "./fakeSocket";
+
+const URL = "ws://localhost/ws/game/Automata";
+
+function connection(token = "jwt-token"): GameConnection {
+  return new GameConnection({
+    url: URL,
+    token: () => token,
+    createSocket: (url) => new FakeSocket(url),
+  });
+}
+
+// open the socket and answer the client's Hello
+function greet(socket = FakeSocket.latest()): FakeSocket {
+  socket.open();
+  socket.receive({ type: "Hello", protocolVersion: AUTOMATA_PROTOCOL_VERSION });
+  return socket;
+}
+
+function welcome(worldId: string, playerId = 7): Message {
+  return {
+    type: "Welcome",
+    protocolVersion: AUTOMATA_PROTOCOL_VERSION,
+    worldId,
+    playerId,
+    tick: 1,
+  };
+}
+
+const states: Message = {
+  type: "PlayerStates",
+  tick: 2,
+  entries: [{ playerId: 3, x: 256, y: 0, z: 0, yaw: 0 }],
+};
+
+beforeEach(() => {
+  FakeSocket.instances = [];
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("GameConnection handshake", () => {
+  it("sends the auth text frame, then Hello, and is ready after the server's Hello", () => {
+    const game = connection("abc.def");
+    const seen: ConnectionState["status"][] = [];
+    game.onState((state) => seen.push(state.status));
+    game.connect();
+
+    const socket = FakeSocket.latest();
+    expect(socket.url).toBe(URL);
+    socket.open();
+    expect(socket.binaryType).toBe("arraybuffer");
+    expect(socket.sent[0]).toBe("auth abc.def");
+    expect(socket.messages()).toEqual([
+      { type: "Hello", protocolVersion: AUTOMATA_PROTOCOL_VERSION },
+    ]);
+    expect(game.state.status).toBe("connecting");
+
+    socket.receive({
+      type: "Hello",
+      protocolVersion: AUTOMATA_PROTOCOL_VERSION,
+    });
+    expect(game.state.status).toBe("ready");
+    expect(seen).toEqual(["connecting", "ready"]);
+  });
+
+  it("passes Notices on, e.g. displayName.required right after Hello", () => {
+    const game = connection();
+    const notices: string[] = [];
+    game.onNotice((code) => notices.push(code));
+    game.connect();
+    greet().receive({ type: "Notice", code: "displayName.required" });
+    expect(notices).toEqual(["displayName.required"]);
+  });
+});
+
+describe("GameConnection requests", () => {
+  it("matches answers to requests by requestId, also out of order", async () => {
+    const game = connection();
+    game.connect();
+    const socket = greet();
+
+    const created = game.request({
+      type: "CreateWorld",
+      name: "Ölmühle",
+      visibility: "private",
+      settings: {},
+    });
+    const listed = game.request({ type: "ListWorlds", scope: "public" });
+    const [create, list] = socket.messages().slice(1);
+    if (create.type !== "CreateWorld" || list.type !== "ListWorlds") {
+      throw new Error("unexpected requests");
+    }
+    expect(list.requestId).not.toBe(create.requestId);
+
+    socket.receive({
+      type: "WorldList",
+      requestId: list.requestId,
+      scope: "public",
+      worlds: [],
+    });
+    socket.receive({
+      type: "Result",
+      requestId: create.requestId,
+      code: "ok",
+      data: { worldId: "w1" },
+    });
+
+    expect(await listed).toMatchObject({ type: "WorldList", worlds: [] });
+    expect(await created).toMatchObject({
+      type: "Result",
+      code: "ok",
+      data: { worldId: "w1" },
+    });
+  });
+
+  it("answers client.disconnected for open requests when the socket closes", async () => {
+    const game = connection();
+    game.connect();
+    const socket = greet();
+    const pending = game.request({ type: "ListWorlds", scope: "mine" });
+    socket.serverClose(1006);
+    expect(await pending).toEqual({
+      type: "Failed",
+      code: "client.disconnected",
+    });
+  });
+
+  it("answers client.timeout when the server never answers", async () => {
+    const game = connection();
+    game.connect();
+    greet();
+    const pending = game.request({ type: "ListWorlds", scope: "mine" });
+    vi.advanceTimersByTime(REQUEST_TIMEOUT_MS);
+    expect(await pending).toEqual({ type: "Failed", code: "client.timeout" });
+  });
+
+  it("answers client.disconnected at once while not connected", async () => {
+    const game = connection();
+    game.connect();
+    expect(await game.request({ type: "ListWorlds", scope: "mine" })).toEqual({
+      type: "Failed",
+      code: "client.disconnected",
+    });
+  });
+});
+
+describe("GameConnection in-world frames", () => {
+  it("drops in-world frames in the lobby", () => {
+    const game = connection();
+    const frames: Message[] = [];
+    game.onWorldMessage((message) => frames.push(message));
+    game.connect();
+    greet().receive(states);
+    expect(frames).toEqual([]);
+  });
+
+  it("ignores frames of an earlier stay between EnterWorld and the next Welcome", async () => {
+    const game = connection();
+    const frames: string[] = [];
+    game.onWorldMessage((message) => frames.push(message.type));
+    game.connect();
+    const socket = greet();
+
+    const entered = game.request({ type: "EnterWorld", worldId: "w1" });
+    expect(game.phase).toBe("entering");
+    const enter = socket.lastMessage();
+    if (enter.type !== "EnterWorld") throw new Error("no EnterWorld");
+
+    socket.receive(states); // before the Result
+    socket.receive({ type: "Result", requestId: enter.requestId, code: "ok" });
+    expect(await entered).toMatchObject({ code: "ok" });
+    socket.receive(states); // between Result{ok} and Welcome
+    socket.receive({ type: "PlayerLeft", playerId: 3 });
+    expect(frames).toEqual([]);
+
+    socket.receive(welcome("w1"));
+    expect(game.phase).toBe("world");
+    socket.receive(states);
+    expect(frames).toEqual(["Welcome", "PlayerStates"]);
+  });
+
+  it("ignores a Welcome for another world", () => {
+    const game = connection();
+    const frames: string[] = [];
+    game.onWorldMessage((message) => frames.push(message.type));
+    game.connect();
+    const socket = greet();
+    void game.request({ type: "EnterWorld", worldId: "w1" });
+    socket.receive(welcome("w2"));
+    expect(game.phase).toBe("entering");
+    expect(frames).toEqual([]);
+  });
+
+  it("returns to the lobby when EnterWorld is refused", async () => {
+    const game = connection();
+    game.connect();
+    const socket = greet();
+    const entered = game.request({ type: "EnterWorld", worldId: "w1" });
+    const enter = socket.lastMessage();
+    if (enter.type !== "EnterWorld") throw new Error("no EnterWorld");
+    socket.receive({
+      type: "Result",
+      requestId: enter.requestId,
+      code: "world.full",
+    });
+    expect(await entered).toMatchObject({ code: "world.full" });
+    expect(game.phase).toBe("lobby");
+  });
+
+  it("drops in-world frames again after LeaveWorld", () => {
+    const game = connection();
+    const frames: string[] = [];
+    game.onWorldMessage((message) => frames.push(message.type));
+    game.connect();
+    const socket = greet();
+    void game.request({ type: "EnterWorld", worldId: "w1" });
+    socket.receive(welcome("w1"));
+    void game.request({ type: "LeaveWorld" });
+    expect(game.phase).toBe("lobby");
+    socket.receive(states);
+    expect(frames).toEqual(["Welcome"]);
+  });
+
+  it.each(["world.kicked", "world.banned", "world.deleted"] as const)(
+    "goes back to the lobby on an unrequested Notice{%s}",
+    (code) => {
+      const game = connection();
+      const frames: string[] = [];
+      const notices: string[] = [];
+      game.onWorldMessage((message) => frames.push(message.type));
+      game.onNotice((notice) => notices.push(notice));
+      game.connect();
+      const socket = greet();
+      void game.request({ type: "EnterWorld", worldId: "w1" });
+      socket.receive(welcome("w1"));
+
+      socket.receive({ type: "Notice", code });
+      expect(game.phase).toBe("lobby");
+      expect(notices).toEqual([code]);
+      socket.receive(states);
+      expect(frames).toEqual(["Welcome"]);
+      expect(game.state.status).toBe("ready");
+    },
+  );
+
+  it("sends Move only while in a world, with a growing seq", () => {
+    const game = connection();
+    game.connect();
+    const socket = greet();
+    game.sendMove({ x: 1, y: 0, z: 0, yaw: 0 });
+    expect(socket.messages()).toHaveLength(1); // Hello only
+
+    void game.request({ type: "EnterWorld", worldId: "w1" });
+    socket.receive(welcome("w1"));
+    game.sendMove({ x: 1, y: 0, z: 0, yaw: 0 });
+    game.sendMove({ x: 2, y: 0, z: 0, yaw: 0 });
+    const moves = socket.messages().filter((m) => m.type === "Move");
+    expect(moves.map((m) => m.type === "Move" && m.seq)).toEqual([1, 2]);
+  });
+});
+
+describe("GameConnection closes and reconnects", () => {
+  it("does not reconnect after session.replaced (#181)", () => {
+    const game = connection();
+    game.connect();
+    const socket = greet();
+    socket.receive({ type: "Notice", code: "session.replaced" });
+    socket.serverClose(4409);
+
+    expect(game.state).toEqual({
+      status: "closed",
+      reason: "session.replaced",
+      retryAt: null,
+    });
+    vi.advanceTimersByTime(10 * RETRY_MAX_MS);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it.each([
+    ["access.denied", 4403],
+    ["protocol.version", 1002],
+    ["protocol.malformed", 1002],
+  ] as const)("does not reconnect after Notice{%s}", (code, closeCode) => {
+    const game = connection();
+    game.connect();
+    const socket = greet();
+    socket.receive({ type: "Notice", code });
+    socket.serverClose(closeCode);
+    expect(game.state).toMatchObject({ reason: code, retryAt: null });
+    vi.advanceTimersByTime(10 * RETRY_MAX_MS);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it("shows server.unavailable and retries with growing delays", () => {
+    const game = connection();
+    game.connect();
+    let socket = FakeSocket.latest();
+    socket.open();
+    socket.receive({ type: "Notice", code: "server.unavailable" });
+    socket.serverClose(1013);
+    expect(game.state).toMatchObject({
+      status: "closed",
+      reason: "server.unavailable",
+    });
+
+    vi.advanceTimersByTime(999);
+    expect(FakeSocket.instances).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(game.state.status).toBe("connecting");
+
+    socket = FakeSocket.latest();
+    socket.serverClose(1006); // the second try fails too
+    vi.advanceTimersByTime(1999);
+    expect(FakeSocket.instances).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.instances).toHaveLength(3);
+  });
+
+  it("treats a close with 4401 like server.unavailable", () => {
+    const game = connection();
+    game.connect();
+    greet().serverClose(4401);
+    expect(game.state).toMatchObject({ reason: "server.unavailable" });
+    expect(game.state.status === "closed" && game.state.retryAt).not.toBe(null);
+  });
+
+  it("reconnects after a dropped connection and starts over after a good Hello", () => {
+    const game = connection();
+    game.connect();
+    greet().serverClose(1006);
+    expect(game.state).toMatchObject({ reason: "client.connectionLost" });
+
+    vi.advanceTimersByTime(1000);
+    greet().serverClose(1001); // the world server shut down
+    vi.advanceTimersByTime(1000); // back to the first delay after a Hello
+    expect(FakeSocket.instances).toHaveLength(3);
+    expect(game.phase).toBe("lobby");
+  });
+
+  it("does not reconnect when the backend refuses the login", () => {
+    const game = connection("expired");
+    game.connect();
+    const socket = FakeSocket.latest();
+    socket.open();
+    socket.receiveText("Could not authenticate with given credentials.");
+    socket.serverClose(1005);
+    expect(game.state).toMatchObject({
+      reason: "client.authFailed",
+      retryAt: null,
+    });
+    vi.advanceTimersByTime(10 * RETRY_MAX_MS);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+
+  it("closes on a malformed frame from the server and does not reconnect", () => {
+    const game = connection();
+    game.connect();
+    const socket = greet();
+    socket.receiveBytes(encodeFrame(0x03, new Uint8Array([0x7b]))); // "{"
+    expect(socket.closedWith).toBe(1002);
+    expect(game.state).toMatchObject({
+      reason: "protocol.malformed",
+      retryAt: null,
+    });
+  });
+
+  it("reconnects on request after a final close", () => {
+    const game = connection();
+    game.connect();
+    const socket = greet();
+    socket.receive({ type: "Notice", code: "session.replaced" });
+    socket.serverClose(4409);
+    game.retryNow();
+    expect(FakeSocket.instances).toHaveLength(2);
+    expect(game.state.status).toBe("connecting");
+  });
+
+  it("stays closed after close() without reconnecting", () => {
+    const game = connection();
+    game.connect();
+    const socket = greet();
+    game.close();
+    expect(socket.closedWith).toBe(1000);
+    vi.advanceTimersByTime(10 * RETRY_MAX_MS);
+    expect(FakeSocket.instances).toHaveLength(1);
+  });
+});

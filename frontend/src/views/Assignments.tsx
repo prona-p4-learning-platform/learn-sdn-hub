@@ -16,6 +16,7 @@ import { APIRequest, getHttpError } from "../api/Request";
 import K8sAssignments from "../components/assignments/K8sAssignments";
 import VClusterAssignments from "../components/assignments/VClusterAssignments";
 import NormalAssignment from "../components/assignments/NormalAssignment";
+import GameAssignments from "../components/assignments/GameAssignments";
 import { useAssignmentsData, useEnvironmentStatus } from "../hooks";
 
 export interface SubmissionType {
@@ -157,6 +158,9 @@ function Assignments(): JSX.Element {
           assignments={assignments.filter(item => item.type === "k8s-vcluster")}
           contextData={contextData}
           actions={defaultActions} 
+        />
+        <GameAssignments
+          assignments={assignments.filter(item => item.type === "game")}
         />
       </>
     )

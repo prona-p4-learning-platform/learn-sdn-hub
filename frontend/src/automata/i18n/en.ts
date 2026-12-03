@@ -1,0 +1,271 @@
+// The English string table (#135, #173): every text the game shows. Keys are
+// reason codes (reason.<code>, from core's codes.ts), the client's own
+// connection codes (client.*), preset labels, setting options and UI keys;
+// catalogue ids follow with the catalogue (Stage 4). Placeholders are
+// written {name} and filled by t(). A German table would be another object
+// of the same type, so the type checker finds every missing text.
+
+import type {
+  AMOUNT_OPTIONS,
+  BIOME_SIZE_OPTIONS,
+  PresetLabel,
+  RELIEF_OPTIONS,
+  ReasonCode,
+  WORLD_SIZE_OPTIONS,
+} from "@learn-sdn-hub/automata-core";
+
+type ReasonTexts = { readonly [C in ReasonCode as `reason.${C}`]: string };
+type PresetTexts = { readonly [P in PresetLabel as `preset.${P}`]: string };
+type OptionKey<
+  S extends string,
+  O extends readonly string[],
+> = `option.${S}.${O[number]}`;
+type OptionTexts = {
+  readonly [
+    K in
+      | OptionKey<"worldSize", typeof WORLD_SIZE_OPTIONS>
+      | OptionKey<"relief", typeof RELIEF_OPTIONS>
+      | OptionKey<"biomeSize", typeof BIOME_SIZE_OPTIONS>
+      | OptionKey<"deposits", typeof AMOUNT_OPTIONS>
+      | OptionKey<"surfaceResources", typeof AMOUNT_OPTIONS>
+  ]: string;
+};
+
+// the server and the backend proxy send only these codes (#166)
+const reasons: ReasonTexts = {
+  "reason.ok": "Done.",
+  "reason.protocol.version":
+    "The game has been updated. Reload the page to continue.",
+  "reason.protocol.malformed":
+    "The game and its server did not understand each other. Reload the page; if it happens again, tell your course staff.",
+  "reason.server.unavailable":
+    "The game server is not available right now. The game keeps trying to reconnect; if it stays unavailable, tell your course staff.",
+  "reason.access.denied":
+    "You do not have access to this game. It is not part of your assignments.",
+  "reason.session.replaced":
+    "The game was opened in another tab or window, so this one was disconnected.",
+  "reason.permission.denied": "You are not allowed to do that in this world.",
+  "reason.rate.limited": "Too many attempts. Wait a moment and try again.",
+  "reason.world.notFound": "This world does not exist (any more).",
+  "reason.world.full": "This world is full. Try again later.",
+  "reason.invite.invalid":
+    "This invite code is not valid. Check it for typos, or ask for a new one.",
+  "reason.invite.expired": "This invite code has expired. Ask for a new one.",
+  "reason.displayName.required":
+    "Choose a display name before you enter a world.",
+  "reason.server.busy":
+    "The game server is busy right now. Try again in a few minutes.",
+  "reason.world.limit":
+    "The limit of owned worlds is reached. Delete a world or transfer one first; for a transfer, the new owner is at their limit.",
+  "reason.world.deleted": "This world has been deleted.",
+  "reason.world.banned": "You are banned from this world.",
+  "reason.world.kicked": "You were removed from the world by a moderator.",
+  "reason.settings.limit":
+    "A setting is above what this game server allows. Choose a smaller value.",
+  "reason.name.invalid":
+    "Use 1 to 32 letters, digits, spaces or - _ . ' ; no space at the start or end and no two spaces in a row.",
+  "reason.confirm.mismatch": "The name you typed is not the world's name.",
+  "reason.member.notFound": "This person is not in the list any more.",
+  "reason.member.notAdmin":
+    "Ownership can only go to a world admin. Make them an admin first.",
+  "reason.invite.limit":
+    "This world already has 50 active invite codes. Revoke one first.",
+};
+
+const presets: PresetTexts = {
+  "preset.standard": "Standard",
+  "preset.scarce": "Scarce",
+  "preset.plentiful": "Plentiful",
+  "preset.custom": "Custom",
+};
+
+const options: OptionTexts = {
+  "option.worldSize.small": "Small",
+  "option.worldSize.medium": "Medium",
+  "option.worldSize.large": "Large",
+  "option.relief.gentle": "Gentle",
+  "option.relief.normal": "Normal",
+  "option.relief.rugged": "Rugged",
+  "option.biomeSize.small": "Small",
+  "option.biomeSize.normal": "Normal",
+  "option.biomeSize.large": "Large",
+  "option.deposits.sparse": "Sparse",
+  "option.deposits.normal": "Normal",
+  "option.deposits.rich": "Rich",
+  "option.surfaceResources.sparse": "Sparse",
+  "option.surfaceResources.normal": "Normal",
+  "option.surfaceResources.rich": "Rich",
+};
+
+const ui = {
+  // the client's own codes, for what no server code covers
+  "client.timeout": "The game server did not answer in time. Try again.",
+  "client.disconnected":
+    "There is no connection to the game server right now. Try again once it is back.",
+  "client.connectionLost": "The connection to the game server was lost.",
+  "client.authFailed": "Your login is no longer valid. Log in again to play.",
+
+  "common.cancel": "Cancel",
+  "common.close": "Close",
+  "common.save": "Save",
+  "common.create": "Create",
+  "common.join": "Join",
+  "common.later": "Later",
+  "common.loading": "Loading…",
+  "common.copy": "Copy",
+  "common.refresh": "Refresh",
+  "common.confirm": "Confirm",
+
+  "connection.connecting": "Connecting to the game server…",
+  "connection.title": "Not connected",
+  "connection.retryIn": "Trying again in {seconds} s.",
+  "connection.retryNow": "Try again now",
+  "connection.reconnect": "Reconnect",
+  "connection.reload": "Reload page",
+
+  "gpu.title": "WebGPU is not available",
+  "gpu.browsers":
+    "The game needs a browser with WebGPU enabled, e.g. a current Chrome, Edge, Safari or Firefox. On Linux, WebGPU may have to be enabled in the browser settings or flags first.",
+  "gpu.menuOnly":
+    "You can still manage your worlds here; entering a world needs WebGPU.",
+  "gpu.missing": "This browser does not provide WebGPU.",
+  "gpu.noAdapter":
+    "No suitable GPU adapter was found. WebGPU may be disabled in this browser, or the GPU or driver is not supported.",
+  "gpu.deviceFailed": "Requesting a GPU device failed.",
+  "gpu.noContext": "The canvas could not create a WebGPU context.",
+  "gpu.deviceLost": "The GPU device was lost.",
+
+  "menu.myWorlds": "My worlds",
+  "menu.publicWorlds": "Public worlds",
+  "menu.joinWithCode": "Join with code",
+  "menu.createWorld": "Create world",
+  "menu.displayName": "Display name",
+  "menu.labSheet": "Lab sheet",
+  "menu.players": "{count} / {max} players",
+  "menu.enter": "Enter",
+  "menu.entering": "Entering the world…",
+  "menu.noWorldsMine":
+    "You have no worlds yet. Create one, or join one with an invite code.",
+  "menu.noWorldsPublic": "There are no public worlds right now.",
+  "menu.worldActions": "Actions for {name}",
+  "menu.settings": "World settings",
+  "menu.details": "World details",
+  "menu.members": "Members",
+  "menu.invites": "Invite codes",
+  "menu.quit": "Quit world",
+  "menu.quitConfirm":
+    "Quit {name}? It leaves your list; to come back you need an invite code, or for a public world the public list.",
+  "menu.restore": "Restore",
+  "menu.deleted": "Deleted; removed for good on {date}",
+  "menu.joined": "You joined the world. It is now in My worlds.",
+  "menu.displayNameSaved": "Your display name is saved.",
+
+  "role.owner": "Owner",
+  "role.admin": "Admin",
+  "role.player": "Player",
+
+  "visibility.label": "Visibility",
+  "visibility.public": "Public",
+  "visibility.private": "Private",
+  "visibility.publicHint":
+    "Listed for everyone who can open the game, with name, player count and preset; no usernames.",
+  "visibility.privateHint": "Only reachable with an invite code.",
+
+  "create.preset": "Preset",
+  "presetHint.standard": "Normal deposits and surface resources.",
+  "presetHint.scarce":
+    "Sparse deposits and surface resources: resource management comes first.",
+  "presetHint.plentiful":
+    "Rich deposits and surface resources, for worlds with many players, since nothing respawns.",
+  "presetHint.custom": "Deposits and surface resources as set in Advanced.",
+
+  "setting.seed": "Seed",
+  "setting.seedHint":
+    "Text or a number; the same seed gives the same world. Leave empty for a random world.",
+  "setting.seedTooLong": "A seed text may have at most {max} characters.",
+  "setting.worldSize": "World size",
+  "setting.worldSizeOption": "{size} (radius {radius} m)",
+  "setting.relief": "Terrain relief",
+  "setting.biomeSize": "Biome size",
+  "setting.deposits": "Deposits",
+  "setting.surfaceResources": "Surface resources",
+  "setting.surfaceResourcesHint": "Trees, stones, branches and rock formations",
+
+  "create.title": "Create world",
+  "create.name": "World name",
+  "create.advanced": "Advanced",
+
+  "join.title": "Join with code",
+  "join.code": "Invite code",
+  "join.usernameNote":
+    "The owner and admins of a private world can see your username, so a teacher knows their students. Other players only see your display name.",
+
+  "displayName.title": "Choose a display name",
+  "displayName.label": "Display name",
+  "displayName.explain":
+    "Other players see this name in every world. The owner and admins of private worlds also see your username.",
+
+  "settings.fixed": "Fixed at creation",
+  "settings.changeable": "Changeable by the owner",
+  "settings.generatorVersion": "Generator version",
+  "settings.name": "World name",
+  "settings.maxPlayers": "Maximum players",
+  "settings.perPlayer": "Buildings per player",
+  "settings.perTeam": "Buildings per team",
+  "settings.perWorld": "Buildings in the world",
+  "settings.itemsOnDeath": "Items on death",
+  "settings.itemsOnDeath.deathCrate": "Death crate",
+  "settings.itemsOnDeath.keepEverything": "Keep everything",
+  "settings.wholeNumber": "Enter a whole number from {min} to {max}.",
+  "settings.saved": "Settings saved.",
+  "settings.delete": "Delete world",
+  "settings.deleteExplain":
+    "The world is kept for a grace period; until then you can restore it from My worlds. Type its name to confirm.",
+  "settings.deleteName": "Name of the world to delete",
+
+  "members.title": "Members of {name}",
+  "members.noDisplayName": "(no display name yet)",
+  "members.you": "you",
+  "members.since": "since {date}",
+  "members.banned": "Banned",
+  "members.kick": "Kick",
+  "members.ban": "Ban",
+  "members.unban": "Unban",
+  "members.makeAdmin": "Make admin",
+  "members.makePlayer": "Make player",
+  "members.transfer": "Transfer ownership",
+  "members.kickConfirm":
+    "Kick {name}? They leave the world and come back only with a valid invite code.",
+  "members.banConfirm":
+    "Ban {name}? They leave the world and invite codes no longer let them in, until they are unbanned.",
+  "members.transferConfirm":
+    "Make {name} the owner of this world? You become a world admin.",
+  "members.more": "Show more",
+  "members.count": "{shown} of {total}",
+
+  "invites.title": "Invite codes for {name}",
+  "invites.none": "No active invite codes.",
+  "invites.validUntil": "valid until {date}",
+  "invites.validFor": "Valid for",
+  "invites.create": "Create code",
+  "invites.revoke": "Revoke",
+  "invites.copied": "Copied.",
+  "invites.duration.1": "1 hour",
+  "invites.duration.24": "1 day",
+  "invites.duration.168": "7 days",
+  "invites.duration.720": "30 days",
+
+  "assignments.games": "Games",
+  "assignments.play": "Play",
+
+  "world.leave": "Leave world",
+  "world.clickToPlay":
+    "Click to look around. W A S D moves, Shift sprints, Esc frees the mouse.",
+
+  "labSheet.title": "Lab sheet",
+  "labSheet.loadFailed": "The lab sheet could not be loaded.",
+} as const satisfies Record<string, string>;
+
+export const en = { ...reasons, ...presets, ...options, ...ui };
+
+export type StringKey = keyof typeof en;

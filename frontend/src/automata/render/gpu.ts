@@ -7,8 +7,12 @@ export interface GpuContext {
   canvas: HTMLCanvasElement;
 }
 
+// reason: a string-table key (#173); detail: the browser's own message
+export type GpuProblem = "gpu.missing" | "gpu.noAdapter" | "gpu.deviceFailed";
+
 export type GpuDeviceResult =
-  { ok: true; device: GPUDevice } | { ok: false; reason: string };
+  | { ok: true; device: GPUDevice }
+  | { ok: false; reason: GpuProblem; detail?: string };
 
 export function isWebGpuAvailable(): boolean {
   return "gpu" in navigator;
@@ -16,31 +20,20 @@ export function isWebGpuAvailable(): boolean {
 
 export async function requestGpuDevice(): Promise<GpuDeviceResult> {
   if (!isWebGpuAvailable()) {
-    return {
-      ok: false,
-      reason:
-        "This browser does not provide WebGPU (navigator.gpu is missing).",
-    };
+    return { ok: false, reason: "gpu.missing" };
   }
 
   const adapter = await navigator.gpu.requestAdapter({
     powerPreference: "high-performance",
   });
   if (!adapter) {
-    return {
-      ok: false,
-      reason:
-        "No suitable GPU adapter was found. WebGPU may be disabled in this browser, or the GPU/driver is not supported.",
-    };
+    return { ok: false, reason: "gpu.noAdapter" };
   }
 
   try {
     return { ok: true, device: await adapter.requestDevice() };
   } catch (error) {
-    return {
-      ok: false,
-      reason: `Requesting a GPU device failed: ${String(error)}`,
-    };
+    return { ok: false, reason: "gpu.deviceFailed", detail: String(error) };
   }
 }
 

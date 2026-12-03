@@ -1,0 +1,107 @@
+import { AUTOMATA_PROTOCOL_VERSION } from "@learn-sdn-hub/automata-core";
+import { describe, expect, it } from "vitest";
+
+import type { WorldMessage } from "../../net/GameConnection";
+import {
+  INTERPOLATION_DELAY_MS,
+  Presence,
+  YAW_STEPS,
+  fromWireMetres,
+  toWireMetres,
+  yawFromWire,
+  yawToWire,
+} from "../presence";
+
+const welcome: WorldMessage = {
+  type: "Welcome",
+  protocolVersion: AUTOMATA_PROTOCOL_VERSION,
+  worldId: "w1",
+  playerId: 1,
+  tick: 0,
+};
+
+function states(
+  ...entries: { playerId: number; x: number; yaw?: number }[]
+): WorldMessage {
+  return {
+    type: "PlayerStates",
+    tick: 0,
+    entries: entries.map(({ playerId, x, yaw = 0 }) => ({
+      playerId,
+      x: toWireMetres(x),
+      y: 0,
+      z: 0,
+      yaw,
+    })),
+  };
+}
+
+function joined(playerId: number, displayName: string): WorldMessage {
+  return { type: "PlayerJoined", playerId, displayName };
+}
+
+describe("Presence", () => {
+  it("skips the own player from Welcome (PlayerStates lists everyone)", () => {
+    const presence = new Presence();
+    presence.receive(welcome, 0);
+    presence.receive(joined(1, "Me"), 0); // even if the server announced us
+    presence.receive(joined(2, "Ada"), 0);
+    presence.receive(states({ playerId: 1, x: 5 }, { playerId: 2, x: 3 }), 0);
+    expect(presence.sample(1000)).toEqual([
+      { playerId: 2, displayName: "Ada", x: 3, y: 0, z: 0, yaw: 0 },
+    ]);
+  });
+
+  it("interpolates between the states around now minus the delay", () => {
+    const presence = new Presence();
+    presence.receive(welcome, 0);
+    presence.receive(joined(2, "Ada"), 0);
+    presence.receive(states({ playerId: 2, x: 0 }), 1000);
+    presence.receive(states({ playerId: 2, x: 10 }), 1100);
+    const [ada] = presence.sample(1050 + INTERPOLATION_DELAY_MS);
+    expect(ada.x).toBeCloseTo(5);
+  });
+
+  it("holds the newest state instead of guessing ahead", () => {
+    const presence = new Presence();
+    presence.receive(welcome, 0);
+    presence.receive(joined(2, "Ada"), 0);
+    presence.receive(states({ playerId: 2, x: 0 }), 1000);
+    presence.receive(states({ playerId: 2, x: 10 }), 1100);
+    expect(presence.sample(5000)[0].x).toBe(10);
+  });
+
+  it("turns the short way across north", () => {
+    const presence = new Presence();
+    presence.receive(welcome, 0);
+    presence.receive(joined(2, "Ada"), 0);
+    presence.receive(states({ playerId: 2, x: 0, yaw: YAW_STEPS - 1000 }), 0);
+    presence.receive(states({ playerId: 2, x: 0, yaw: 1000 }), 100);
+    const { yaw } = presence.sample(50 + INTERPOLATION_DELAY_MS)[0];
+    const heading = ((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    expect(Math.min(heading, 2 * Math.PI - heading)).toBeLessThan(0.001);
+  });
+
+  it("forgets players that left and starts over on a new Welcome", () => {
+    const presence = new Presence();
+    presence.receive(welcome, 0);
+    presence.receive(joined(2, "Ada"), 0);
+    presence.receive(joined(3, "Bo"), 0);
+    presence.receive(states({ playerId: 2, x: 1 }, { playerId: 3, x: 2 }), 0);
+    presence.receive({ type: "PlayerLeft", playerId: 2 }, 0);
+    expect(presence.sample(1000).map((p) => p.displayName)).toEqual(["Bo"]);
+
+    presence.receive({ ...welcome, playerId: 9 }, 0);
+    expect(presence.playerId).toBe(9);
+    expect(presence.sample(1000)).toEqual([]);
+  });
+
+  it("converts positions and headings to the wire and back", () => {
+    expect(toWireMetres(1.5)).toBe(384);
+    expect(fromWireMetres(-384)).toBe(-1.5);
+    expect(yawToWire(Math.PI / 2)).toBe(16_384);
+    expect(yawToWire(-Math.PI / 2)).toBe(49_152);
+    expect(yawToWire(2 * Math.PI)).toBe(0);
+    expect(yawFromWire(32_768)).toBeCloseTo(Math.PI);
+  });
+});

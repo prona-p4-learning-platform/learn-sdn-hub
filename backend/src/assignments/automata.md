@@ -29,21 +29,28 @@ period (7 days by default), during which its owner can restore it.
 **World admins** create and revoke invite codes and can kick or ban players. A
 kicked player can come back with a valid invite code; a banned player cannot.
 
+Owners and admins find these in a world's menu in **My worlds** and, inside the
+world, in the menu that Esc shows.
+
 The owner and the admins of a **private** world see the usernames of its
 players, so a teacher knows who is in their class world. In public worlds,
 everyone sees only display names.
 
 ## Controls
 
-| Action            | Control                  |
-| ----------------- | ------------------------ |
-| Capture the mouse | click into the game view |
-| Look around       | mouse                    |
-| Move              | W, A, S, D               |
-| Release the mouse | Esc                      |
+| Action                                 | Control                  |
+| -------------------------------------- | ------------------------ |
+| Capture the mouse                      | click into the game view |
+| Look around                            | mouse                    |
+| Move                                   | W, A, S, D               |
+| Sprint                                 | hold Shift               |
+| Release the mouse, show the world menu | Esc                      |
 
 ## Browser
 
 The game draws with WebGPU. Use a current Chrome, Edge, Safari or Firefox. On
 Linux, WebGPU may have to be enabled in the browser settings or flags first. If
-your browser has no WebGPU, the game tells you so instead of starting.
+your browser has no WebGPU, the game tells you so; the main menu still works.
+
+If looking around gets stuck, lower your mouse's polling rate: at very high
+rates (such as 8 kHz), some browsers lose mouse movement. 1 kHz works.

@@ -142,20 +142,22 @@ Rules to implement and test, each with an allowed and a refused case:
 ### Task 7: Frontend — main menu, connection, presence view
 
 **Files:**
-- Modify: `frontend/package.json` (dev deps `vitest`, `@testing-library/react`, `jsdom`; script `"test": "vitest run"`), create `frontend/vitest.config.ts`
+- Modify: `frontend/package.json` (dev deps `vitest`, `@testing-library/react`, `@testing-library/dom` (#194), `jsdom`; script `"test": "vitest run"`), `package-lock.json`, create `frontend/vitest.config.ts` and `frontend/src/test/setup.ts` (Testing Library cleanup; Vitest runs without globals); modify `frontend/tsconfig.node.json` and `frontend/eslint.config.mjs` (the Vitest config is treated like `vite.config.ts`)
 - Create: `frontend/src/automata/i18n/{en.ts,t.ts}`, test `frontend/src/automata/i18n/__tests__/strings.test.ts`
 - Create: `frontend/src/components/assignments/GameAssignments.tsx`; modify `frontend/src/views/Assignments.tsx`
-- Create: `frontend/src/automata/net/GameConnection.ts` (handshake, framing, request/response by `requestId`, reconnect with backoff)
-- Create: `frontend/src/automata/ui/{MainMenu.tsx,CreateWorldDialog.tsx,JoinWithCodeDialog.tsx,WorldSettingsDialog.tsx,MembersDialog.tsx,InvitesDialog.tsx,DisplayNameDialog.tsx,LabSheetDrawer.tsx}` and tests under `ui/__tests__/`
-- Create: `frontend/src/automata/render/{camera.ts,math.ts,depth.ts}`, `render/layers/{GroundLayer.ts,PresenceLayer.ts}`, shaders; delete `render/layers/TriangleLayer.ts` and `shaders/triangle.wgsl`
-- Create: `frontend/src/automata/input/FirstPersonControls.ts`
-- Modify: `frontend/src/views/Game.tsx`, `frontend/src/automata/render/Renderer.ts` (depth attachment, recreated on resize)
+- Create: `frontend/src/automata/net/GameConnection.ts` (handshake, framing, request/response by `requestId`, reconnect with backoff), `net/lobby.ts` (typed lobby requests, Result data checked with core's guards), `net/useGameSession.ts` (the view's connection, phase and notices); tests `net/__tests__/{GameConnection.test.ts,fakeSocket.ts}`
+- Create: `frontend/src/automata/ui/{MainMenu.tsx,CreateWorldDialog.tsx,JoinWithCodeDialog.tsx,WorldSettingsDialog.tsx,MembersDialog.tsx,InvitesDialog.tsx,DisplayNameDialog.tsx,LabSheetDrawer.tsx}`, `ui/{ConnectionStatus.tsx,ConfirmDialog.tsx,WorldView.tsx,WorldMenu.tsx,roles.ts}` (roles: the server's rank rules and each world's actions, for what the menus offer; WorldMenu: the in-world menu, #195) and tests under `ui/__tests__/` (one per dialog, `MainMenu`, `WorldMenu`, the game view, `fakeLobby.ts`)
+- Create: `frontend/src/automata/world/presence.ts` (other players: join, leave, interpolation; wire conventions), test `world/__tests__/presence.test.ts`
+- Create: `frontend/src/automata/render/{camera.ts,math.ts,depth.ts,labels.ts}`, `render/layers/{GroundLayer.ts,PresenceLayer.ts}`, `render/shaders/{ground,presence}.wgsl`, test `render/__tests__/camera.test.ts`; delete `render/layers/TriangleLayer.ts` and `shaders/triangle.wgsl`
+- Create: `frontend/src/automata/input/FirstPersonControls.ts`, test `input/__tests__/FirstPersonControls.test.ts`
+- Modify: `frontend/src/views/Game.tsx`, `frontend/src/automata/render/Renderer.ts` (depth attachment, recreated on resize), `render/gpu.ts` and `ui/NoWebGpu.tsx` (texts through the string table)
+- Modify: `backend/src/assignments/automata.md` (the lab sheet: world menu after Esc, sprinting, the main menu without WebGPU, a hint for mice with very high polling rates)
 
-- [ ] **Step 1:** Vitest with jsdom; failing tests: the string table has an English text for every reason code in core's `codes.ts`; the main menu shows the four entries, lists worlds with name, players and preset, and calls `onEnter`; the create dialog applies presets and validates the advanced settings against core's bounds; join with code shows `invite.expired` and `invite.invalid` texts; `server.unavailable` shows an explanation; `navigator.gpu` missing → `NoWebGpu`.
-- [ ] **Step 2:** Implement UI and connection; the renderer sits behind a canvas ref and is not rendered in tests. Owners and admins see settings, members and invites dialogs according to their role.
-- [ ] **Step 3:** Presence view: a flat ground plane, one box per other player with their display name, first-person controls (pointer lock, WASD, mouse look), `Move` at 20 Hz, interpolation of `PlayerStates`.
-- [ ] **Step 4:** Lab sheet drawer through `GET /api/environment/:environment/assignment` with the Markdown/Mermaid components of `Environment.tsx` (imported).
-- [ ] **Step 5:** Gates (frontend). **Commit** `feat(frontend): automata main menu and presence view`
+- [x] **Step 1:** Vitest with jsdom; failing tests: the string table has an English text for every reason code in core's `codes.ts`; the main menu shows the four entries, lists worlds with name, players and preset, and calls `onEnter`; the create dialog applies presets and validates the advanced settings against core's bounds; join with code shows `invite.expired` and `invite.invalid` texts; `server.unavailable` shows an explanation; `navigator.gpu` missing → `NoWebGpu`.
+- [x] **Step 2:** Implement UI and connection; the renderer sits behind a canvas ref and is not rendered in tests. Owners and admins see settings, members and invites dialogs according to their role. Without WebGPU the menu works and Enter is disabled (#193). Inside a world the same dialogs open from a menu shown after Esc (#195).
+- [x] **Step 3:** Presence view: a flat ground plane, one box per other player with their display name, first-person controls (pointer lock, WASD, mouse look), `Move` at 20 Hz, interpolation of `PlayerStates`.
+- [x] **Step 4:** Lab sheet drawer through `GET /api/environment/:environment/assignment`, rendered with `react-markdown` and `mermaid` the way `Environment.tsx` does it (#192; the environment view exports no component to import).
+- [x] **Step 5:** Gates (frontend). **Commit** `feat(frontend): automata main menu and presence view`
 
 ### Task 8: CI, images and repository docs
 

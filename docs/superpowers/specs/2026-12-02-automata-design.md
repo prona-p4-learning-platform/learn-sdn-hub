@@ -186,7 +186,7 @@ The session WebSocket of the proxy is `/internal/session` (#180). `GET /internal
 - **Assets (#51, #111, #174):** runtime files in `frontend/src/automata/assets/` through `import.meta.glob`; a Vitest test checks that every catalogue id has a model (or placeholder) and an icon, and every machine class an audio loop (#115).
 - **UI:** MUI overlays; every text through the string table (#135, #173); status always icon plus colour (GDD section 15).
 - **Audio (#114, #115):** Web Audio API with positional sources, volumes per category; file format chosen for the WebGPU browsers and added to #51 in Stage 6.
-- **No WebGPU:** `NoWebGpu` (exists) names supported browsers.
+- **No WebGPU:** `NoWebGpu` (exists) names supported browsers. The main menu works without WebGPU; only entering a world needs it (#193).
 
 ## 11. Players
 
@@ -227,7 +227,7 @@ On unload a world stores measured per-entity rates over the last 60 s. On load, 
 
 ## 16. Moderation and administration
 
-- **In game:** world owner and world admins per GDD section 4 (#46, #82): invite codes, kick, ban, remove everything a banned player built, chat mute and switch, world settings, transfer, delete and restore; world overview with teams, phases, activity and statistics (#109).
+- **In game:** world owner and world admins per GDD section 4 (#46, #82): invite codes, kick, ban, remove everything a banned player built, chat mute and switch, world settings, transfer, delete and restore, from the main menu and from inside a world (#195); world overview with teams, phases, activity and statistics (#109).
 - **Platform admins:** join any world for moderation, also full ones, without becoming members of private worlds (#184); world-admin rights in every world, and kick and ban against world admins and the owner, who stays owner (#185); a "Worlds" tab in `Administration.tsx` lists all worlds (owner, visibility, players, buildings, last activity) with transfer, delete and restore.
 
 ## 17. Configuration (documented in `README.md`)
@@ -320,6 +320,7 @@ Each stage is one PR into `feature/lax-trauty-automata` with its plan in `docs/s
 | `ts-node`, `typescript`, `jest`, `ts-jest`, `@shelf/jest-mongodb`, ESLint set | automata/core, automata/server | dev | same versions as the backend |
 | `@webgpu/types` | frontend | dev | already added |
 | `vitest`, `@testing-library/react`, `jsdom` | frontend | dev | #172 |
+| `@testing-library/dom` | frontend | dev | peer dependency of `@testing-library/react` (#194) |
 
 No other new dependencies: noise, math, meshing, GLB parsing, protocol and audio are written in-repo.
 
