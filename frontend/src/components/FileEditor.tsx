@@ -29,7 +29,6 @@ import createWebSocket from "../api/WebSocket";
 // monaco-editor
 import "monaco-editor/esm/vs/editor/editor.all.js";
 
-import "monaco-editor/esm/vs/editor/standalone/browser/accessibilityHelp/accessibilityHelp.js";
 import "monaco-editor/esm/vs/editor/standalone/browser/inspectTokens/inspectTokens.js";
 import "monaco-editor/esm/vs/editor/standalone/browser/iPadShowKeyboard/iPadShowKeyboard.js";
 import "monaco-editor/esm/vs/editor/standalone/browser/quickAccess/standaloneHelpQuickAccess.js";
@@ -43,22 +42,12 @@ import "monaco-editor/esm/vs/editor/standalone/browser/toggleHighContrast/toggle
 import "monaco-editor/esm/vs/basic-languages/python/python.contribution";
 // monaco-editor api
 import * as monaco from "monaco-editor/esm/vs/editor/editor.api";
-// monaco-editor workers
-import { buildWorkerDefinition } from "monaco-editor-workers";
 // monaco-editor react
 import Editor, { Monaco } from "@monaco-editor/react";
 import { loader } from "@monaco-editor/react";
-// vscode-services
-import { StandaloneServices } from "vscode/services";
-import getMessageServiceOverride from "vscode/service-override/messages";
-
 // monaco-languageclient
-import {
-  MonacoLanguageClient,
-  MonacoServices,
-  MessageTransports,
-  WorkspaceFolder,
-} from "monaco-languageclient";
+import { MonacoLanguageClient } from "monaco-languageclient";
+import type { MessageTransports } from "vscode-languageclient/browser";
 import {
   toSocket,
   WebSocketMessageReader,
@@ -75,15 +64,6 @@ import { toUint8Array } from "js-base64";
 
 loader.config({ monaco });
 
-StandaloneServices.initialize({
-  ...getMessageServiceOverride(document.body),
-});
-buildWorkerDefinition(
-  "dist",
-  new URL("../../", window.location.href).href,
-  false,
-);
-
 const defaultValidator = z.object({});
 const contentValidator = z.object({
   content: z.string(),
@@ -94,10 +74,6 @@ const collabDocValidator = z.object({
   content: z.string(),
   initialContent: z.boolean(),
 });
-
-interface Disposable {
-  dispose: () => void;
-}
 
 interface State {
   fileState: FileState;
@@ -155,8 +131,6 @@ export default class FileEditor extends Component<FileEditorProps> {
   private username: string;
   private group: string;
 
-  private options: MonacoServices.Options;
-  private service?: Disposable;
   private binding?: MonacoBinding;
   private collaborationProvider?: WebsocketProvider;
   //private collaborationProvider?: WebrtcProvider;
@@ -236,37 +210,6 @@ export default class FileEditor extends Component<FileEditorProps> {
     });
     // additional file types? make them configurable?
 
-    // install Monaco language client services
-    const options: MonacoServices.Options = {};
-    // maybe remove ?? part and also findCommonPathPrefix and only allow rootPath and workspaceFolders
-    options.rootPath =
-      this.props.rootPath ?? this.findCommonPathPrefix(this.props.filePaths);
-    const workspaceFolders: WorkspaceFolder[] = [];
-    if (this.props.workspaceFolders.length > 0) {
-      this.props.workspaceFolders.forEach((workspaceDir) => {
-        // also support \ in paths?
-        workspaceFolders.push({
-          name: workspaceDir,
-          uri: "file://" + workspaceDir,
-        });
-      });
-      options.workspaceFolders = workspaceFolders;
-    } else {
-      // maybe remove this part and also findCommonPathPrefix and only allow rootPath and workspaceFolders
-      // to be specified in configuration?
-      // test if essential languageClient features also work when rootPath and workspaceFolders are empty
-      this.props.filePaths.forEach((filePath) => {
-        // also support \ in paths?
-        const fileDir = filePath.substring(0, filePath.lastIndexOf("/"));
-        workspaceFolders.push({
-          name: fileDir,
-          uri: fileDir,
-        });
-      });
-    }
-    options.workspaceFolders = workspaceFolders;
-
-    this.options = options;
   }
 
   async editorWillMount(_monaco: Monaco): Promise<void> {
@@ -334,17 +277,9 @@ export default class FileEditor extends Component<FileEditorProps> {
     //editor.focus();
   }
 
-  componentDidMount(): void {
-    // has to happen here as the lifecycle is somewhat weird
-    // if this is called in the constructor and StrictMode is enabled
-    // there will be a warning because the service will be overridden
-    this.service = MonacoServices.install(this.options) as Disposable;
-  }
-
   componentWillUnmount(): void {
     this.stopCollaborationServices();
     this.stopLanguageClient();
-    this.service?.dispose();
   }
 
   /****************************************
@@ -701,30 +636,9 @@ export default class FileEditor extends Component<FileEditorProps> {
       return new MonacoLanguageClient({
         name: "Language Client",
         clientOptions: {
-          // use a language id as a document selector
           documentSelector: [language],
-
-          // workspaceFolder already set globally, no need to set it again, would only
-          // be necessary if workspaceFolders should be different for each selected file
-          //
-          // workspaceFolder: {
-          //   uri: "file:///home/p4/"
-          // },
-
-          // disable the default error handler
-          //
-          // errorHandler: {
-          //   error: () => ({ action: ErrorAction.Continue }),
-          //   maybe use restart of language client? e.g., to recover from conn loss?
-          //   closed: () => ({ action: CloseAction.Restart })
-          // }
         },
-        // create a language client connection from the JSON RPC connection on demand
-        connectionProvider: {
-          get: () => {
-            return Promise.resolve(transports);
-          },
-        },
+        messageTransports: transports,
       });
     }
   }
