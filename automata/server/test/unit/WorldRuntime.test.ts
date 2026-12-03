@@ -1,16 +1,20 @@
 import {
   AUTOMATA_PROTOCOL_VERSION,
   type Message,
+  type Move,
   createTerrain,
   dayTimeAt,
   decodeMessage,
 } from "@learn-sdn-hub/automata-core";
 
+import type { PlayerRecord } from "../../src/store/players";
+import { RETURN_STILL_MS } from "../../src/world/MovementCheck";
 import { WorldRuntime } from "../../src/world/WorldRuntime";
 import { CREATED_AT, worldRecord } from "../fixtures";
 
-// presence in one world (spec section 8.1): players, the 20 Hz tick and
-// PlayerStates at 10 Hz, run in the test's thread
+// one loaded world (spec section 8.1): players, the 20 Hz tick and
+// PlayerStates at 10 Hz, the movement check (spec section 11), stored
+// poses (#204) and ReturnToSpawn (#210), run in the test's thread
 
 interface Sent {
   to: number[];
@@ -19,9 +23,11 @@ interface Sent {
 
 let sent: Sent[];
 let runtime: WorldRuntime;
+let clock: number;
 
-const alice = { userId: "alice", displayName: "Alice" };
-const bob = { userId: "bob", displayName: "Bob" };
+const alice = { userId: "alice", displayName: "Alice", platformAdmin: false };
+const bob = { userId: "bob", displayName: "Bob", platformAdmin: false };
+const teacher = { userId: "t", displayName: "Teacher", platformAdmin: true };
 
 function sentTo(sessionId: number): Message[] {
   return sent.filter((s) => s.to.includes(sessionId)).map((s) => s.message);
@@ -36,18 +42,54 @@ function ofType<T extends Message["type"]>(
   );
 }
 
+const M = 256; // 1/256 m per metre
 const world = worldRecord("w1", "alice");
-const spawn = createTerrain(world.settings, world.generatorVersion).spawn;
+const terrain = createTerrain(world.settings, world.generatorVersion);
+const spawn = terrain.spawn;
 // half an hour and a minute after the world's creation
 const NOW = CREATED_AT.getTime() + 31 * 60_000;
 
+// the ground a few metres from the spawn, for valid moves and stored poses
+function groundAt(x: number, z: number): { x: number; y: number; z: number } {
+  const y = terrain.findGround(x, spawn.y + 8 * M, z);
+  if (y === null) throw new Error("no ground");
+  return { x, y, z };
+}
+
+function move(
+  seq: number,
+  at: { x: number; y: number; z: number },
+  extra: Partial<Move> = {},
+): Move {
+  return {
+    type: "Move",
+    seq,
+    correction: 0,
+    flags: 0,
+    yaw: 0,
+    ...at,
+    ...extra,
+  };
+}
+
+function record(at: { x: number; y: number; z: number }): PlayerRecord {
+  return {
+    worldId: "w1",
+    userId: "alice",
+    ...at,
+    yaw: 1234,
+    updatedAt: new Date(NOW),
+  };
+}
+
 beforeEach(() => {
   sent = [];
+  clock = NOW;
   runtime = new WorldRuntime(
     world,
     (sessionIds, frame) =>
       sent.push({ to: [...sessionIds], message: decodeMessage(frame) }),
-    () => NOW,
+    () => clock,
   );
 });
 
@@ -57,8 +99,8 @@ afterEach(() => {
 });
 
 describe("joining", () => {
-  it("welcomes the first player", () => {
-    runtime.join(11, alice);
+  it("welcomes the first player at the spawn on their first visit", () => {
+    runtime.join(11, alice, null);
 
     expect(sent).toEqual([
       {
@@ -80,6 +122,25 @@ describe("joining", () => {
     expect(spawn.y).toBeGreaterThan(0);
   });
 
+  it("welcomes a returning player where they left (#204)", () => {
+    const there = groundAt(spawn.x + 6 * M, spawn.z - 4 * M);
+    runtime.join(11, alice, record(there));
+
+    expect(sent[0].message).toEqual(
+      expect.objectContaining({ type: "Welcome", ...there, yaw: 1234 }),
+    );
+  });
+
+  it("starts at the spawn if the stored pose is in rock or off the world", () => {
+    const there = groundAt(spawn.x + 6 * M, spawn.z - 4 * M);
+    runtime.join(11, alice, record({ ...there, y: there.y - 6 * M }));
+    runtime.join(12, bob, record({ ...there, x: 900_000 * M }));
+
+    for (const { message } of ofType("Welcome")) {
+      expect(message).toEqual(expect.objectContaining(spawn));
+    }
+  });
+
   it("refuses a generator version it does not know", () => {
     expect(
       () => new WorldRuntime({ ...world, generatorVersion: 99 }, () => {}),
@@ -87,9 +148,9 @@ describe("joining", () => {
   });
 
   it("introduces a new player and the ones already there to each other", () => {
-    runtime.join(11, alice);
+    runtime.join(11, alice, null);
     sent = [];
-    runtime.join(12, bob);
+    runtime.join(12, bob, null);
 
     expect(sentTo(12)).toEqual([
       expect.objectContaining({ type: "Welcome", playerId: 2 }),
@@ -101,8 +162,8 @@ describe("joining", () => {
   });
 
   it("counts its players", () => {
-    runtime.join(11, alice);
-    runtime.join(12, bob);
+    runtime.join(11, alice, null);
+    runtime.join(12, bob, null);
     expect(runtime.playerCount).toBe(2);
     runtime.leave(11);
     expect(runtime.playerCount).toBe(1);
@@ -111,8 +172,8 @@ describe("joining", () => {
 
 describe("ticks", () => {
   it("sends PlayerStates to everyone on every second tick", () => {
-    runtime.join(11, alice);
-    runtime.join(12, bob);
+    runtime.join(11, alice, null);
+    runtime.join(12, bob, null);
     sent = [];
 
     runtime.step();
@@ -126,46 +187,24 @@ describe("ticks", () => {
           type: "PlayerStates",
           tick: 2,
           entries: [
-            { playerId: 1, ...spawn },
-            { playerId: 2, ...spawn },
+            { playerId: 1, flags: 0, ...spawn },
+            { playerId: 2, flags: 0, ...spawn },
           ],
         },
       },
     ]);
   });
 
-  it("reports moves in the next PlayerStates", () => {
-    runtime.join(11, alice);
-    runtime.join(12, bob);
-    runtime.move(12, {
-      type: "Move",
-      seq: 1,
-      x: 3 * 256,
-      y: 256,
-      z: -5 * 256,
-      yaw: 16384,
-    });
-    runtime.step();
-    runtime.step();
-
-    const [states] = ofType("PlayerStates");
-    expect(states.message.entries).toContainEqual({
-      playerId: 2,
-      x: 768,
-      y: 256,
-      z: -1280,
-      yaw: 16384,
-    });
-  });
-
   it("ignores moves of sessions that are not in the world", () => {
-    runtime.join(11, alice);
-    runtime.move(99, { type: "Move", seq: 1, x: 1, y: 2, z: 3, yaw: 4 });
+    runtime.join(11, alice, null);
+    runtime.move(99, move(1, { x: 1, y: 2, z: 3 }));
     runtime.step();
     runtime.step();
 
     const [states] = ofType("PlayerStates");
-    expect(states.message.entries).toEqual([{ playerId: 1, ...spawn }]);
+    expect(states.message.entries).toEqual([
+      { playerId: 1, flags: 0, ...spawn },
+    ]);
   });
 
   it("sends nothing while the world is empty", () => {
@@ -177,7 +216,7 @@ describe("ticks", () => {
 
   it("ticks at 20 Hz once started", () => {
     jest.useFakeTimers();
-    runtime.join(11, alice);
+    runtime.join(11, alice, null);
     runtime.start();
     jest.advanceTimersByTime(1000);
 
@@ -190,51 +229,221 @@ describe("ticks", () => {
   });
 });
 
-describe("leaving", () => {
-  it("tells the others", () => {
-    runtime.join(11, alice);
-    runtime.join(12, bob);
+describe("the movement check (spec section 11)", () => {
+  let warn: jest.SpyInstance;
+  beforeEach(() => {
+    warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  });
+  afterEach(() => warn.mockRestore());
+
+  it("reports an accepted move, crouched, in the next PlayerStates", () => {
+    runtime.join(11, alice, null);
+    runtime.join(12, bob, null);
+    const step = groundAt(spawn.x + M, spawn.z);
+    clock += 250;
+    runtime.move(12, move(1, step, { yaw: 16384, flags: 1 }));
+    runtime.step();
+    runtime.step();
+
+    expect(ofType("PositionCorrection")).toEqual([]);
+    const [states] = ofType("PlayerStates");
+    expect(states.message.entries).toContainEqual({
+      playerId: 2,
+      flags: 1,
+      ...step,
+      yaw: 16384,
+    });
+  });
+
+  it("answers a teleport with a correction, drops moves in flight, then accepts again", () => {
+    runtime.join(11, alice, null);
     sent = [];
-    runtime.leave(11);
+    clock += 50;
+    runtime.move(11, move(7, groundAt(spawn.x + 40 * M, spawn.z)));
+
+    expect(sent).toEqual([
+      {
+        to: [11],
+        message: {
+          type: "PositionCorrection",
+          seq: 7,
+          correction: 1,
+          x: spawn.x,
+          y: spawn.y,
+          z: spawn.z,
+        },
+      },
+    ]);
+    expect(runtime.corrections).toBe(1);
+    // logged with the rule that refused it, without names
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/move 7 of player 1 corrected \(speed\)/),
+    );
+
+    // sent before the client saw the correction: dropped, no second one
+    sent = [];
+    clock += 50;
+    runtime.move(11, move(8, groundAt(spawn.x + 41 * M, spawn.z)));
+    expect(sent).toEqual([]);
+
+    clock += 250;
+    const step = groundAt(spawn.x + M, spawn.z);
+    runtime.move(11, move(9, step, { correction: 1 }));
+    runtime.step();
+    runtime.step();
+    expect(ofType("PositionCorrection")).toEqual([]);
+    expect(ofType("PlayerStates")[0].message.entries[0]).toEqual(
+      expect.objectContaining(step),
+    );
+  });
+
+  it("lets platform admins fly and corrects anyone else (#212)", () => {
+    runtime.join(11, alice, null);
+    runtime.join(12, teacher, null);
+    sent = [];
+    clock += 500;
+    const up = { x: spawn.x, y: spawn.y + 4 * M, z: spawn.z };
+    runtime.move(11, move(1, up, { flags: 2 }));
+    runtime.move(12, move(1, up, { flags: 2 }));
+
+    expect(ofType("PositionCorrection").map((s) => s.to)).toEqual([[11]]);
+  });
+});
+
+describe("ReturnToSpawn (#210)", () => {
+  const away = () => groundAt(spawn.x + 30 * M, spawn.z + 20 * M);
+
+  it("moves a player who stood still for 10 s to the spawn", () => {
+    runtime.join(11, alice, record(away()));
+    sent = [];
+    runtime.returnToSpawn(11, { type: "ReturnToSpawn", requestId: 5 });
+
+    clock += RETURN_STILL_MS - 1;
+    runtime.step();
+    expect(sent).toEqual([]);
+
+    clock += 1;
+    runtime.step();
+    expect(sent.filter((s) => s.message.type !== "PlayerStates")).toEqual([
+      {
+        to: [11],
+        message: {
+          type: "PositionCorrection",
+          seq: 0,
+          correction: 1,
+          x: spawn.x,
+          y: spawn.y,
+          z: spawn.z,
+        },
+      },
+      { to: [11], message: { type: "Result", requestId: 5, code: "ok" } },
+    ]);
+
+    // the client continues from the spawn
+    sent = [];
+    clock += 250;
+    runtime.move(
+      11,
+      move(2, groundAt(spawn.x + M, spawn.z), { correction: 1 }),
+    );
+    expect(sent).toEqual([]);
+  });
+
+  it("is cancelled by a move, and by a second request", () => {
+    const start = away();
+    runtime.join(11, alice, record(start));
+    sent = [];
+    runtime.returnToSpawn(11, { type: "ReturnToSpawn", requestId: 5 });
+    runtime.returnToSpawn(11, { type: "ReturnToSpawn", requestId: 6 });
+    expect(sent).toEqual([
+      {
+        to: [11],
+        message: { type: "Result", requestId: 5, code: "move.cancelled" },
+      },
+    ]);
+
+    sent = [];
+    clock += 500;
+    runtime.move(11, move(1, groundAt(start.x + 2 * M, start.z)));
+    expect(sent).toEqual([
+      {
+        to: [11],
+        message: { type: "Result", requestId: 6, code: "move.cancelled" },
+      },
+    ]);
+    clock += RETURN_STILL_MS;
+    sent = [];
+    runtime.step();
+    expect(ofType("PositionCorrection")).toEqual([]);
+  });
+
+  it("is not cancelled by turning on the spot", () => {
+    const start = away();
+    runtime.join(11, alice, record(start));
+    runtime.returnToSpawn(11, { type: "ReturnToSpawn", requestId: 5 });
+    clock += 1000;
+    runtime.move(11, move(1, start, { yaw: 30_000 }));
+    clock += RETURN_STILL_MS;
+    sent = [];
+    runtime.step();
+    expect(ofType("Result")).toEqual([
+      { to: [11], message: { type: "Result", requestId: 5, code: "ok" } },
+    ]);
+  });
+});
+
+describe("leaving", () => {
+  it("tells the others and gives the player's record (#204)", () => {
+    runtime.join(11, alice, null);
+    runtime.join(12, bob, null);
+    sent = [];
+    clock += 1000;
+    const left = runtime.leave(11);
 
     expect(sent).toEqual([
       { to: [12], message: { type: "PlayerLeft", playerId: 1 } },
     ]);
+    expect(left).toEqual({
+      worldId: "w1",
+      userId: "alice",
+      ...spawn,
+      updatedAt: new Date(clock),
+    });
+    expect(runtime.playerRecords()).toEqual([
+      expect.objectContaining({ userId: "bob" }),
+    ]);
   });
 
   it("ignores sessions that are not in the world", () => {
-    runtime.join(11, alice);
+    runtime.join(11, alice, null);
     sent = [];
-    runtime.leave(99);
+    expect(runtime.leave(99)).toBeNull();
     expect(sent).toEqual([]);
     expect(runtime.playerCount).toBe(1);
   });
 });
 
 describe("lastActiveAt", () => {
-  beforeEach(() => {
-    jest.useFakeTimers({ now: new Date("2026-12-02T10:00:00Z") });
-  });
-
   it("is null while nobody has played", () => {
     expect(runtime.lastActiveAt()).toBeNull();
   });
 
   it("is when the last player left", () => {
-    runtime.join(11, alice);
-    runtime.join(12, bob);
-    jest.setSystemTime(new Date("2026-12-02T10:05:00Z"));
+    runtime.join(11, alice, null);
+    runtime.join(12, bob, null);
+    clock = Date.parse("2026-12-02T10:05:00Z");
     runtime.leave(11);
-    jest.setSystemTime(new Date("2026-12-02T10:07:00Z"));
+    clock = Date.parse("2026-12-02T10:07:00Z");
     runtime.leave(12);
-    jest.setSystemTime(new Date("2026-12-02T10:17:00Z"));
+    clock = Date.parse("2026-12-02T10:17:00Z");
 
     expect(runtime.lastActiveAt()).toEqual(new Date("2026-12-02T10:07:00Z"));
   });
 
   it("is now while players are in the world", () => {
-    runtime.join(11, alice);
-    jest.setSystemTime(new Date("2026-12-02T11:00:00Z"));
+    runtime.join(11, alice, null);
+    clock = Date.parse("2026-12-02T11:00:00Z");
     expect(runtime.lastActiveAt()).toEqual(new Date("2026-12-02T11:00:00Z"));
   });
 });

@@ -68,6 +68,8 @@ const reasons: ReasonTexts = {
   "reason.member.notFound": "This person is not in the list any more.",
   "reason.member.notAdmin":
     "Ownership can only go to a world admin. Make them an admin first.",
+  "reason.move.cancelled":
+    "You moved, so you were not returned to the spawn. Stand still for 10 seconds.",
   "reason.invite.limit":
     "This world already has 50 active invite codes. Revoke one first.",
 };
@@ -259,9 +261,14 @@ const ui = {
   "assignments.play": "Play",
 
   "world.leave": "Leave world",
+  "world.returnToSpawn": "Return to spawn",
+  "world.returning":
+    "Returning to the spawn in {seconds} s. Stand still: moving cancels it.",
   "world.loadingTerrain": "Loading the world…",
   "world.clickToPlay":
-    "Click to look around. W A S D moves, Shift sprints, Esc frees the mouse.",
+    "Click to look around. W A S D moves, Shift sprints, Space jumps, C crouches, Esc frees the mouse.",
+  "world.clickToPlayFly":
+    "Click to look around. W A S D moves, Shift sprints, Space jumps, C crouches, F flies (Space up, C down), Esc frees the mouse.",
 
   "labSheet.title": "Lab sheet",
   "labSheet.loadFailed": "The lab sheet could not be loaded.",

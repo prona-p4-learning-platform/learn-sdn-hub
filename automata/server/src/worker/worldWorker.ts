@@ -12,7 +12,8 @@ import {
 import { MongoClient } from "mongodb";
 
 import { WorldRuntime } from "../world/WorldRuntime";
-import type { Store, WorldChanges } from "../store/Store";
+import type { PlayerRecord, Store, WorldChanges } from "../store/Store";
+import type { PlayerInfo } from "./messages";
 import { MongoStore } from "../store/MongoStore";
 import { PortStore } from "../store/PortStore";
 import type { FromWorker, ToWorker } from "./messages";
@@ -35,6 +36,12 @@ export interface WorldWorkerData {
 
 export class WorldWorker {
   private readonly runtimes = new Map<string, WorldRuntime>();
+  // joins waiting for the player's record, by session id; a leave before
+  // the record arrives cancels the join
+  private readonly joining = new Map<number, string>();
+  // the last write of each player's record, by world and user, so a quick
+  // re-entry reads what the last leave wrote
+  private readonly writes = new Map<string, Promise<void>>();
 
   constructor(
     private readonly output: WorkerOutput,
@@ -50,12 +57,10 @@ export class WorldWorker {
         void this.unload(message.worldId);
         break;
       case "join":
-        this.runtimes
-          .get(message.worldId)
-          ?.join(message.sessionId, message.player);
+        void this.join(message.worldId, message.sessionId, message.player);
         break;
       case "leave":
-        this.runtimes.get(message.worldId)?.leave(message.sessionId);
+        this.leave(message.worldId, message.sessionId);
         break;
       case "frame":
         this.frame(message.worldId, message.sessionId, message.frame);
@@ -72,8 +77,64 @@ export class WorldWorker {
     this.runtimes.clear();
   }
 
+  // waits for every record write started so far (for tests and shutdown)
+  async settled(): Promise<void> {
+    await Promise.all(this.writes.values());
+  }
+
   private post(message: FromWorker, transfer?: ArrayBuffer[]): void {
     this.output.postMessage(message, transfer);
+  }
+
+  // the player starts where they left (#204); without a record, or if it
+  // cannot be read, at the spawn
+  private async join(
+    worldId: string,
+    sessionId: number,
+    player: PlayerInfo,
+  ): Promise<void> {
+    if (!this.runtimes.has(worldId)) return;
+    this.joining.set(sessionId, worldId);
+    let stored: PlayerRecord | null = null;
+    try {
+      await this.writes.get(playerKey(worldId, player.userId));
+      stored = await this.store.getPlayer(worldId, player.userId);
+    } catch (err) {
+      console.error(
+        `[automata] world ${worldId}: reading a player failed:`,
+        err instanceof Error ? err.message : err,
+      );
+    }
+    if (this.joining.get(sessionId) !== worldId) return; // left meanwhile
+    this.joining.delete(sessionId);
+    this.runtimes.get(worldId)?.join(sessionId, player, stored);
+  }
+
+  private leave(worldId: string, sessionId: number): void {
+    if (this.joining.get(sessionId) === worldId) {
+      this.joining.delete(sessionId);
+      return;
+    }
+    const record = this.runtimes.get(worldId)?.leave(sessionId);
+    if (record) this.savePlayer(record);
+  }
+
+  // chained per player, so writes land in order
+  private savePlayer(record: PlayerRecord): void {
+    const key = playerKey(record.worldId, record.userId);
+    const earlier = this.writes.get(key) ?? Promise.resolve();
+    const write = earlier
+      .then(() => this.store.putPlayer(record))
+      .catch((err: unknown) =>
+        console.error(
+          `[automata] world ${record.worldId}: saving a player failed:`,
+          err instanceof Error ? err.message : err,
+        ),
+      )
+      .finally(() => {
+        if (this.writes.get(key) === write) this.writes.delete(key);
+      });
+    this.writes.set(key, write);
   }
 
   private async load(worldId: string): Promise<void> {
@@ -117,7 +178,16 @@ export class WorldWorker {
     if (runtime) {
       runtime.stop();
       this.runtimes.delete(worldId);
+      for (const [sessionId, joiningWorld] of this.joining) {
+        if (joiningWorld === worldId) this.joining.delete(sessionId);
+      }
 
+      for (const record of runtime.playerRecords()) this.savePlayer(record);
+      await Promise.all(
+        [...this.writes.entries()]
+          .filter(([key]) => key.startsWith(`${worldId}\n`))
+          .map(([, write]) => write),
+      );
       const lastActiveAt = runtime.lastActiveAt();
       if (lastActiveAt !== null) {
         try {
@@ -154,25 +224,35 @@ export class WorldWorker {
     this.post({ op: "updated", worldId, updateId, ok });
   }
 
-  // in-world frames arrive undecoded; anything but a client's Move (the
-  // only in-world message of Stage 1) breaks the protocol
+  // in-world frames arrive undecoded: a client's Move or in-world control
+  // (ReturnToSpawn); anything else breaks the protocol
   private frame(worldId: string, sessionId: number, frame: Uint8Array): void {
     const runtime = this.runtimes.get(worldId);
     if (!runtime) return;
 
     try {
       const message = decodeMessage(frame);
-      if (message.type !== "Move" || !isClientMessage(message)) {
+      if (!isClientMessage(message)) {
+        throw new ProtocolError(`${message.type} comes from the server`);
+      }
+      if (message.type === "Move") runtime.move(sessionId, message);
+      else if (message.type === "ReturnToSpawn") {
+        runtime.returnToSpawn(sessionId, message);
+      } else {
         throw new ProtocolError(
           `${message.type} is no in-world client message`,
         );
       }
-      runtime.move(sessionId, message);
     } catch (err) {
       if (!(err instanceof ProtocolError)) throw err;
       this.post({ op: "malformed", worldId, sessionId });
     }
   }
+}
+
+// ids never contain a line break (isId, user fields)
+function playerKey(worldId: string, userId: string): string {
+  return `${worldId}\n${userId}`;
 }
 
 function isWorldWorkerData(data: unknown): data is WorldWorkerData {

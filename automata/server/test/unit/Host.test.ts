@@ -8,6 +8,7 @@ import {
   type PlayerStates,
   type Welcome,
   encodeMessage,
+  createTerrain,
 } from "@learn-sdn-hub/automata-core";
 
 import type { LobbyLimits } from "../../src/config";
@@ -176,8 +177,32 @@ async function enter(peer: Peer, worldId: string): Promise<Welcome> {
   return welcome as Welcome;
 }
 
-function move(x: number, z: number): Uint8Array {
-  return encodeMessage({ type: "Move", seq: 1, x, y: 0, z, yaw: 0 });
+function move(x: number, z: number, y = 0): Uint8Array {
+  return encodeMessage({
+    type: "Move",
+    seq: 1,
+    correction: 0,
+    flags: 0,
+    x,
+    y,
+    z,
+    yaw: 0,
+  });
+}
+
+// the terrain of the fixtures' worlds, for moves the movement check accepts
+const terrain = createTerrain(
+  worldRecord("w1", "alice").settings,
+  worldRecord("w1", "alice").generatorVersion,
+);
+
+// a step of 0.4 m east of a pose, on the ground: short enough for the
+// speed budget right after the Welcome
+function stepFrom(pose: { x: number; y: number; z: number }) {
+  const x = pose.x + 102;
+  const y = terrain.findGround(x, pose.y + 8 * 256, pose.z);
+  if (y === null) throw new Error("no ground");
+  return { x, y, z: pose.z };
 }
 
 async function statesWhere(
@@ -312,15 +337,17 @@ describe("worlds", () => {
       displayName: "Bob",
     });
 
-    alice.send(move(3 * 256, -2 * 256));
+    const step = stepFrom(aliceWelcome);
+    alice.send(move(step.x, step.z, step.y));
     const states = await statesWhere(bob, (s) =>
-      s.entries.some((e) => e.playerId === aliceWelcome.playerId && e.x > 0),
+      s.entries.some(
+        (e) => e.playerId === aliceWelcome.playerId && e.x === step.x,
+      ),
     );
     expect(states.entries).toContainEqual({
       playerId: aliceWelcome.playerId,
-      x: 768,
-      y: 0,
-      z: -512,
+      flags: 0,
+      ...step,
       yaw: 0,
     });
   });
@@ -345,6 +372,7 @@ describe("worlds", () => {
         entries: [
           {
             playerId: carolWelcome.playerId,
+            flags: 0,
             x: carolWelcome.x,
             y: carolWelcome.y,
             z: carolWelcome.z,
@@ -419,6 +447,50 @@ describe("worlds", () => {
     const alice = await lobby("alice");
     alice.send(move(256, 256));
     await enter(alice, "w1");
+  });
+
+  it("refuses in-world control outside a world", async () => {
+    const alice = await lobby("alice");
+    const requestId = nextRequestId++;
+    alice.send(encodeMessage({ type: "ReturnToSpawn", requestId }));
+
+    expect(await alice.nextOf("Result")).toEqual({
+      type: "Result",
+      requestId,
+      code: "permission.denied",
+    });
+  });
+
+  it("passes in-world control to the world's worker (#210)", async () => {
+    const alice = await lobby("alice");
+    const welcome = await enter(alice, "w1");
+    const requestId = nextRequestId++;
+    alice.send(encodeMessage({ type: "ReturnToSpawn", requestId }));
+    await delay(20);
+    const step = stepFrom(welcome);
+    alice.send(move(step.x, step.z, step.y));
+
+    // answered by the world: the move cancelled the wait
+    expect(await alice.nextOf("Result")).toEqual({
+      type: "Result",
+      requestId,
+      code: "move.cancelled",
+    });
+  });
+
+  it("answers a move the check refuses with a correction (spec section 11)", async () => {
+    const alice = await lobby("alice");
+    const welcome = await enter(alice, "w1");
+    alice.send(move(welcome.x + 40 * 256, welcome.z, welcome.y));
+
+    expect(await alice.nextOf("PositionCorrection")).toEqual({
+      type: "PositionCorrection",
+      seq: 1,
+      correction: 1,
+      x: welcome.x,
+      y: welcome.y,
+      z: welcome.z,
+    });
   });
 
   it.each<[string, Uint8Array]>([

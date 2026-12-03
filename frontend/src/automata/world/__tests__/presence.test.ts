@@ -35,13 +35,14 @@ const welcome: Extract<WorldMessage, { type: "Welcome" }> = {
 };
 
 function states(
-  ...entries: { playerId: number; x: number; yaw?: number }[]
+  ...entries: { playerId: number; x: number; yaw?: number; flags?: number }[]
 ): WorldMessage {
   return {
     type: "PlayerStates",
     tick: 0,
-    entries: entries.map(({ playerId, x, yaw = 0 }) => ({
+    entries: entries.map(({ playerId, x, yaw = 0, flags = 0 }) => ({
       playerId,
+      flags,
       x: toWireMetres(x),
       y: 0,
       z: 0,
@@ -62,8 +63,17 @@ describe("Presence", () => {
     presence.receive(joined(2, "Ada"), 0);
     presence.receive(states({ playerId: 1, x: 5 }, { playerId: 2, x: 3 }), 0);
     expect(presence.sample(1000)).toEqual([
-      { playerId: 2, displayName: "Ada", x: 3, y: 0, z: 0, yaw: 0 },
+      { playerId: 2, displayName: "Ada", flags: 0, x: 3, y: 0, z: 0, yaw: 0 },
     ]);
+  });
+
+  it("gives the latest state's flags, so crouching shows at once (#208)", () => {
+    const presence = new Presence();
+    presence.receive(welcome, 0);
+    presence.receive(joined(2, "Ada"), 0);
+    presence.receive(states({ playerId: 2, x: 0 }), 0);
+    presence.receive(states({ playerId: 2, x: 1, flags: 1 }), 100);
+    expect(presence.sample(0)[0].flags).toBe(1);
   });
 
   it("interpolates between the states around now minus the delay", () => {

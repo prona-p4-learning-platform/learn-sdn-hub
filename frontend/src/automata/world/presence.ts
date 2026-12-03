@@ -28,10 +28,12 @@ export interface PlayerPose {
 export interface RemotePlayer extends PlayerPose {
   playerId: number;
   displayName: string;
+  flags: number; // Move flags: crouched, flying (the latest state's)
 }
 
 interface TimedPose extends PlayerPose {
   time: number; // ms, the receiver's clock
+  flags: number;
 }
 
 interface Tracked {
@@ -64,6 +66,7 @@ function poseOf(state: PlayerState, time: number): TimedPose {
     z: fromWireMetres(state.z),
     yaw: yawFromWire(state.yaw),
     time,
+    flags: state.flags,
   };
 }
 
@@ -148,6 +151,7 @@ export class Presence {
       result.push({
         playerId: player.playerId,
         displayName: player.displayName,
+        flags: player.poses[player.poses.length - 1].flags,
         ...interpolate(player.poses, time),
       });
     }

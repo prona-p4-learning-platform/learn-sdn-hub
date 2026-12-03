@@ -1,6 +1,7 @@
 import { type Collection, MongoClient } from "mongodb";
 
 import {
+  type PlayerRecord,
   type ProfileRecord,
   type Store,
   type WorldChanges,
@@ -14,6 +15,8 @@ import {
 
 type WorldDocument = Omit<WorldRecord, "worldId"> & { _id: string };
 type ProfileDocument = Omit<ProfileRecord, "userId"> & { _id: string };
+// keyed by (worldId, userId), with a unique index; _id is the driver's
+type PlayerDocument = PlayerRecord;
 
 function toWorld({ _id, ...rest }: WorldDocument): WorldRecord {
   return { worldId: _id, ...rest };
@@ -22,12 +25,14 @@ function toWorld({ _id, ...rest }: WorldDocument): WorldRecord {
 export class MongoStore implements Store {
   private readonly worlds: Collection<WorldDocument>;
   private readonly profiles: Collection<ProfileDocument>;
+  private readonly players: Collection<PlayerDocument>;
 
   // the driver connects on the first operation
   constructor(private readonly client: MongoClient) {
     const db = client.db();
     this.worlds = db.collection<WorldDocument>("automata_worlds");
     this.profiles = db.collection<ProfileDocument>("automata_profiles");
+    this.players = db.collection<PlayerDocument>("automata_players");
   }
 
   // connects first, so a wrong URL fails at startup, and creates the indexes
@@ -40,6 +45,10 @@ export class MongoStore implements Store {
       { key: { visibility: 1, deletedAt: 1 } },
       { key: { deletedAt: 1 } },
     ]);
+    await store.players.createIndex(
+      { worldId: 1, userId: 1 },
+      { unique: true },
+    );
     return store;
   }
 
@@ -60,6 +69,7 @@ export class MongoStore implements Store {
 
   async removeWorld(worldId: string): Promise<void> {
     await this.worlds.deleteOne({ _id: worldId });
+    await this.players.deleteMany({ worldId });
   }
 
   async worldsOfMember(userId: string): Promise<WorldRecord[]> {
@@ -111,6 +121,25 @@ export class MongoStore implements Store {
 
   async putProfile({ userId, ...rest }: ProfileRecord): Promise<void> {
     await this.profiles.replaceOne({ _id: userId }, rest, { upsert: true });
+  }
+
+  async getPlayer(
+    worldId: string,
+    userId: string,
+  ): Promise<PlayerRecord | null> {
+    const document = await this.players.findOne(
+      { worldId, userId },
+      { projection: { _id: 0 } },
+    );
+    return document;
+  }
+
+  async putPlayer(player: PlayerRecord): Promise<void> {
+    await this.players.replaceOne(
+      { worldId: player.worldId, userId: player.userId },
+      player,
+      { upsert: true },
+    );
   }
 
   async close(): Promise<void> {

@@ -1,6 +1,12 @@
 import type { MessagePort } from "node:worker_threads";
 
-import type { ProfileRecord, Store, WorldChanges, WorldRecord } from "./Store";
+import type {
+  PlayerRecord,
+  ProfileRecord,
+  Store,
+  WorldChanges,
+  WorldRecord,
+} from "./Store";
 
 // Without MongoDB, worlds live in the main thread's MemoryStore, which a
 // worker thread cannot see. PortStore gives the worker a Store whose calls
@@ -24,7 +30,9 @@ type Call =
   | { id: number; method: "deletedBefore"; cutoff: Date }
   | { id: number; method: "getProfile"; userId: string }
   | { id: number; method: "getProfiles"; userIds: readonly string[] }
-  | { id: number; method: "putProfile"; profile: ProfileRecord };
+  | { id: number; method: "putProfile"; profile: ProfileRecord }
+  | { id: number; method: "getPlayer"; worldId: string; userId: string }
+  | { id: number; method: "putPlayer"; player: PlayerRecord };
 
 // Omit applied to each member of a union
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
@@ -56,6 +64,10 @@ function perform(store: Store, call: Call): Promise<unknown> {
       return store.getProfiles(call.userIds);
     case "putProfile":
       return store.putProfile(call.profile);
+    case "getPlayer":
+      return store.getPlayer(call.worldId, call.userId);
+    case "putPlayer":
+      return store.putPlayer(call.player);
   }
 }
 
@@ -154,6 +166,18 @@ export class PortStore implements Store {
 
   async putProfile(profile: ProfileRecord): Promise<void> {
     await this.call({ method: "putProfile", profile });
+  }
+
+  getPlayer(worldId: string, userId: string): Promise<PlayerRecord | null> {
+    return this.call({
+      method: "getPlayer",
+      worldId,
+      userId,
+    }) as Promise<PlayerRecord | null>;
+  }
+
+  async putPlayer(player: PlayerRecord): Promise<void> {
+    await this.call({ method: "putPlayer", player });
   }
 
   close(): Promise<void> {

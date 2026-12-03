@@ -50,10 +50,18 @@ it("loads a world from MongoDB and records lastActiveAt on unload", async () => 
   });
 
   expect(
-    await pool.enter("missing", 1, { userId: "a", displayName: "A" }),
+    await pool.enter("missing", 1, {
+      userId: "a",
+      displayName: "A",
+      platformAdmin: false,
+    }),
   ).toBe("world.notFound");
   expect(
-    await pool.enter("mongo-w1", 1, { userId: "alice", displayName: "Alice" }),
+    await pool.enter("mongo-w1", 1, {
+      userId: "alice",
+      displayName: "Alice",
+      platformAdmin: false,
+    }),
   ).toBe("ok");
   await waitFor(() => types.includes("Welcome"), "Welcome");
 

@@ -1,14 +1,20 @@
 // The other players as boxes (shaders/presence.wgsl), one instance each.
 // Positions come relative to the camera (#91).
 
-import type { RemotePlayer } from "../../world/presence";
+import {
+  CROUCH_HEIGHT,
+  HEIGHT,
+  MOVE_FLAGS,
+} from "@learn-sdn-hub/automata-core";
+
+import { POSITION_SCALE, type RemotePlayer } from "../../world/presence";
 import type { Camera } from "../camera";
 import { DEPTH_FORMAT } from "../depth";
 import type { FrameInfo, RenderLayer } from "../Renderer";
 import shaderSource from "../shaders/presence.wgsl?raw";
 
 const UNIFORM_SIZE = 64;
-const INSTANCE_FLOATS = 8; // offset (xyz, yaw), colour (rgba)
+const INSTANCE_FLOATS = 8; // offset (xyz, yaw), colour (rgb), height
 
 // a unit cube as 12 triangles: position and normal per vertex
 function cube(): Float32Array {
@@ -169,7 +175,10 @@ export class PresenceLayer implements RenderLayer {
           r,
           g,
           b,
-          1,
+          // crouching players are lower (#208)
+          ((player.flags & MOVE_FLAGS.crouched) !== 0
+            ? CROUCH_HEIGHT
+            : HEIGHT) / POSITION_SCALE,
         ],
         i * INSTANCE_FLOATS,
       );

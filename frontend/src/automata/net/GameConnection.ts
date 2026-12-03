@@ -24,6 +24,7 @@ import {
   type PlayerJoined,
   type PlayerLeft,
   type PlayerStates,
+  type PositionCorrection,
   ProtocolError,
   type ReasonCode,
   type Result,
@@ -76,7 +77,8 @@ export interface Failed {
 
 export type Reply = Result | WorldList | Failed;
 
-export type WorldMessage = Welcome | PlayerStates | PlayerJoined | PlayerLeft;
+export type WorldMessage =
+  Welcome | PlayerStates | PlayerJoined | PlayerLeft | PositionCorrection;
 
 export type ConnectionState =
   | { status: "connecting" }
@@ -283,7 +285,8 @@ export class GameConnection {
     });
   }
 
-  // 20 Hz while moving (Stage 1 Task 7 Step 3); only inside a world
+  // 20 Hz while moving (Stage 1 Task 7 Step 3), with the last correction
+  // seen and the body's flags (spec section 11); only inside a world
   sendMove(move: Omit<Move, "type" | "seq">): void {
     if (this.phaseValue !== "world") return;
     const seq = this.nextMoveSeq;
@@ -382,6 +385,7 @@ export class GameConnection {
       case "PlayerStates":
       case "PlayerJoined":
       case "PlayerLeft":
+      case "PositionCorrection":
         if (this.phaseValue === "world") this.worldListeners.emit(message);
         return;
       default:

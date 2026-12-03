@@ -6,8 +6,12 @@ import type {
   WorldSettings,
 } from "@learn-sdn-hub/automata-core";
 
+import type { PlayerRecord } from "./players";
+
+export type { PlayerRecord } from "./players";
+
 // Persistence of the world server (spec section 8.4, #169): world metadata
-// (spec section 8.3) and profiles.
+// (spec section 8.3), profiles, and players per world.
 //
 // Write ownership (#175): the main thread writes the metadata of worlds that
 // are not loaded; a loaded world's worker writes everything of that world
@@ -81,7 +85,8 @@ export interface Store {
   insertWorld(world: WorldRecord): Promise<void>;
   // fields given as undefined stay; an unknown world is ignored
   updateWorld(worldId: string, changes: WorldChanges): Promise<void>;
-  // deletes the world for good (the purge, #44); an unknown world is ignored
+  // deletes the world for good, with its players (the purge, #44); an
+  // unknown world is ignored
   removeWorld(worldId: string): Promise<void>;
 
   // worlds the user is a member of, deleted ones included
@@ -98,6 +103,11 @@ export interface Store {
   getProfiles(userIds: readonly string[]): Promise<ProfileRecord[]>;
   // inserts or replaces
   putProfile(profile: ProfileRecord): Promise<void>;
+
+  // a player in a world (#204); null before their first visit ends
+  getPlayer(worldId: string, userId: string): Promise<PlayerRecord | null>;
+  // inserts or replaces
+  putPlayer(player: PlayerRecord): Promise<void>;
 
   close(): Promise<void>;
 }

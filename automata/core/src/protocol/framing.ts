@@ -45,13 +45,23 @@ export const Tag = {
   QuitWorld: 0x23,
   GetWorld: 0x24,
 
+  // in world, control (0x30-0x3F): the backend and the world server's host
+  // hand these to the session's world worker undecoded, like binary frames
+  ReturnToSpawn: 0x30,
+
   // in world, binary
   Welcome: 0x40,
   Move: 0x41,
   PlayerStates: 0x42,
   PlayerJoined: 0x43,
   PlayerLeft: 0x44,
+  PositionCorrection: 0x45,
 } as const;
+
+// in-world control tags, for routing
+export function isWorldControlTag(tag: number): boolean {
+  return tag >= 0x30 && tag <= 0x3f;
+}
 
 export type MessageType = keyof typeof Tag;
 

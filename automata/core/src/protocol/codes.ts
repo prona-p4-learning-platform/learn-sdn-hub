@@ -30,6 +30,9 @@ export const REASON_CODES = [
   "member.notFound", // no member, or for Unban no banned user, with this memberId
   "member.notAdmin", // ownership goes only to a world admin (#44)
   "invite.limit", // the world already has 50 active invite codes (#191)
+
+  // in world
+  "move.cancelled", // ReturnToSpawn: the player moved while waiting (#210)
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

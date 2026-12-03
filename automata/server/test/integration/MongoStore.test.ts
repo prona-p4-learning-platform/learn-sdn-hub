@@ -20,6 +20,7 @@ beforeEach(async () => {
   stores = [];
   await client.db().collection("automata_worlds").deleteMany({});
   await client.db().collection("automata_profiles").deleteMany({});
+  await client.db().collection("automata_players").deleteMany({});
 });
 
 afterEach(async () => {
@@ -78,6 +79,34 @@ describe("MongoStore", () => {
         .collection("automata_profiles")
         .findOne({ _id: "alice" } as object),
     ).toEqual({ _id: "alice", displayName: "Alice" });
+  });
+
+  it("keeps players in automata_players, unique per world and user", async () => {
+    const store = await makeStore();
+    const player = {
+      worldId: "w1",
+      userId: "alice",
+      x: 1,
+      y: 2,
+      z: 3,
+      yaw: 4,
+      updatedAt: new Date("2026-12-03T12:00:00Z"),
+    };
+    await store.putPlayer(player);
+    await store.putPlayer({ ...player, x: 5 });
+
+    const players = client.db().collection("automata_players");
+    expect(await players.countDocuments({})).toBe(1);
+    const indexes = await players.indexes();
+    expect(indexes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          key: { worldId: 1, userId: 1 },
+          unique: true,
+        }),
+      ]),
+    );
+    await expect(players.insertOne({ ...player, x: 9 })).rejects.toThrow();
   });
 
   it("reads what another client wrote (each worker has its own, #175)", async () => {

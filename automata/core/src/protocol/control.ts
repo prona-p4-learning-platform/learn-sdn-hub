@@ -241,6 +241,16 @@ export interface GetWorld {
   worldId: string;
 }
 
+// --- in world -----------------------------------------------------------------
+
+// asks to be moved to the spawn (#210); the server answers ok once the
+// player has stood still for 10 s and moves them with a PositionCorrection,
+// or move.cancelled if they move before
+export interface ReturnToSpawn {
+  type: "ReturnToSpawn";
+  requestId: number;
+}
+
 export type ControlMessage =
   | Hello
   | Notice
@@ -265,7 +275,8 @@ export type ControlMessage =
   | RestoreWorld
   | SetDisplayName
   | QuitWorld
-  | GetWorld;
+  | GetWorld
+  | ReturnToSpawn;
 
 export type ControlType = ControlMessage["type"];
 
@@ -577,6 +588,11 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
 
   QuitWorld: worldRequest("QuitWorld"),
   GetWorld: worldRequest("GetWorld"),
+
+  ReturnToSpawn: (value) =>
+    isRecord(value) && isRequestId(value.requestId)
+      ? { type: "ReturnToSpawn", requestId: value.requestId }
+      : null,
 };
 
 function guardFor(

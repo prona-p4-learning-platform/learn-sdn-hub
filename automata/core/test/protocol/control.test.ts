@@ -123,6 +123,7 @@ const examples: ControlMessage[] = [
   { type: "SetDisplayName", requestId: 22, name: "Jürgen Müßig" },
   { type: "QuitWorld", requestId: 23, worldId: "w1" },
   { type: "GetWorld", requestId: 24, worldId: "w1" },
+  { type: "ReturnToSpawn", requestId: 25 },
 ];
 
 // optional top-level fields; every other field is required
@@ -490,8 +491,30 @@ describe("control messages", () => {
         isClientMessage({ type: "Result", requestId: 1, code: "ok" }),
       ).toBe(false);
       expect(
-        isClientMessage({ type: "Move", seq: 0, x: 0, y: 0, z: 0, yaw: 0 }),
+        isClientMessage({
+          type: "Move",
+          seq: 0,
+          correction: 0,
+          flags: 0,
+          x: 0,
+          y: 0,
+          z: 0,
+          yaw: 0,
+        }),
       ).toBe(true);
+      expect(
+        isServerMessage({
+          type: "PositionCorrection",
+          seq: 0,
+          correction: 1,
+          x: 0,
+          y: 0,
+          z: 0,
+        }),
+      ).toBe(true);
+      expect(isClientMessage({ type: "ReturnToSpawn", requestId: 1 })).toBe(
+        true,
+      );
       expect(isServerMessage({ type: "PlayerLeft", playerId: 1 })).toBe(true);
       expect(isClientMessage({ type: "PlayerLeft", playerId: 1 })).toBe(false);
     });

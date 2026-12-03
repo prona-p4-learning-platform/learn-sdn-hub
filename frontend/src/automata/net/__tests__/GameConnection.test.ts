@@ -57,7 +57,7 @@ function welcome(worldId: string, playerId = 7): Message {
 const states: Message = {
   type: "PlayerStates",
   tick: 2,
-  entries: [{ playerId: 3, x: 256, y: 0, z: 0, yaw: 0 }],
+  entries: [{ playerId: 3, flags: 0, x: 256, y: 0, z: 0, yaw: 0 }],
 };
 
 beforeEach(() => {
@@ -278,15 +278,47 @@ describe("GameConnection in-world frames", () => {
     const game = connection();
     game.connect();
     const socket = greet();
-    game.sendMove({ x: 1, y: 0, z: 0, yaw: 0 });
+    const at = (x: number) => ({
+      correction: 0,
+      flags: 0,
+      x,
+      y: 0,
+      z: 0,
+      yaw: 0,
+    });
+    game.sendMove(at(1));
     expect(socket.messages()).toHaveLength(1); // Hello only
 
     void game.request({ type: "EnterWorld", worldId: "w1" });
     socket.receive(welcome("w1"));
-    game.sendMove({ x: 1, y: 0, z: 0, yaw: 0 });
-    game.sendMove({ x: 2, y: 0, z: 0, yaw: 0 });
+    game.sendMove(at(1));
+    game.sendMove({ ...at(2), correction: 3, flags: 1 });
     const moves = socket.messages().filter((m) => m.type === "Move");
     expect(moves.map((m) => m.type === "Move" && m.seq)).toEqual([1, 2]);
+    expect(moves[1]).toEqual(
+      expect.objectContaining({ correction: 3, flags: 1, x: 2 }),
+    );
+  });
+
+  it("passes PositionCorrection on only inside a world (spec section 11)", () => {
+    const game = connection();
+    const seen: string[] = [];
+    game.onWorldMessage((message) => seen.push(message.type));
+    game.connect();
+    const socket = greet();
+    const correction: Message = {
+      type: "PositionCorrection",
+      seq: 4,
+      correction: 1,
+      x: 0,
+      y: 0,
+      z: 0,
+    };
+    socket.receive(correction);
+    void game.request({ type: "EnterWorld", worldId: "w1" });
+    socket.receive(welcome("w1"));
+    socket.receive(correction);
+    expect(seen).toEqual(["Welcome", "PositionCorrection"]);
   });
 });
 

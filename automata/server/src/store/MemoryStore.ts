@@ -1,4 +1,5 @@
 import {
+  type PlayerRecord,
   type ProfileRecord,
   type Store,
   type WorldChanges,
@@ -12,6 +13,7 @@ import {
 export class MemoryStore implements Store {
   private readonly worlds = new Map<string, WorldRecord>();
   private readonly profiles = new Map<string, ProfileRecord>();
+  private readonly players = new Map<string, PlayerRecord>(); // by playerKey
 
   getWorld(worldId: string): Promise<WorldRecord | null> {
     const world = this.worlds.get(worldId);
@@ -36,6 +38,9 @@ export class MemoryStore implements Store {
 
   removeWorld(worldId: string): Promise<void> {
     this.worlds.delete(worldId);
+    for (const [key, player] of this.players) {
+      if (player.worldId === worldId) this.players.delete(key);
+    }
     return Promise.resolve();
   }
 
@@ -84,6 +89,19 @@ export class MemoryStore implements Store {
     return Promise.resolve();
   }
 
+  getPlayer(worldId: string, userId: string): Promise<PlayerRecord | null> {
+    const player = this.players.get(playerKey(worldId, userId));
+    return Promise.resolve(player ? structuredClone(player) : null);
+  }
+
+  putPlayer(player: PlayerRecord): Promise<void> {
+    this.players.set(
+      playerKey(player.worldId, player.userId),
+      structuredClone(player),
+    );
+    return Promise.resolve();
+  }
+
   close(): Promise<void> {
     return Promise.resolve();
   }
@@ -95,4 +113,9 @@ export class MemoryStore implements Store {
       [...this.worlds.values()].filter(matches).map((w) => structuredClone(w)),
     );
   }
+}
+
+// ids never contain a line break (isId, user fields)
+function playerKey(worldId: string, userId: string): string {
+  return `${worldId}\n${userId}`;
 }

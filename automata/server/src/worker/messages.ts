@@ -9,6 +9,7 @@ import type { WorldChanges } from "../store/Store";
 export interface PlayerInfo {
   userId: string; // platform user id (#179); never sent to other players
   displayName: string;
+  platformAdmin: boolean; // may fly (#212)
 }
 
 export type LoadOutcome = "ok" | "world.notFound" | "server.unavailable";

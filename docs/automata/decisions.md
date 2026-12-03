@@ -1128,13 +1128,65 @@ Implemented this way in Stage 2 Task 5.
   - 174–230 chunks with 370–480 k triangles and 580–940 object instances were drawn;
   - 28–36 fps. That frame rate says nothing about a GPU; the integrated-GPU number comes with Task 8.
 
+## 2026-12-03 — Stage 2 Task 6: movement
+
+Stage 2 Task 6 brought movement (#207–#213): core's physics predicts on the client and checks on the server against the same terrain and colliders, players come back where they left (#204), and the in-world menu returns them to the spawn (#210).
+
+### Proposed, awaiting confirmation
+
+Implemented this way in Stage 2 Task 6.
+
+- **The body.** 0.3 m radius, 1.8 m tall standing and 1.2 m crouched, in 1/256 m.
+  - It is sampled at nine columns, every 0.4 m up to the head.
+  - It moves in 16 ms sub-steps of at most 0.25 m, each axis on its own, so walls slide.
+  - Round colliders (trunks, rock formations) are glided round, leaning 14° outwards, instead of stopping a body that walks straight at them.
+  - Slopes are judged by the density gradient over ±0.25 m. Over 45° the body slides down at 4 m/s, and can't walk up (#209).
+- **Speeds and feel** as planned:
+  - walk 5, sprint 8, crouch 2.5, wade 3, swim 2 or 3 sprinting, fly 16 or 48 m/s;
+  - full speed in 0.1 s, 30 % steering in the air;
+  - a jump apex of 1.25 m, gravity 20 m/s², terminal speed 50 m/s;
+  - a 0.5 m step.
+- **The server's check** (tolerances as in the plan's Task 6):
+  - **Speed slack:** the 0.5 m is a debt later moves pay back, not a per-move allowance (which would add 10 m/s at 20 Hz).
+  - **Corrections:** a correction restarts the ballistic curve at rest from the corrected point but keeps the last ground, so collecting corrections never lifts the rising limit.
+  - **Correction counter:** moves sent before the client saw a correction are dropped.
+  - **Logging:** every refused move is logged with its rule, at most once a second per player, without names.
+  - **Cost:** 8 µs per move on a generated world (512 cached blocks); the client's prediction costs 10 µs per 16 ms frame.
+- **Platform admins fly (#212)** with F. The server skips collision and the movement rules for them, but keeps the bounds and a cap of 1.25 × 48 m/s horizontally and vertically; anyone else's fly flag is ignored.
+- **Others see crouching:** `Move` and `PlayerState` carry flags (crouched, flying), and others draw a crouching player 1.2 m tall.
+- **Return to spawn (#210)** is the first in-world control message (tag 0x30). The Host passes tags 0x30–0x3F to the world's worker undecoded, and answers `permission.denied` outside a world.
+  - The server answers `ok` after 10 s of standing still, and moves the player with a `PositionCorrection`.
+  - Moving more than 0.25 m answers `move.cancelled`, as does a second request; turning on the spot doesn't.
+  - The menu shows a countdown.
+- **Player records (#204)** live in `automata_players`, unique per world and user. They hold the pose (Task 7 adds the explored area).
+  - The worker reads the record before the join, and a leave meanwhile cancels the join.
+  - It writes the record on leave and on unload, chained per player, so a quick re-entry reads the last write.
+  - A stored pose off the world or in rock falls back to the spawn.
+  - Purging a world removes its players.
+- **Development builds** expose movement state, facing helpers and terrain lookups on `window.automataDebug`, for the scripted check; there is no teleport any more, since every move goes through the check.
+
+### Found in the browser check
+
+- **Cave entrances can trap a player.** The planned entrance spirals can be walked down, but not back up their top joint. Where two inclined tunnels meet, the next tunnel's rounded end gives a lower floor that ends abruptly, a lip of about 60° (43° on the lattice). Return to spawn gets a stuck player out. The proposed fix is a generator change, still within generator version 1: planned entrances become walkable both ways, pinned by a core test that walks every planned system of 8 seeds. It will be its own commit before Task 7.
+- **The edge guard** is covered by the core tests only. The nearest drop steep enough near the spawn of seed 42 is 470 m away in the highlands, and the scripted walk there was blocked on the way.
+- **One unexplained correction:** one `speed` correction at the spawn in an earlier run; the per-correction log will show more in Task 8's runs.
+- **Name labels show through rock.** They are an overlay from Stage 1; Stage 3 Task 10's area of interest is where hiding them belongs.
+
+### Open questions
+
+94. **Teachers reaching students.** Flying is capped at 1.25 × 48 m/s, so a teacher crossing a 3 km world waits about a minute. Should platform admins get a "go to player" (it would need its own server check)? Decided before Stage 3 Task 10.
+
 ## Where things stand (end of 2026-12-03)
 
 The design is complete and the plan is rewritten. Every open question up to 91 is answered; #162–#176 record the technical decisions of the rewrite.
 
 1. **Review the new spec and plans:** [`docs/superpowers/specs/2026-12-02-automata-design.md`](../superpowers/specs/2026-12-02-automata-design.md) and the six `2026-12-02-automata-stage-*.md` plans. The schedule in spec section 22 is a proposal.
 2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`) is finished and reviewed. Tasks 1–7 built the workspaces, protocol in core, game assignment type with loader validation, access check and WebSocket proxy, world server with worker pool, stores and presence, lobby with worlds, invite codes and moderation, frontend with Vitest, string table, connection, main menu and dialogs, presence view with an in-world moderation menu, and lab sheet drawer (#165's check passed; #177, #179–#195); #171 is raised as [issue 457](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/457). Task 8 brought CI jobs and path filters for `automata/**`, frontend and all-in-one images from the repository root, the `automata-server` image and compose service, AGENTS.md and README (#196–#199); both workflows ran the new jobs on `2446896` and passed. Task 9 verified it end to end: all gates pass in the four workspaces, the manual check passed every item of the plan, the gap it found is fixed (#201), and README documents the local run. Stage 1's review comment (gates, manual check, screenshots, AI usage) is posted on [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), from the comparison of `ba44ee3` to `3b5e643` (#200); later stages are reviewed the same way, on the feature branch (#202).
-3. **Stage 2** (`2026-12-02-automata-stage-2-world.md`, target 2027-01-17) is next. Its plan is refined to step level (#176), with the world centre and spawn, position across visits, object collision and the biome distance bound decided (#203–#206), and movement settled (#207–#213: unlimited sprint, crouching with an edge guard, no climbing, return to spawn, hold or toggle, fly mode for platform admins, snappy feel). It is implemented task by task on the feature branch (#202). Traversal gear stays open until Stage 4 (open question 93).
+3. **Stage 2** (`2026-12-02-automata-stage-2-world.md`, target 2027-01-17) is next. Its plan is refined to step level (#176), with the world centre and spawn, position across visits, object collision and the biome distance bound decided (#203–#206), and movement settled (#207–#213: unlimited sprint, crouching with an edge guard, no climbing, return to spawn, hold or toggle, fly mode for platform admins, snappy feel). It is implemented task by task on the feature branch (#202). Done:
+   - Tasks 1–4: math, terrain, chunks and meshing, deposits, objects and ruins;
+   - Task 5: terrain streaming and rendering in the browser;
+   - Task 6: movement, swimming, the server's movement check, stored positions and return to spawn.
+   Next, a generator fix that makes planned cave entrances walkable both ways (2026-12-03 Task 6 entry), then Task 7 (map, minimap, explored area, settings) and Task 8 (verification). The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93); open question 94 (teachers reaching students) until Stage 3 Task 10.
 4. **Still open from Stage 1**, not blocking Stage 2. Two hardening notes from the Stage 1 review: a cap on queued lobby requests per session in the world server's `Host.ts`, and `maxPayload` on the proxy's upstream socket (`GameHandler.ts`). Proposed and awaiting confirmation: how the proxy answers a failing access check (2026-12-02 Task 4 entry), the world server's wire details (2026-12-02 Task 5 entry), the lobby's wire details (2026-12-03 Task 6 entry), the frontend's details (2026-12-03 Task 7 entry: reconnecting, client codes, position conventions, presence, dialog defaults, a retrying tab taking over, the lab sheet's advice for fast mice) and the details of CI, images and compose (2026-12-03 Task 8 entry). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
 
 - **Re-checking numbers:** the reference factories (catalogue section 9) and the belt and pipe tables (section 6) come from a throwaway recipe model outside the repo. When a recipe, a machine rate or a phase quantity changes, re-check them from the recipe tables in section 4; from Stage 4 on, core tests do this (Stage 4 Task 1).

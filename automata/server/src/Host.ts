@@ -10,6 +10,7 @@ import {
   isClientMessage,
   isControlTag,
   isName,
+  isWorldControlTag,
 } from "@learn-sdn-hub/automata-core";
 
 import type { LobbyLimits } from "./config";
@@ -33,7 +34,8 @@ import { tokenMatches } from "./token";
 // malformed or wrongly signed hello closes with 4401, without a Notice,
 // since the peer is not authenticated. After it come the browser's frames,
 // all binary: Hello first, then lobby requests, answered by the Lobby, and
-// in-world frames, passed undecoded to the world's worker.
+// in-world frames (binary messages and in-world control, tags 0x30-0x3F),
+// passed undecoded to the world's worker.
 //
 // One session per user (#181): a newer session replaces the older one,
 // which gets Notice{session.replaced} and closes with 4409. A session that
@@ -321,17 +323,20 @@ export class Host implements PoolSink, LobbySessions {
     const bytes = bytesOf(data);
 
     // in-world frames go to the world's worker undecoded; outside a world
-    // they are late moves and dropped
-    if (
-      isBinary &&
-      session.greeted &&
-      bytes.length > 0 &&
-      !isControlTag(bytes[0])
-    ) {
-      if (session.worldId !== null) {
-        this.pool.forward(session.worldId, session.id, bytes);
+    // binary ones are late moves and dropped, and in-world control is
+    // decoded below and refused
+    if (isBinary && session.greeted && bytes.length > 0) {
+      const tag = bytes[0];
+      if (!isControlTag(tag)) {
+        if (session.worldId !== null) {
+          this.pool.forward(session.worldId, session.id, bytes);
+        }
+        return;
       }
-      return;
+      if (isWorldControlTag(tag) && session.worldId !== null) {
+        this.pool.forward(session.worldId, session.id, bytes);
+        return;
+      }
     }
 
     let message: Message;
@@ -419,6 +424,11 @@ export class Host implements PoolSink, LobbySessions {
     if (message.type === "LeaveWorld") {
       this.leaveWorld(session);
       this.result(session, message.requestId, "ok");
+      return;
+    }
+    // in-world control outside a world (inside, it went to the worker)
+    if (message.type === "ReturnToSpawn") {
+      this.result(session, message.requestId, "permission.denied");
       return;
     }
     const caller: Caller = {

@@ -2,6 +2,8 @@ import {
   type Message,
   decodeMessage,
   encodeMessage,
+  type Welcome,
+  createTerrain,
 } from "@learn-sdn-hub/automata-core";
 
 import {
@@ -23,8 +25,8 @@ import { inProcessWorkers } from "./helpers/inProcessWorkers";
 // after the idle timeout; #175: a loaded world's worker writes its metadata;
 // #183: the loaded-world cap
 
-const alice = { userId: "alice", displayName: "Alice" };
-const bob = { userId: "bob", displayName: "Bob" };
+const alice = { userId: "alice", displayName: "Alice", platformAdmin: false };
+const bob = { userId: "bob", displayName: "Bob", platformAdmin: false };
 const IDLE_MS = 60_000;
 
 // a worker the test drives by hand; by default it answers load and unload
@@ -562,17 +564,32 @@ describe("with a worker thread", () => {
       "Welcome",
     );
 
+    // a step the movement check accepts: 0.4 m along the ground
+    const welcome = delivered.find((d) => d.message.type === "Welcome")
+      ?.message as Welcome;
+    const terrain = createTerrain(welcome.settings, welcome.generatorVersion);
+    const x = welcome.x + 102;
+    const y = terrain.findGround(x, welcome.y + 8 * 256, welcome.z) ?? 0;
     pool.forward(
       "w1",
       1,
-      encodeMessage({ type: "Move", seq: 1, x: 512, y: 0, z: 256, yaw: 0 }),
+      encodeMessage({
+        type: "Move",
+        seq: 1,
+        correction: 0,
+        flags: 0,
+        x,
+        y,
+        z: welcome.z,
+        yaw: 0,
+      }),
     );
     await waitFor(
       () =>
         delivered.some(
           (d) =>
             d.message.type === "PlayerStates" &&
-            d.message.entries.some((e) => e.x === 512 && e.z === 256),
+            d.message.entries.some((e) => e.x === x && e.y === y),
         ),
       "PlayerStates with the move",
     );
@@ -587,5 +604,9 @@ describe("with a worker thread", () => {
     await waitFor(() => !pool.isLoaded("w1"), "the idle unload");
     const world = await store.getWorld("w1");
     expect(world?.lastActiveAt.getTime()).toBeGreaterThan(createdAt.getTime());
+    // and the player's record, for the next visit (#204)
+    expect(await store.getPlayer("w1", "alice")).toEqual(
+      expect.objectContaining({ x, y, z: welcome.z }),
+    );
   }, 15_000);
 });

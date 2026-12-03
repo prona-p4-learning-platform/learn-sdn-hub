@@ -1,16 +1,16 @@
 // Inside a world: the terrain streamed by the terrain workers (spec section
 // 10, B7), water, world objects and ruins, the sky of the day cycle (#100),
 // the other players as boxes with their display names, first-person
-// controls and Move at 20 Hz. Until Stage 2 Task 6 brings movement, the
-// player stands on the ground under them. The renderer lives behind the
-// canvas ref and is never created in tests (jsdom has no WebGPU).
+// controls with movement predicted by core's physics and Move at 20 Hz
+// (spec section 11). The renderer lives behind the canvas ref and is never
+// created in tests (jsdom has no WebGPU).
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Paper, Typography } from "@mui/material";
 
 import { type Welcome, createTerrain } from "@learn-sdn-hub/automata-core";
 
-import { Camera, EYE_HEIGHT } from "../render/camera";
+import { Camera } from "../render/camera";
 import { ChunkManager } from "../render/ChunkManager";
 import { FrameUniforms } from "../render/frameUniforms";
 import { frustumPlanes } from "../render/frustum";
@@ -29,11 +29,11 @@ import { NameLabels } from "../render/labels";
 import { PresenceLayer } from "../render/layers/PresenceLayer";
 import { Renderer } from "../render/Renderer";
 import { FirstPersonControls } from "../input/FirstPersonControls";
-import type { GameConnection } from "../net/GameConnection";
+import type { AnswerCode, GameConnection } from "../net/GameConnection";
+import { PlayerMovement, moveInput } from "../world/movement";
 import {
   type Presence,
-  fromWireMetres,
-  toWireMetres,
+  type RemotePlayer,
   yawFromWire,
   yawToWire,
 } from "../world/presence";
@@ -59,15 +59,34 @@ export interface WorldStats {
   chunksMeshed: number;
   pending: number;
   selfTest: string[] | null;
+  corrections: number; // PositionCorrections received
 }
 
+// development builds only, for manual and scripted checks; movement itself
+// goes through the server's check like every player's
 interface WorldDebug {
   stats: WorldStats;
-  teleport: (x: number, z: number) => void;
   setDayOffset: (ms: number) => void;
+  face: (x: number, z: number) => void; // turns towards a point
+  pose: () => {
+    x: number;
+    y: number;
+    z: number;
+    grounded: boolean;
+    crouched: boolean;
+    swimming: boolean;
+    wading: boolean;
+    flying: boolean;
+    v: number[];
+    wanted: unknown;
+  };
+  spawn: number[];
   mouths: number[][];
   pond: number[];
   deposits: number[][];
+  heightAt: (x: number, z: number) => number; // the surface, metres
+  objectsNear: (kind: number, radius: number) => number[][]; // [x, z]
+  others: () => RemotePlayer[];
 }
 
 interface WorldViewProps {
@@ -98,6 +117,11 @@ export default function WorldView({
   const [gpuError, setGpuError] = useState<GpuError | null>(null);
   const [locked, setLocked] = useState(false);
   const [loading, setLoading] = useState(true);
+
+  const returnToSpawn = useCallback(async (): Promise<AnswerCode> => {
+    const reply = await connection.request({ type: "ReturnToSpawn" });
+    return reply.type === "WorldList" ? "protocol.malformed" : reply.code;
+  }, [connection]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -167,17 +191,20 @@ export default function WorldView({
         new WaterLayer(device, gpu.format, camera, frameUniforms, chunks),
       );
       const labels = new NameLabels(labelLayer);
-      const controls = new FirstPersonControls(canvas, setLocked);
-      controls.reset({
-        x: fromWireMetres(welcome.x),
-        y: fromWireMetres(welcome.y),
-        z: fromWireMetres(welcome.z),
-        yaw: yawFromWire(welcome.yaw),
-      });
+      const controls = new FirstPersonControls(
+        canvas,
+        setLocked,
+        isPlatformAdmin,
+      );
+      controls.face(yawFromWire(welcome.yaw));
 
-      // the same terrain as the workers' and the server's (spec section 9),
-      // for the ground under the player until Task 6's movement
+      // the same terrain as the workers' and the server's (spec section 9):
+      // movement is predicted against it and checked by the server
       const terrain = createTerrain(welcome.settings, welcome.generatorVersion);
+      const movement = new PlayerMovement(terrain, welcome);
+      const offWorld = connection.onWorldMessage((message) => {
+        if (message.type === "PositionCorrection") movement.correct(message);
+      });
       const welcomedAt = performance.now();
       const stats: WorldStats = {
         fps: 0,
@@ -189,25 +216,53 @@ export default function WorldView({
         chunksMeshed: 0,
         pending: 0,
         selfTest: null,
+        corrections: 0,
       };
-      // development builds only: numbers for the review comment, and
-      // shortcuts for the manual check (no movement check before Task 6)
       let dayOffsetMs = 0;
       if (import.meta.env.DEV) {
         (window as unknown as { automataDebug?: WorldDebug }).automataDebug = {
           stats,
-          teleport: (x: number, z: number) => {
-            controls.x = x;
-            controls.z = z;
-            controls.y =
-              terrain.surfaceHeightQ(Math.floor(x), Math.floor(z)) / 65_536 + 2;
-          },
           setDayOffset: (ms: number) => (dayOffsetMs = ms),
+          face: (x: number, z: number) =>
+            controls.face(Math.atan2(x - movement.x, -(z - movement.z))),
+          pose: () => {
+            const body = movement.state;
+            return {
+              x: movement.x,
+              y: movement.y,
+              z: movement.z,
+              grounded: body.grounded,
+              crouched: body.crouched,
+              swimming: body.swimming,
+              wading: body.wading,
+              flying: body.flying,
+              v: [body.vx, body.vy, body.vz],
+              wanted: controls.wanted(),
+            };
+          },
+          spawn: [terrain.spawn.x / 256, terrain.spawn.z / 256],
           mouths: terrain.caves.planned.map((c) => [c.mouthX, c.mouthZ]),
           pond: [terrain.plan.pondX, terrain.plan.pondZ],
           deposits: terrain.generation
             .spawnDeposits()
             .map((d) => [d.kind, d.x, d.z]),
+          heightAt: (x: number, z: number) =>
+            terrain.surfaceHeightQ(Math.floor(x), Math.floor(z)) / 65_536,
+          objectsNear: (kind: number, radius: number) => {
+            const rx = terrain.regionOf(Math.floor(movement.x));
+            const rz = terrain.regionOf(Math.floor(movement.z));
+            const found: number[][] = [];
+            for (let dx = -1; dx <= 1; dx++) {
+              for (let dz = -1; dz <= 1; dz++) {
+                for (const o of terrain.objectsIn(rx + dx, rz + dz)) {
+                  const d = Math.hypot(o.x - movement.x, o.z - movement.z);
+                  if (o.kind === kind && d <= radius) found.push([o.x, o.z, d]);
+                }
+              }
+            }
+            return found.sort((a, b) => a[2] - b[2]);
+          },
+          others: () => presence.sample(performance.now()),
         };
         void pool.ready.then((selfTest) => (stats.selfTest = selfTest));
       }
@@ -220,22 +275,14 @@ export default function WorldView({
       let fpsFrames = 0;
       let waiting = true;
       renderer.onFrame = (frame) => {
-        const seconds =
-          lastTime === null ? 0 : Math.min((frame.time - lastTime) / 1000, 0.1);
+        const frameMs = lastTime === null ? 0 : frame.time - lastTime;
         lastTime = frame.time;
-        if (!waiting) controls.update(seconds);
+        // the player waits until the ground around them is loaded
+        if (!waiting) movement.step(moveInput(controls.wanted()), frameMs);
 
-        // stand on the ground: scan down from a step above the feet
-        const ground = terrain.findGround(
-          toWireMetres(controls.x),
-          toWireMetres(controls.y + 1),
-          toWireMetres(controls.z),
-        );
-        if (ground !== null) controls.y = fromWireMetres(ground);
-
-        camera.x = controls.x;
-        camera.y = controls.y + EYE_HEIGHT;
-        camera.z = controls.z;
+        camera.x = movement.x;
+        camera.y = movement.y + movement.eyeHeight;
+        camera.z = movement.z;
         camera.yaw = controls.yaw;
         camera.pitch = controls.pitch;
 
@@ -250,7 +297,7 @@ export default function WorldView({
         }
         if (
           waiting &&
-          chunks.readyAround(camera.x, controls.y, camera.z, LOADED_AROUND)
+          chunks.readyAround(camera.x, movement.y, camera.z, LOADED_AROUND)
         ) {
           waiting = false;
           setLoading(false);
@@ -268,13 +315,16 @@ export default function WorldView({
 
         // Move at 20 Hz, only when something changed
         if (!waiting && frame.time - lastMoveAt >= MOVE_INTERVAL_MS) {
+          const body = movement.state;
           const move = {
-            x: toWireMetres(controls.x),
-            y: toWireMetres(controls.y),
-            z: toWireMetres(controls.z),
+            correction: movement.correction,
+            flags: movement.flags,
+            x: body.x,
+            y: body.y,
+            z: body.z,
             yaw: yawToWire(controls.yaw),
           };
-          const key = `${move.x},${move.y},${move.z},${move.yaw}`;
+          const key = `${move.x},${move.y},${move.z},${move.yaw},${move.flags},${move.correction}`;
           if (key !== lastSent) {
             connection.sendMove(move);
             lastSent = key;
@@ -301,6 +351,7 @@ export default function WorldView({
             ? sorted[Math.floor(sorted.length * 0.95)]
             : 0;
           stats.pending = pool.pending;
+          stats.corrections = movement.corrections;
           fpsSince = now;
           fpsFrames = 0;
         }
@@ -321,6 +372,7 @@ export default function WorldView({
       renderer.start();
 
       dispose = () => {
+        offWorld();
         controls.dispose();
         labels.destroy();
         renderer.destroy();
@@ -336,7 +388,7 @@ export default function WorldView({
       disposed = true;
       dispose?.();
     };
-  }, [connection, presence, welcome]);
+  }, [connection, presence, welcome, isPlatformAdmin]);
 
   return (
     <Box sx={{ position: "absolute", inset: 0, overflow: "hidden" }}>
@@ -375,7 +427,9 @@ export default function WorldView({
             pointerEvents: "none",
           }}
         >
-          <Typography>{t("world.clickToPlay")}</Typography>
+          <Typography>
+            {t(isPlatformAdmin ? "world.clickToPlayFly" : "world.clickToPlay")}
+          </Typography>
         </Paper>
       )}
       {/* mounted throughout, so its dialogs survive capturing the mouse;
@@ -396,6 +450,7 @@ export default function WorldView({
           isPlatformAdmin={isPlatformAdmin}
           shown={!locked}
           onLeave={onLeave}
+          onReturnToSpawn={returnToSpawn}
         />
       </Box>
       {gpuError && (

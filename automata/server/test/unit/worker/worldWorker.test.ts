@@ -1,0 +1,189 @@
+import {
+  type Message,
+  createTerrain,
+  decodeMessage,
+  encodeMessage,
+} from "@learn-sdn-hub/automata-core";
+
+import { MemoryStore } from "../../../src/store/MemoryStore";
+import type { PlayerRecord } from "../../../src/store/players";
+import type { FromWorker } from "../../../src/worker/messages";
+import { WorldWorker } from "../../../src/worker/worldWorker";
+import { worldRecord } from "../../fixtures";
+
+// a world worker in the test's thread: players start where they left
+// (#204), records are written on leave and unload (#175), and in-world
+// frames reach the runtime
+
+const alice = { userId: "alice", displayName: "Alice", platformAdmin: false };
+const world = worldRecord("w1", "alice");
+const terrain = createTerrain(world.settings, world.generatorVersion);
+const M = 256;
+
+// the ground near the spawn
+function groundAt(dx: number, dz: number) {
+  const x = terrain.spawn.x + Math.round(dx * M);
+  const z = terrain.spawn.z + Math.round(dz * M);
+  const y = terrain.findGround(x, terrain.spawn.y + 8 * M, z);
+  if (y === null) throw new Error("no ground");
+  return { x, y, z };
+}
+
+const stored = (at: { x: number; y: number; z: number }): PlayerRecord => ({
+  worldId: "w1",
+  userId: "alice",
+  ...at,
+  yaw: 99,
+  updatedAt: new Date("2026-12-03T12:00:00Z"),
+});
+
+// resolves the store's reads and writes only when the test says so
+class SlowStore extends MemoryStore {
+  readonly reads: (() => void)[] = [];
+  readonly writes: (() => void)[] = [];
+
+  override async getPlayer(worldId: string, userId: string) {
+    await new Promise<void>((resolve) => this.reads.push(resolve));
+    return super.getPlayer(worldId, userId);
+  }
+
+  override async putPlayer(player: PlayerRecord) {
+    await new Promise<void>((resolve) => this.writes.push(resolve));
+    return super.putPlayer(player);
+  }
+}
+
+let posted: FromWorker[];
+let worker: WorldWorker;
+
+function messages(sessionId: number): Message[] {
+  return posted.flatMap((p) =>
+    p.op === "send" && p.sessionIds.includes(sessionId)
+      ? [decodeMessage(p.frame)]
+      : [],
+  );
+}
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+async function waitFor(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !done(); i++) await settle();
+  if (!done()) throw new Error("timed out");
+}
+
+async function loaded(store: MemoryStore): Promise<void> {
+  posted = [];
+  worker = new WorldWorker({ postMessage: (m) => posted.push(m) }, store);
+  await store.insertWorld(world);
+  worker.handle({ op: "load", worldId: "w1" });
+  await waitFor(() => posted.some((p) => p.op === "loaded"));
+}
+
+afterEach(() => worker.stop());
+
+describe("world worker", () => {
+  it("welcomes a returning player where they left (#204)", async () => {
+    const store = new MemoryStore();
+    const there = groundAt(5, -3);
+    await store.putPlayer(stored(there));
+    await loaded(store);
+    worker.handle({ op: "join", worldId: "w1", sessionId: 1, player: alice });
+    await waitFor(() => messages(1).length > 0);
+
+    expect(messages(1)[0]).toEqual(
+      expect.objectContaining({ type: "Welcome", ...there, yaw: 99 }),
+    );
+  });
+
+  it("drops a join whose session left while the record was read", async () => {
+    const store = new SlowStore();
+    await loaded(store);
+    worker.handle({ op: "join", worldId: "w1", sessionId: 1, player: alice });
+    await waitFor(() => store.reads.length === 1);
+    worker.handle({ op: "leave", worldId: "w1", sessionId: 1 });
+    store.reads[0]();
+    for (let i = 0; i < 10; i++) await settle();
+
+    expect(messages(1)).toEqual([]);
+    expect(store.writes).toEqual([]); // nobody joined, nothing to write
+  });
+
+  it("writes the record on leave, and a quick re-entry waits for it", async () => {
+    const store = new SlowStore();
+    await loaded(store);
+    worker.handle({ op: "join", worldId: "w1", sessionId: 1, player: alice });
+    await waitFor(() => store.reads.length === 1);
+    store.reads[0]();
+    await waitFor(() => messages(1).length > 0);
+
+    const step = groundAt(0.4, 0);
+    worker.handle({
+      op: "frame",
+      worldId: "w1",
+      sessionId: 1,
+      frame: encodeMessage({
+        type: "Move",
+        seq: 1,
+        correction: 0,
+        flags: 0,
+        ...step,
+        yaw: 7,
+      }),
+    });
+    worker.handle({ op: "leave", worldId: "w1", sessionId: 1 });
+    worker.handle({ op: "join", worldId: "w1", sessionId: 2, player: alice });
+    await waitFor(() => store.writes.length === 1);
+    for (let i = 0; i < 10; i++) await settle();
+    expect(store.reads).toHaveLength(1); // the read waits for the write
+
+    store.writes[0]();
+    await waitFor(() => store.reads.length === 2);
+    store.reads[1]();
+    await waitFor(() => messages(2).length > 0);
+    expect(messages(2)[0]).toEqual(
+      expect.objectContaining({ type: "Welcome", ...step, yaw: 7 }),
+    );
+  });
+
+  it("writes everyone's record on unload (#175)", async () => {
+    const store = new MemoryStore();
+    await loaded(store);
+    worker.handle({ op: "join", worldId: "w1", sessionId: 1, player: alice });
+    await waitFor(() => messages(1).length > 0);
+    worker.handle({ op: "unload", worldId: "w1" });
+    await waitFor(() => posted.some((p) => p.op === "unloaded"));
+
+    expect(await store.getPlayer("w1", "alice")).toEqual(
+      expect.objectContaining({ ...terrain.spawn }),
+    );
+  });
+
+  it("hands ReturnToSpawn to the runtime and refuses server messages", async () => {
+    const store = new MemoryStore();
+    await loaded(store);
+    worker.handle({ op: "join", worldId: "w1", sessionId: 1, player: alice });
+    await waitFor(() => messages(1).length > 0);
+    const frame = (message: Parameters<typeof encodeMessage>[0]) =>
+      worker.handle({
+        op: "frame",
+        worldId: "w1",
+        sessionId: 1,
+        frame: encodeMessage(message),
+      });
+
+    frame({ type: "ReturnToSpawn", requestId: 4 });
+    frame({ type: "ReturnToSpawn", requestId: 5 });
+    expect(messages(1)).toContainEqual({
+      type: "Result",
+      requestId: 4,
+      code: "move.cancelled",
+    });
+
+    frame({ type: "PlayerLeft", playerId: 1 });
+    expect(posted).toContainEqual({
+      op: "malformed",
+      worldId: "w1",
+      sessionId: 1,
+    });
+  });
+});

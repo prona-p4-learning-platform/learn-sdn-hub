@@ -1,8 +1,10 @@
 import type { WorldRole } from "@learn-sdn-hub/automata-core";
+import { act } from "@testing-library/react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-import { t } from "../../i18n/t";
+import { codeText, t } from "../../i18n/t";
+import type { AnswerCode } from "../../net/GameConnection";
 import WorldMenu from "../WorldMenu";
 import { type FakeLobby, details, fakeLobby } from "./fakeLobby";
 
@@ -15,7 +17,11 @@ function lobbyAs(role: WorldRole | undefined): FakeLobby {
   return lobby;
 }
 
-function renderMenu(lobby: FakeLobby, isPlatformAdmin = false) {
+function renderMenu(
+  lobby: FakeLobby,
+  isPlatformAdmin = false,
+  onReturnToSpawn: () => Promise<AnswerCode> = () => new Promise(() => {}),
+) {
   const onLeave = vi.fn();
   const menu = (shown: boolean) => (
     <WorldMenu
@@ -24,6 +30,7 @@ function renderMenu(lobby: FakeLobby, isPlatformAdmin = false) {
       isPlatformAdmin={isPlatformAdmin}
       shown={shown}
       onLeave={onLeave}
+      onReturnToSpawn={onReturnToSpawn}
     />
   );
   const { rerender } = render(menu(true));
@@ -32,12 +39,18 @@ function renderMenu(lobby: FakeLobby, isPlatformAdmin = false) {
   return { onLeave, show };
 }
 
-// the buttons once the caller's role is known
+// the moderation buttons once the caller's role is known (Return to spawn
+// is always there, and has its own tests)
+function moderation(): string[] {
+  return screen
+    .getAllByRole("button")
+    .map((b) => b.textContent ?? "")
+    .filter((name) => name !== t("world.returnToSpawn"));
+}
+
 async function buttons(): Promise<string[]> {
-  await waitFor(() =>
-    expect(screen.getAllByRole("button").length).toBeGreaterThan(1),
-  );
-  return screen.getAllByRole("button").map((b) => b.textContent ?? "");
+  await waitFor(() => expect(moderation().length).toBeGreaterThan(1));
+  return moderation();
 }
 
 describe("WorldMenu: moderation inside a world (#195)", () => {
@@ -101,7 +114,7 @@ describe("WorldMenu: moderation inside a world (#195)", () => {
     expect(lobby.getWorld).toHaveBeenCalledTimes(1); // not while captured
     show(true);
     await waitFor(() =>
-      expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      expect(moderation()).toEqual([
         t("world.leave"),
         t("menu.details"),
         t("menu.members"),
@@ -124,6 +137,54 @@ describe("WorldMenu: moderation inside a world (#195)", () => {
     await waitFor(() => expect(lobby.getWorld).toHaveBeenCalled());
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
       t("world.leave"),
+      t("world.returnToSpawn"),
     ]);
+  });
+});
+
+describe("WorldMenu: return to spawn (#210)", () => {
+  it("counts down while the server waits, and ends on ok", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answer: (code: AnswerCode) => void = () => {};
+    const onReturn = vi.fn(
+      () => new Promise<AnswerCode>((resolve) => (answer = resolve)),
+    );
+    renderMenu(lobbyAs("player"), false, onReturn);
+
+    const button = screen.getByRole("button", {
+      name: t("world.returnToSpawn"),
+    });
+    fireEvent.click(button);
+    expect(onReturn).toHaveBeenCalledTimes(1);
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toBe(
+      t("world.returning", { seconds: 10 }),
+    );
+
+    await act(() => vi.advanceTimersByTimeAsync(3_100));
+    expect(screen.getByRole("status").textContent).toBe(
+      t("world.returning", { seconds: 7 }),
+    );
+
+    await act(() => {
+      answer("ok");
+      return Promise.resolve();
+    });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    vi.useRealTimers();
+  });
+
+  it("says so when moving cancelled it", async () => {
+    renderMenu(lobbyAs("player"), false, () =>
+      Promise.resolve("move.cancelled"),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: t("world.returnToSpawn") }),
+    );
+
+    expect((await screen.findByRole("status")).textContent).toBe(
+      codeText("move.cancelled"),
+    );
   });
 });

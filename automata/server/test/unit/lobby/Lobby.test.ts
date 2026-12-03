@@ -662,7 +662,11 @@ describe("EnterWorld (GDD section 4, #182, #184)", () => {
       {
         sessionId: 1,
         worldId: "w1",
-        player: { userId: "player", displayName: "Player" },
+        player: {
+          userId: "player",
+          displayName: "Player",
+          platformAdmin: false,
+        },
       },
     ]);
   });

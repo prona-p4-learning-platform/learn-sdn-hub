@@ -51,10 +51,12 @@ const examples: BinaryMessage[] = [
     z: 13_312,
     yaw: 4096,
   },
-  { type: "Move", seq: 0, x: 0, y: 0, z: 0, yaw: 0 },
+  { type: "Move", seq: 0, correction: 0, flags: 0, x: 0, y: 0, z: 0, yaw: 0 },
   {
     type: "Move",
     seq: 0xffff_ffff,
+    correction: 255,
+    flags: 3,
     x: -0x8000_0000,
     y: 0x7fff_ffff,
     z: 16_384 * 256,
@@ -65,14 +67,30 @@ const examples: BinaryMessage[] = [
     type: "PlayerStates",
     tick: 0xffff_ffff,
     entries: [
-      { playerId: 1, x: 256, y: -512, z: 1_024, yaw: 16_384 },
-      { playerId: 2, x: -1, y: 0, z: 1, yaw: 65_535 },
-      { playerId: 0xffff_ffff, x: 0, y: 0, z: 0, yaw: 0 },
+      { playerId: 1, flags: 0, x: 256, y: -512, z: 1_024, yaw: 16_384 },
+      { playerId: 2, flags: 1, x: -1, y: 0, z: 1, yaw: 65_535 },
+      { playerId: 0xffff_ffff, flags: 0, x: 0, y: 0, z: 0, yaw: 0 },
     ],
   },
   { type: "PlayerJoined", playerId: 3, displayName: "Jürgen Müßig" },
   { type: "PlayerJoined", playerId: 4, displayName: "東京の🙂" },
   { type: "PlayerLeft", playerId: 3 },
+  {
+    type: "PositionCorrection",
+    seq: 7,
+    correction: 1,
+    x: -5376,
+    y: 2052,
+    z: 13_312,
+  },
+  {
+    type: "PositionCorrection",
+    seq: 0xffff_ffff,
+    correction: 255,
+    x: 0,
+    y: 0,
+    z: 0,
+  },
 ];
 
 // a binary frame built by hand: tag, then little-endian fields
@@ -114,6 +132,8 @@ describe("binary messages", () => {
     const encoded = encodeMessage({
       type: "Move",
       seq: 5,
+      correction: 3,
+      flags: 1,
       x: -256,
       y: 512,
       z: 1,
@@ -121,7 +141,16 @@ describe("binary messages", () => {
     });
 
     expect(encoded).toEqual(
-      frame(Tag.Move, [4, 5], [4, -256], [4, 512], [4, 1], [2, 0x1234]),
+      frame(
+        Tag.Move,
+        [4, 5],
+        [1, 3],
+        [1, 1],
+        [4, -256],
+        [4, 512],
+        [4, 1],
+        [2, 0x1234],
+      ),
     );
   });
 
@@ -151,11 +180,33 @@ describe("binary messages", () => {
     const encoded = encodeMessage({
       type: "PlayerStates",
       tick: 1,
-      entries: [{ playerId: 1, x: 0, y: 0, z: 0, yaw: 0 }],
+      entries: [{ playerId: 1, flags: 0, x: 0, y: 0, z: 0, yaw: 0 }],
     });
     new DataView(encoded.buffer).setUint16(5, 2, true);
 
     expect(() => decodeMessage(encoded)).toThrow(ProtocolError);
+  });
+
+  it("rejects unknown flag bits in Move and PlayerStates", () => {
+    const move = encodeMessage({
+      type: "Move",
+      seq: 1,
+      correction: 0,
+      flags: 2,
+      x: 0,
+      y: 0,
+      z: 0,
+      yaw: 0,
+    });
+    move[6] = 4; // the flags byte after tag, seq and correction
+    expect(() => decodeMessage(move)).toThrow(ProtocolError);
+    const states = encodeMessage({
+      type: "PlayerStates",
+      tick: 1,
+      entries: [{ playerId: 1, flags: 0, x: 0, y: 0, z: 0, yaw: 0 }],
+    });
+    states[11] = 0x80; // tag, tick, count, playerId, then flags
+    expect(() => decodeMessage(states)).toThrow(ProtocolError);
   });
 
   it("checks display names on decode: length, emptiness and UTF-8", () => {
@@ -179,11 +230,101 @@ describe("binary messages", () => {
   });
 
   it.each<[string, BinaryMessage]>([
-    ["x beyond i32", { type: "Move", seq: 0, x: 2 ** 31, y: 0, z: 0, yaw: 0 }],
-    ["a fractional y", { type: "Move", seq: 0, x: 0, y: 1.5, z: 0, yaw: 0 }],
-    ["yaw beyond u16", { type: "Move", seq: 0, x: 0, y: 0, z: 0, yaw: 65_536 }],
-    ["a negative seq", { type: "Move", seq: -1, x: 0, y: 0, z: 0, yaw: 0 }],
-    ["NaN in z", { type: "Move", seq: 0, x: 0, y: 0, z: Number.NaN, yaw: 0 }],
+    [
+      "x beyond i32",
+      {
+        type: "Move",
+        seq: 0,
+        correction: 0,
+        flags: 0,
+        x: 2 ** 31,
+        y: 0,
+        z: 0,
+        yaw: 0,
+      },
+    ],
+    [
+      "a fractional y",
+      {
+        type: "Move",
+        seq: 0,
+        correction: 0,
+        flags: 0,
+        x: 0,
+        y: 1.5,
+        z: 0,
+        yaw: 0,
+      },
+    ],
+    [
+      "yaw beyond u16",
+      {
+        type: "Move",
+        seq: 0,
+        correction: 0,
+        flags: 0,
+        x: 0,
+        y: 0,
+        z: 0,
+        yaw: 65_536,
+      },
+    ],
+    [
+      "a negative seq",
+      {
+        type: "Move",
+        seq: -1,
+        correction: 0,
+        flags: 0,
+        x: 0,
+        y: 0,
+        z: 0,
+        yaw: 0,
+      },
+    ],
+    [
+      "NaN in z",
+      {
+        type: "Move",
+        seq: 0,
+        correction: 0,
+        flags: 0,
+        x: 0,
+        y: 0,
+        z: Number.NaN,
+        yaw: 0,
+      },
+    ],
+    [
+      "an unknown flag",
+      {
+        type: "Move",
+        seq: 0,
+        correction: 0,
+        flags: 8,
+        x: 0,
+        y: 0,
+        z: 0,
+        yaw: 0,
+      },
+    ],
+    [
+      "a correction beyond u8",
+      {
+        type: "Move",
+        seq: 0,
+        correction: 256,
+        flags: 0,
+        x: 0,
+        y: 0,
+        z: 0,
+        yaw: 0,
+      },
+    ],
+    [
+      "a correction beyond u8",
+      { type: "PositionCorrection", seq: 0, correction: 300, x: 0, y: 0, z: 0 },
+    ],
     [
       "a display name over 32 characters",
       { type: "PlayerJoined", playerId: 1, displayName: "x".repeat(33) },

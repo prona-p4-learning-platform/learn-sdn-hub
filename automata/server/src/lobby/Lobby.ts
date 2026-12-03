@@ -125,10 +125,19 @@ export interface LobbyOptions {
   redemptions?: RateLimiter;
 }
 
-// the requests the lobby answers; LeaveWorld is the Host's
+// the requests the lobby answers; LeaveWorld is the Host's, in-world
+// control (ReturnToSpawn) the world worker's
 export type LobbyRequest = Exclude<
   ControlMessage,
-  { type: "Hello" | "Notice" | "Result" | "WorldList" | "LeaveWorld" }
+  {
+    type:
+      | "Hello"
+      | "Notice"
+      | "Result"
+      | "WorldList"
+      | "LeaveWorld"
+      | "ReturnToSpawn";
+  }
 >;
 
 function result(requestId: number, code: ReasonCode): Result {
@@ -538,6 +547,7 @@ export class Lobby {
     const outcome = await this.sessions.enter(caller.sessionId, worldId, {
       userId: caller.userId,
       displayName: profile.displayName,
+      platformAdmin: caller.platformAdmin,
     });
     return result(requestId, outcome);
   }

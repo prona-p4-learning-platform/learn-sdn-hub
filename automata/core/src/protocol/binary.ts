@@ -34,11 +34,22 @@ export interface Welcome {
   yaw: number;
 }
 
-// client → server, 20 Hz while moving; seq lets the server's corrections
-// refer to a move
+// Move and PlayerState flags (u8)
+export const MOVE_FLAGS = {
+  crouched: 1, // #208: the body is 1.2 m tall
+  flying: 2, // #212: platform admins only; others' flag is ignored
+} as const;
+const ALL_MOVE_FLAGS = MOVE_FLAGS.crouched | MOVE_FLAGS.flying;
+
+// client → server, 20 Hz while moving: the predicted feet (spec section
+// 11). seq lets the server's corrections refer to a move; correction
+// echoes the last PositionCorrection the client received, so the server
+// drops moves sent before it (no second correction).
 export interface Move {
   type: "Move";
   seq: number;
+  correction: number; // u8
+  flags: number;
   x: number;
   y: number;
   z: number;
@@ -47,6 +58,7 @@ export interface Move {
 
 export interface PlayerState {
   playerId: number;
+  flags: number;
   x: number;
   y: number;
   z: number;
@@ -72,10 +84,33 @@ export interface PlayerLeft {
   playerId: number;
 }
 
-export type BinaryMessage =
-  Welcome | Move | PlayerStates | PlayerJoined | PlayerLeft;
+// server → client: the move seq was refused (or the player was moved, as
+// by ReturnToSpawn); the client continues from here, at rest, and echoes
+// correction in its next moves
+export interface PositionCorrection {
+  type: "PositionCorrection";
+  seq: number;
+  correction: number; // u8
+  x: number;
+  y: number;
+  z: number;
+}
 
-const PLAYER_STATE_BYTES = 4 + 4 + 4 + 4 + 2;
+export type BinaryMessage =
+  | Welcome
+  | Move
+  | PlayerStates
+  | PlayerJoined
+  | PlayerLeft
+  | PositionCorrection;
+
+const PLAYER_STATE_BYTES = 4 + 1 + 4 + 4 + 4 + 2;
+
+function checkFlags(type: BinaryMessage["type"], flags: number): void {
+  if ((flags & ~ALL_MOVE_FLAGS) !== 0) {
+    throw new ProtocolError(`${type}.flags has unknown bits: ${flags}`);
+  }
+}
 
 class Writer {
   private readonly bytes: Uint8Array;
@@ -247,8 +282,11 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
         .frame();
     }
     case "Move":
-      return new Writer("Move", 4 + 4 + 4 + 4 + 2)
+      checkFlags("Move", message.flags);
+      return new Writer("Move", 4 + 1 + 1 + 4 + 4 + 4 + 2)
         .u32("seq", message.seq)
+        .u8("correction", message.correction)
+        .u8("flags", message.flags)
         .i32("x", message.x)
         .i32("y", message.y)
         .i32("z", message.z)
@@ -263,8 +301,10 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
         .u32("tick", message.tick)
         .u16("entries.length", entries.length);
       for (const entry of entries) {
+        checkFlags("PlayerStates", entry.flags);
         writer
           .u32("playerId", entry.playerId)
+          .u8("flags", entry.flags)
           .i32("x", entry.x)
           .i32("y", entry.y)
           .i32("z", entry.z)
@@ -287,6 +327,14 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
     case "PlayerLeft":
       return new Writer("PlayerLeft", 4)
         .u32("playerId", message.playerId)
+        .frame();
+    case "PositionCorrection":
+      return new Writer("PositionCorrection", 4 + 1 + 4 + 4 + 4)
+        .u32("seq", message.seq)
+        .u8("correction", message.correction)
+        .i32("x", message.x)
+        .i32("y", message.y)
+        .i32("z", message.z)
         .frame();
   }
 }
@@ -332,12 +380,15 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
       const message: Move = {
         type,
         seq: reader.u32(),
+        correction: reader.u8(),
+        flags: reader.u8(),
         x: reader.i32(),
         y: reader.i32(),
         z: reader.i32(),
         yaw: reader.u16(),
       };
       reader.end();
+      checkFlags(type, message.flags);
       return message;
     }
     case "PlayerStates": {
@@ -346,8 +397,12 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
       const count = reader.u16();
       const entries: PlayerState[] = [];
       for (let i = 0; i < count; i++) {
+        const playerId = reader.u32();
+        const flags = reader.u8();
+        checkFlags(type, flags);
         entries.push({
-          playerId: reader.u32(),
+          playerId,
+          flags,
           x: reader.i32(),
           y: reader.i32(),
           z: reader.i32(),
@@ -370,6 +425,19 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
     case "PlayerLeft": {
       const reader = new Reader(type, payload);
       const message: PlayerLeft = { type, playerId: reader.u32() };
+      reader.end();
+      return message;
+    }
+    case "PositionCorrection": {
+      const reader = new Reader(type, payload);
+      const message: PositionCorrection = {
+        type,
+        seq: reader.u32(),
+        correction: reader.u8(),
+        x: reader.i32(),
+        y: reader.i32(),
+        z: reader.i32(),
+      };
       reader.end();
       return message;
     }

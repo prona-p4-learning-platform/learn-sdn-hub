@@ -1,15 +1,17 @@
 // The menu inside a world, shown while the mouse is free (after Esc): leave
-// the world, and by role the same settings, members and invite code dialogs
-// as the main menu (#195), so owners and admins moderate without leaving.
+// the world, return to the spawn after 10 s of standing still (#210), and
+// by role the same settings, members and invite code dialogs as the main
+// menu (#195), so owners and admins moderate without leaving.
 // The world server answers lobby requests during a stay; a kick, ban or
 // deletion from here sends the affected sessions to the menu (#187).
 
 import { useCallback, useEffect, useState } from "react";
-import { Button, Stack } from "@mui/material";
+import { Button, Stack, Typography } from "@mui/material";
 import type { WorldDetails } from "@learn-sdn-hub/automata-core";
 
+import type { AnswerCode } from "../net/GameConnection";
 import type { LobbyClient } from "../net/lobby";
-import { t } from "../i18n/t";
+import { codeText, t } from "../i18n/t";
 import InvitesDialog from "./InvitesDialog";
 import MembersDialog from "./MembersDialog";
 import WorldSettingsDialog from "./WorldSettingsDialog";
@@ -22,7 +24,11 @@ interface WorldMenuProps {
   // whether the menu shows, i.e. the mouse is free
   shown: boolean;
   onLeave: () => void;
+  // ReturnToSpawn; resolves with the server's answer (ok after 10 s still)
+  onReturnToSpawn: () => Promise<AnswerCode>;
 }
+
+export const RETURN_WAIT_MS = 10_000; // the server's (#210)
 
 type InWorldAction = Exclude<WorldAction, "quit">; // quitting is the menu's
 
@@ -32,9 +38,33 @@ export default function WorldMenu({
   isPlatformAdmin,
   shown,
   onLeave,
+  onReturnToSpawn,
 }: WorldMenuProps): JSX.Element {
   const [details, setDetails] = useState<WorldDetails | null>(null);
   const [open, setOpen] = useState<InWorldAction | null>(null);
+  // the countdown while waiting to return: when it ends, and now
+  const [returnAt, setReturnAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [returnNote, setReturnNote] = useState<AnswerCode | null>(null);
+
+  useEffect(() => {
+    if (returnAt === null) return;
+    const timer = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(timer);
+  }, [returnAt]);
+
+  const startReturn = () => {
+    const start = Date.now();
+    setReturnNote(null);
+    setNow(start);
+    setReturnAt(start + RETURN_WAIT_MS);
+    void onReturnToSpawn().then((code) => {
+      setReturnAt(null);
+      if (code !== "ok") setReturnNote(code);
+    });
+  };
+  const secondsLeft =
+    returnAt === null ? 0 : Math.max(0, Math.ceil((returnAt - now) / 1000));
 
   // the caller's role and the world's name: each time the menu shows, since
   // a moderator may have changed the role during the stay (#201), and after
@@ -78,6 +108,14 @@ export default function WorldMenu({
         <Button variant="contained" onClick={onLeave}>
           {t("world.leave")}
         </Button>
+        <Button
+          variant="contained"
+          color="inherit"
+          disabled={returnAt !== null}
+          onClick={startReturn}
+        >
+          {t("world.returnToSpawn")}
+        </Button>
         {actions.map((action) => (
           <Button
             key={action}
@@ -89,6 +127,22 @@ export default function WorldMenu({
           </Button>
         ))}
       </Stack>
+      {(returnAt !== null || returnNote !== null) && (
+        <Typography
+          role="status"
+          sx={{
+            mt: 1,
+            px: 1,
+            display: "inline-block",
+            bgcolor: "background.paper",
+            borderRadius: 1,
+          }}
+        >
+          {returnAt !== null
+            ? t("world.returning", { seconds: secondsLeft })
+            : codeText(returnNote as AnswerCode)}
+        </Typography>
+      )}
 
       {open === "settings" && (
         <WorldSettingsDialog

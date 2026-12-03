@@ -203,4 +203,48 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
       expect(await store.getProfiles([])).toEqual([]);
     });
   });
+
+  describe("players (#204)", () => {
+    const alice = {
+      worldId: "w1",
+      userId: "alice",
+      x: -5376,
+      y: 2052,
+      z: 13_312,
+      yaw: 4096,
+      updatedAt: new Date("2026-12-03T12:00:00Z"),
+    };
+
+    it("has no player it was not given", async () => {
+      expect(await store.getPlayer("w1", "alice")).toBeNull();
+    });
+
+    it("returns a stored player, and replaces it", async () => {
+      await store.putPlayer(alice);
+      expect(await store.getPlayer("w1", "alice")).toEqual(alice);
+
+      const moved = { ...alice, x: 0, yaw: 0 };
+      await store.putPlayer(moved);
+      expect(await store.getPlayer("w1", "alice")).toEqual(moved);
+    });
+
+    it("keeps a player per world and user", async () => {
+      await store.putPlayer(alice);
+      await store.putPlayer({ ...alice, worldId: "w2", x: 1 });
+      await store.putPlayer({ ...alice, userId: "bob", x: 2 });
+      expect((await store.getPlayer("w1", "alice"))?.x).toBe(-5376);
+      expect((await store.getPlayer("w2", "alice"))?.x).toBe(1);
+      expect((await store.getPlayer("w1", "bob"))?.x).toBe(2);
+      expect(await store.getPlayer("w2", "bob")).toBeNull();
+    });
+
+    it("removes a world's players with the world", async () => {
+      await store.insertWorld(world);
+      await store.putPlayer(alice);
+      await store.putPlayer({ ...alice, worldId: "w2" });
+      await store.removeWorld("w1");
+      expect(await store.getPlayer("w1", "alice")).toBeNull();
+      expect(await store.getPlayer("w2", "alice")).not.toBeNull();
+    });
+  });
 }

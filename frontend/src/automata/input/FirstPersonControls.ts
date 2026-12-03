@@ -1,35 +1,39 @@
 // First-person controls (GDD section 13): click to lock the pointer, mouse
-// look, W A S D to walk at 5 m/s and Shift to sprint at 8 m/s (#105); Esc
-// frees the mouse (the browser's own pointer-lock key). Keys are read by
-// their physical position (KeyboardEvent.code), so the layout does not
-// matter; rebinding comes with the settings menu (#138). Stage 1 walks on a
-// flat plane at y = 0, so there is no jumping or falling yet.
+// look, and the keys held, which world/movement.ts turns into movement:
+// W A S D walk, Shift sprints (#105, #207), Space jumps, C crouches (#208),
+// and F toggles flying for platform admins (#212), where Space rises and C
+// sinks. Esc frees the mouse (the browser's own pointer-lock key). Keys are
+// read by their physical position (KeyboardEvent.code), so the layout does
+// not matter. Sprint and crouch are held until the settings menu adds
+// toggling (Task 7, #211); rebinding comes with it (#138).
 
-import type { PlayerPose } from "../world/presence";
+import type { WantedMove } from "../world/movement";
 
-const WALK_SPEED = 5; // m/s
-const SPRINT_SPEED = 8;
 const MOUSE_SENSITIVITY = 0.0025; // radians per pixel
 const MAX_PITCH = (89 * Math.PI) / 180;
 
-const FORWARD = "KeyW";
-const BACK = "KeyS";
-const LEFT = "KeyA";
-const RIGHT = "KeyD";
-const SPRINT = ["ShiftLeft", "ShiftRight"];
+export const KEYS = {
+  forward: "KeyW",
+  back: "KeyS",
+  left: "KeyA",
+  right: "KeyD",
+  sprint: ["ShiftLeft", "ShiftRight"],
+  jump: "Space",
+  crouch: "KeyC",
+  fly: "KeyF",
+} as const;
 
 export class FirstPersonControls {
-  x = 0;
-  y = 0; // the feet
-  z = 0;
   yaw = 0; // compass heading
   pitch = 0;
+  flying = false;
 
   private readonly pressed = new Set<string>();
 
   constructor(
     private readonly element: HTMLElement,
     private readonly onLockChange: (locked: boolean) => void = () => {},
+    private readonly canFly = false, // platform admins (#212)
   ) {
     element.addEventListener("click", this.lock);
     document.addEventListener("pointerlockchange", this.lockChanged);
@@ -43,33 +47,25 @@ export class FirstPersonControls {
     return document.pointerLockElement === this.element;
   }
 
-  // back to the origin, where Stage 1 places every player
-  reset(pose: PlayerPose = { x: 0, y: 0, z: 0, yaw: 0 }): void {
-    this.x = pose.x;
-    this.y = pose.y;
-    this.z = pose.z;
-    this.yaw = pose.yaw;
+  face(yaw: number): void {
+    this.yaw = yaw;
     this.pitch = 0;
   }
 
-  // moves by the keys held, for seconds since the last frame
-  update(seconds: number): void {
-    let ahead = 0;
-    let right = 0;
-    if (this.pressed.has(FORWARD)) ahead += 1;
-    if (this.pressed.has(BACK)) ahead -= 1;
-    if (this.pressed.has(RIGHT)) right += 1;
-    if (this.pressed.has(LEFT)) right -= 1;
-    const length = Math.hypot(ahead, right);
-    if (length === 0) return;
-
-    const sprint = SPRINT.some((key) => this.pressed.has(key));
-    const step = ((sprint ? SPRINT_SPEED : WALK_SPEED) * seconds) / length;
-    const sin = Math.sin(this.yaw);
-    const cos = Math.cos(this.yaw);
-    // ahead: (sin, -cos); right: (cos, sin)
-    this.x += (ahead * sin + right * cos) * step;
-    this.z += (-ahead * cos + right * sin) * step;
+  // what the keys held ask for now
+  wanted(): WantedMove {
+    const held = (code: string) => this.pressed.has(code);
+    return {
+      ahead: (held(KEYS.forward) ? 1 : 0) - (held(KEYS.back) ? 1 : 0),
+      right: (held(KEYS.right) ? 1 : 0) - (held(KEYS.left) ? 1 : 0),
+      yaw: this.yaw,
+      sprint: KEYS.sprint.some(held),
+      crouch: held(KEYS.crouch),
+      jump: held(KEYS.jump),
+      fly: this.flying,
+      rise: this.flying && held(KEYS.jump),
+      sink: this.flying && held(KEYS.crouch),
+    };
   }
 
   dispose(): void {
@@ -107,6 +103,11 @@ export class FirstPersonControls {
 
   private readonly keyDown = (event: KeyboardEvent): void => {
     if (!this.locked) return;
+    if (event.code === KEYS.fly && !event.repeat && this.canFly) {
+      this.flying = !this.flying;
+    }
+    // Space would scroll the page behind the canvas
+    if (event.code === KEYS.jump) event.preventDefault();
     this.pressed.add(event.code);
   };
 
