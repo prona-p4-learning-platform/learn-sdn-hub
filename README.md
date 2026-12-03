@@ -303,6 +303,31 @@ docker build -f automata/server/Dockerfile -t learn-sdn-hub-automata-server .
 
 `docker-compose.yml` and `docker-compose-build.yml` run it as the service `automata-server` on its internal port 3002, which is not published; the backend reaches it at `http://automata-server:3002` (set `AUTOMATA_SERVER_URL` to override). Set `AUTOMATA_INTERNAL_TOKEN` in the shell that runs `docker-compose`, not in the tracked `.env`; without it the world server does not start and the game reports the server as unavailable. The compose service keeps worlds in memory; add `MONGODB_URL` to its environment to keep them.
 
+#### Running Automata locally
+
+For development and the manual check of each stage, run the world server, a backend and the frontend side by side, everything in memory (no MongoDB):
+
+```sh
+# terminal 1: world server on port 3002
+cd automata/server
+AUTOMATA_INTERNAL_TOKEN=dev npm run dev
+
+# terminal 2: backend on port 3001 with two users
+cd backend
+BACKEND_USERS="alice:pw-alice,bob:pw-bob" BACKEND_USER_MAPPING="alice:0,bob:1" \
+VBOX_IP_ADDRESSES="127.0.0.1,127.0.0.1" \
+AUTOMATA_SERVER_URL=http://localhost:3002 AUTOMATA_INTERNAL_TOKEN=dev \
+npm run start:localmultiuservm
+
+# terminal 3: frontend on port 3000
+cd frontend
+npm run dev
+```
+
+Log in as each user in a separate browser or private window (tabs of one browser share one login), open the assignment list and press "Play" next to "Automata". Entering a world needs a browser with WebGPU (see the lab sheet); the main menu works without it. Worlds are kept in memory, so restarting the world server starts with an empty lobby. `npm run dev` restarts the world server when its own sources change, not when `automata/core` changes; restart it by hand then.
+
+To check that only users who have the game in their assignment list get in, restrict a user's list with `BACKEND_USER_ALLOWED_ASSIGNMENTS`: comma-separated `user:regex` entries (the regex cannot contain `,` or `:`); a listed user keeps the assignments whose name matches the regex, an unlisted user gets an empty list. With `BACKEND_USER_ALLOWED_ASSIGNMENTS='alice:.*,bob:^System-Detective$'`, bob does not see Automata, and the game view tells him he has no access. To deploy a normal lab next to the game, `VBOX_IP_ADDRESSES` and `VBOX_SSH_PORTS` must lead to an SSH host that accepts `SSH_USERNAME` and `SSH_PASSWORD` (see above).
+
 
 ### Run the frontend separatly (only recommended for development and debugging purposes)
 

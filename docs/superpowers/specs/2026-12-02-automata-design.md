@@ -286,7 +286,7 @@ On unload a world stores measured per-entity rates over the last 60 s. On load, 
 
 ## 22. Stages
 
-Each stage is one PR into `feature/lax-trauty-automata` with its plan in `docs/superpowers/plans/2026-12-02-automata-stage-N-*.md`. The placement follows #49, #64 and the GDD's "Fits stage" column; features added since #49 get a stage here (#117).
+Each stage is one PR into `feature/lax-trauty-automata` with its plan in `docs/superpowers/plans/2026-12-02-automata-stage-N-*.md`. Stage 1, committed on the feature branch itself, has no PR: it is reviewed through the comparison of its commits, with its description as a comment on issue 443 (#200). The placement follows #49, #64 and the GDD's "Fits stage" column; features added since #49 get a stage here (#117).
 
 | Stage | Plan | Content |
 |---|---|---|

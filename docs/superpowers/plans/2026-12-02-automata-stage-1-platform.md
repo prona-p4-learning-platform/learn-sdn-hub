@@ -170,16 +170,19 @@ Rules to implement and test, each with an allowed and a refused case:
 - Modify: `AGENTS.md` (architecture map gains `automata/core`, `automata/server`, `automata/assets` (not created yet, #197); the `ci-checks.yaml` sentence no longer says "planned"; setup gains `start` of the world server; the quality gates follow CI, #199), `README.md` (section "Automata game server": the image's root context and the compose service, #199)
 
 - [x] **Step 1:** Build all three images locally from the repo root; confirm none of them resolves `@learn-sdn-hub/automata-core` from the registry (`npm ls @learn-sdn-hub/automata-core` inside the build shows a link). All three show `-> ./automata/core`; the server image also entered a world through its internal endpoint and, under `docker-compose.yml`, through the all-in-one backend's proxy, and stops with its shutdown (#196).
-- [ ] **Step 2:** Push the branch and check that both workflows run the new jobs on a change under `automata/`. Needs Step 3's commit; the push builds the images but pushes none (#198).
+- [x] **Step 2:** Push the branch and check that both workflows run the new jobs on a change under `automata/`. Needs Step 3's commit; the push builds the images but pushes none (#198). On `2446896` both passed: "CI Checks" ran Automata checks (with integration tests) and the frontend checks; "Build and Push Docker Frontend and Backend Image" ran check-frontend and check-automata and built the frontend and `automata-server` images for amd64 and arm64. The frontend image job, which had failed on `3e1a765`, now builds.
 - [x] **Step 3: Commit** `ci(automata): checks, images and compose service for the world server`
 
 ### Task 9: End-to-end verification
 
-- [ ] **Step 1:** Start the world server (`AUTOMATA_INTERNAL_TOKEN=dev npm run dev` in `automata/server`), the backend (`AUTOMATA_SERVER_URL=http://localhost:3002 AUTOMATA_INTERNAL_TOKEN=dev …`) and the frontend.
-- [ ] **Step 2:** Two users in two browsers: both see "Automata" with "Play"; user A creates a private world and an invite code; user B joins with it, both enter and see each other move; A makes B a world admin, B creates a code; A kicks and bans a third user, whose code then fails; a public world appears in B's public list without usernames; deleting asks for the name and restore works; `/api/environment/create` with `Automata` returns 400; a normal lab deploys while playing; a user whose assignment list lacks `Automata` is refused at the proxy.
-- [ ] **Step 3:** `grep -rn "AUTOMATA_INTERNAL_TOKEN" frontend/` has no hits; backend and server logs contain no token.
-- [ ] **Step 4:** All gates in all four workspaces; PR description with gate output, screenshots and the AI-usage note (spec section 25).
-- [ ] **Step 5: Commit** `chore(automata): local run documentation` (if docs changed)
+**Files:**
+- Modify: `README.md` (section "Running Automata locally": the three processes, a user without the game, an SSH host for a normal lab), `docs/automata/decisions.md` (#200, open question 91), spec section 22 (#200), this plan
+
+- [x] **Step 1:** Start the world server (`AUTOMATA_INTERNAL_TOKEN=dev npm run dev` in `automata/server`), the backend (`AUTOMATA_SERVER_URL=http://localhost:3002 AUTOMATA_INTERNAL_TOKEN=dev …`) and the frontend. Ran on ports 3100–3102 beside the author's stack, with a random token instead of `dev` so that Step 3's grep cannot match ordinary words; backend `start:localmultiuservm` with four users, the fourth restricted by `BACKEND_USER_ALLOWED_ASSIGNMENTS`.
+- [x] **Step 2:** Two users in two browsers: both see "Automata" with "Play"; user A creates a private world and an invite code; user B joins with it, both enter and see each other move; A makes B a world admin, B creates a code; A kicks and bans a third user, whose code then fails; a public world appears in B's public list without usernames; deleting asks for the name and restore works; `/api/environment/create` with `Automata` returns 400; a normal lab deploys while playing; a user whose assignment list lacks `Automata` is refused at the proxy. Every item passed, in headless Chromium with WebGPU (one browser context per user); the normal lab (System-Detective) ran on a local SSH host container while both game sockets stayed open. Found: a role change during a stay reaches the in-world menu only after a dialog closes (open question 91).
+- [x] **Step 3:** `grep -rn "AUTOMATA_INTERNAL_TOKEN" frontend/` has no hits; backend and server logs contain no token. Neither does the frontend build; a wrong token sent to the world server is not logged either.
+- [x] **Step 4:** All gates in all four workspaces; PR description with gate output, screenshots and the AI-usage note (spec section 25). Stage 1 has no PR (#200): the description becomes a comment on issue 443.
+- [x] **Step 5: Commit** `chore(automata): local run documentation` (if docs changed)
 
 ## Acceptance criteria
 
