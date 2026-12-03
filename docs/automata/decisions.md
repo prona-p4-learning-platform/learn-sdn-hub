@@ -1042,6 +1042,22 @@ The author answered open question 92 in two rounds: stamina, crouching, climbing
 
 93. **Traversal gear.** Beyond teleport beacons from tier 3 (#105), should v1 have traversal gear in later tiers, such as jump boots, a jetpack or hover pack, zip lines along power poles or jump pads? Left open by the author (open question 92). Decided before Stage 4 Task 1 puts the catalogue into code; Stage 2 builds plain locomotion either way.
 
+## 2026-12-03 — Stage 2 Task 2: terrain
+
+Stage 2 Task 2 built the world plan, biomes, heights, water, hazard zones and caves in core (`automata/core/src/terrain/`), with the guarantees of #69, #71, #96, #132, #157, #158, #203 and #206 holding by construction and pinned by a test over 72 worlds. The generation numbers that neither the catalogue nor this log set are proposed below; all live in `terrain/params.ts`, version 1's table.
+
+### Proposed, awaiting confirmation
+
+Implemented this way in Stage 2 Task 2.
+
+- **Biome map.** Biome sites lie on a jittered grid (768 / 1024 / 1536 m cells, #206; up to a quarter cell of jitter), and every point belongs to the nearest site. The origin's site sits at the origin and is grassland or forest (#203); its four axis neighbours take the other four biomes in a seeded order, so every biome lies within about 1.3 cells of the spawn, inside the bound. Other sites take their biome from temperature, moisture and ruggedness noise four cells wide, with thresholds from the noise's quantiles, so a biome covers about a fifth of a world on average (by seed between about a tenth and a third). Relief and colours blend over 64 m at cell borders.
+- **Relief.** One shared noise field (256 m, 5 octaves), offset and scaled per biome, times 0.6 / 1 / 1.5 for gentle / normal / rugged: grassland +8 ± 10 m, forest +12 ± 18 m, highlands +40 ± 50 m plus ±15 m ridges, desert +6 ± 8 m plus ±3 m dunes, tundra +16 ± 24 m. Heights stay between −24 m and +160 m. Measured over medium worlds: average heights 7, 11, 47, 5 and 15 m.
+- **Water (#132).** Lakes form where a basin noise 700 m wide is high, down to −12 m; they cover about 5 % of the land. From 85 % of the radius the ground sinks to −24 m at the radius and stays there. The guaranteed pond has a 24 m radius and is 3 m deep, 260–340 m from the spawn (#158). Open water is the space between a column's ground and the sea level.
+- **Clearing and spawn (#203).** The clearing is flat within 48 m of the origin, at the ground's height there but at least +4 m, blending out over 32 m. The spawn lies 56 m from the origin in one of 16 seeded directions, facing the origin. The origin's surroundings (160 m) and the axis sites (64 m) are lifted to at least +2 m, so the spawn, the sites and the planned cave mouths are land.
+- **Caves (#69, #70, #71).** A 512 m cave region inland (within 80 % of the radius) holds a random system with a 60 % chance, 80 % in highlands: 2–5 chambers of 8–16 m radius, 32 m apart, and an entrance on land at ≥ +4 m with gentle ground. Every biome site holds a planned system: its 3 vaults (12 m radius) within a quarter cell of the site, and under the origin the seal (16 m) 150–180 m out with its floor below −100 m. Desert and tundra vaults lie below −60 m with their whole volume (#157). Tunnels are 2.5–4 m in radius, built in 16 m steps at a slope of at most 1:2 (#60). Where a path must drop faster, it spirals around a 20 m octagon. Paths are built downwards, and tunnels meet a chamber's floor 0.6 of its radius from the centre, so the middle of a floor stays flat for deposits and vaults.
+- **Dry caves.** Apart from entrance tunnels, caves stay below −18 m, at least 6 m under the deepest lake floor, so no cave opens under water. An entrance tunnel stays under land until it is that deep. This replaces the plan's "6 m of rock under the ground". Random systems stay out of regions within reach of a planned chamber, so nothing random cuts into a vault's or the seal's floor. Caves end at −150 m, above bedrock.
+- **Heights on a 2 m lattice.** Heights are computed every 2 m and interpolated bilinearly (about 1.1 µs per node). A 34³ density block takes about 1 ms in Node, inside the 5 ms chunk budget before meshing (Task 3 measures the rest).
+
 ## Where things stand (end of 2026-12-03)
 
 The design is complete and the plan is rewritten. Every open question up to 91 is answered; #162–#176 record the technical decisions of the rewrite.

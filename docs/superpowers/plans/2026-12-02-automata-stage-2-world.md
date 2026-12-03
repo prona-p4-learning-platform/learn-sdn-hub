@@ -63,71 +63,85 @@
 
 **Files:**
 
-- Create: `automata/core/src/terrain/params.ts`: the numbers below, one frozen table per generator version.
-- Create: `automata/core/src/terrain/biomes.ts`: `Biome` in stored order (grassland, forest, highlands, desert, tundra; never reordered), ground and leaf colours (#14, #38; render data), `biomeAt(x, z)` (the nearest biome site; the second site and a blend weight within the blend band).
-- Create: `automata/core/src/terrain/plan.ts`: `planWorld(settings, version)`, computed once per world and cached. It holds:
-  - the biome sites near the origin;
-  - the clearing and the spawn;
+- Create: `automata/core/src/terrain/params.ts`: the numbers below, one frozen table per generator version (`generatorParams(version)` throws for an unknown one).
+- Create: `automata/core/src/math/directions.ts`: 16 compass headings as integer vectors, for directions without trigonometry.
+- Create: `automata/core/src/terrain/biomes.ts`: `Biome` in stored order (grassland, forest, highlands, desert, tundra; never reordered), ground and leaf colours (#14, #38; render data), and `BiomeMap`:
+  - `biomeAt(x, z)`, the nearest site's biome;
+  - `weights(x, z)`, the blended shares summing to ONE, continuous also where three cells meet.
+- Create: `automata/core/src/terrain/plan.ts`: `planWorld(...)`, computed once per world. It holds:
+  - the forced biome sites and their lifts;
+  - the spawn and its yaw;
   - the guaranteed pond;
-  - the planned vault chambers (3 per biome) and the planned seal chamber;
-  - the spawn's guaranteed deposits (filled in by Task 4).
-- Create: `automata/core/src/terrain/height.ts`: `surfaceHeightQ(x, z)`, the base heightfield, biome relief, coast, lakes, clearing and the flat discs Task 4 adds.
-- Create: `automata/core/src/terrain/caves.ts`: `caveSystem(crx, crz)` (cave regions of 512 m), segments and chambers near a box.
-- Create: `automata/core/src/terrain/density.ts`: `densityQ(x, y, z)` on the 1 m lattice, `densityBlock(...)` (the chunk fast path), `sampleDensityQ(px, py, pz)` (trilinear, positions in 1/256 m), `findGround(px, py, pz)`.
-- Create: `automata/core/src/terrain/water.ts`: `SEA_LEVEL = 0`, `isWater`, `waterDepthQ`.
-- Create: `automata/core/src/terrain/zones.ts`: `hazardZone(x, y, z)` → `"heat" | "cold" | null` (#143).
-- Create: `automata/core/src/terrain/terrain.ts`: `createTerrain(settings, generatorVersion)`, the one object the client worker, the server and the tests use; it throws for an unknown version.
-- Modify: `automata/core/src/world/settings.ts`: `SUPPORTED_GENERATOR_VERSIONS`.
-- Test: `automata/core/test/terrain/{biomes,height,caves,density,water,zones,plan}.test.ts`, `automata/core/test/terrain/guarantees.test.ts`, `automata/core/test/golden/v1/terrain.json`.
+  - one planned cave system per forced site with that biome's 3 vault chambers, plus the seal chamber under the origin.
+    The spawn's guaranteed deposits are added by Task 4.
+- Create: `automata/core/src/terrain/height.ts`: `HeightField`, the heightfield on a 2 m lattice, interpolated bilinearly. In order: biome relief, lakes, coast, lifts, clearing, pond; Task 4 adds flat discs on top in `Terrain.surfaceHeightQ`.
+- Create: `automata/core/src/terrain/caves.ts`: `Caves`:
+  - random systems per 512 m cave region (`regionSystem`) and the planned systems;
+  - `fieldQ` at a lattice point and `piecesIn(box)` for chunks;
+  - the exact tunnel and chamber fields.
+- Create: `automata/core/src/terrain/density.ts`:
+  - `densityAtQ` on the 1 m lattice and `densityBlockQ`, the chunk fast path that gives the same values;
+  - `sampleDensityQ`, trilinear at positions in 1/256 m;
+  - `findGroundIn`.
+- Create: `automata/core/src/terrain/water.ts`: `SEA_LEVEL = 0`, open water over a column's ground.
+- Create: `automata/core/src/terrain/zones.ts`: `hazardZoneIn(biome, y, depth)` → `"heat" | "cold" | null` (#143).
+- Create: `automata/core/src/terrain/terrain.ts`: `createTerrain(settings, generatorVersion)` returns a `Terrain`, the one object the client worker, the server and the tests use. It holds the spawn pose in wire units.
+- Test: `automata/core/test/terrain/{biomes,height,caves,density,plan,guarantees,terrain}.test.ts`, `automata/core/test/terrain/fixtures.ts`, `automata/core/test/golden/v1/terrain.json`.
 
-Starting values:
+Starting values (decision log, "Stage 2 Task 2" entry):
 
 - **Biome sites:** a jittered grid of 768 / 1024 / 1536 m by biome size (#206), with ±25 % jitter, so every point within a quarter cell of a site lies in that site's biome.
-  - The site nearest the origin is grassland or forest (seeded, #203).
-  - The four nearest sites after it take the other four biomes in a seeded order. Every biome therefore lies within 1.5 / 2 / 3 km (#96, #206).
-  - All other sites take their biome from their hash.
+  - The origin's site lies at the origin and is grassland or forest (seeded, #203).
+  - Its four axis neighbours take the other four biomes in a seeded order. Every biome therefore lies within about 1.3 cells of the spawn, inside 1.5 / 2 / 3 km (#96, #206).
+  - All other sites take their biome from climate noise (temperature, moisture, ruggedness) at a wavelength of 4 cells. Thresholds come from the noise's quantiles, so each biome covers about a fifth of a world on average.
   - Relief and colours blend over 64 m at cell borders.
-- **Relief** (base height ± amplitude, times 0.6 / 1 / 1.5 for gentle / normal / rugged): grassland +8 ± 10 m, forest +12 ± 18 m, highlands +40 ± 60 m, desert +6 ± 8 m (dunes, 48 m wavelength), tundra +16 ± 24 m. The heightfield stays below +160 m (the ceiling is +192 m, #168).
+- **Relief** (base height ± amplitude of one shared noise field, times 0.6 / 1 / 1.5 for gentle / normal / rugged): grassland +8 ± 10 m, forest +12 ± 18 m, highlands +40 ± 50 m plus ±15 m ridges, desert +6 ± 8 m plus ±3 m dunes (40 m wavelength), tundra +16 ± 24 m. Heights stay between −24 m and +160 m (the ceiling is +192 m, #168).
 - **Sea and lakes (#132):** the sea level is y = 0. From 85 % of the radius the terrain blends down to −24 m at the radius and stays there beyond it.
-  - Inland basins form where a low-frequency basin noise dips (about 5 % of the land), down to −12 m.
-  - A guaranteed pond (24 m radius, 3 m deep) lies 200–400 m from the spawn (#158).
-  - Open water is the space between the terrain and the sea level. Caves keep at least 6 m of rock under the ground, so they stay dry.
-- **Clearing and spawn (#203):** the clearing is flat within 48 m of the origin, at the base height there but at least +4 m, and blends into the terrain over the next 32 m. The spawn lies on a 56 m ring at a seeded angle, facing the origin. The clearing and the planned sites are lifted to at least +2 m, so they are always land.
+  - Inland basins form where a low-frequency basin noise is high, down to −12 m: about 5 % of the land.
+  - A guaranteed pond (24 m radius, 3 m deep) lies 260–340 m from the spawn (#158).
+  - Open water is the space between a column's ground and the sea level.
+- **Clearing and spawn (#203):** the clearing is flat within 48 m of the origin, at the height there but at least +4 m, and blends into the terrain over the next 32 m. The spawn lies 56 m from the origin in one of 16 seeded directions, facing the origin. The origin is lifted to at least +2 m within 160 m, and the axis sites within 64 m, so all of them are land.
 - **Caves (#69, #70, #71):**
-  - **Cave regions:** each 512 m region holds at most one system: with a 60 % chance, 80 % in highlands, and always where a planned chamber lies. The system is a tree rooted at its entrance.
-  - **Entrance:** a tunnel starting on land at ≥ +2 m, where the ground slopes at most 30°.
-  - **Tunnels:** 16–32 m segments with a radius of 2.5–4 m, sloping at most 1:2 (#60). They are wide enough for the walking path next to a belt or pipe.
-  - **Chambers:** 8–16 m radius, with flat floors for deposits.
-  - **Depth:** from 6 m below the surface down to −150 m, never into bedrock (−160 m).
-  - **Deep systems:** below −60 m under desert and tundra, below −30 m in forest and highlands.
-  - **Planned chambers:** the 3 vault chambers per biome lie within a quarter cell of the biome's site, below −60 m for desert and tundra (#157). The seal chamber lies within 3 km of the spawn, below −100 m (catalogue section 10).
-- **Density** (Q16 metres, solid > 0): the smaller of the heightfield term (surface height − y) and the cave term (distance − radius). Bedrock below −158 m is always solid; above +192 m is always air.
+  - **Random systems:** a 512 m cave region holds one system with a 60 % chance (80 % in highlands), inland within 80 % of the radius. It has 2–5 chambers, kept 32 m apart. Regions within reach of a planned chamber hold none, so nothing random cuts into a vault's or the seal's floor.
+  - **Entrances:** a random system tries up to 12 mouths, each on land at ≥ +4 m, rising at most 4 m within 8 m, 160 m from the origin and 80 m from the pond. A planned system's mouth lies on its site's lift (under the origin: 112 m out, opposite the spawn) and spirals down.
+  - **Tunnels:** steps of 16 m with a sideways wiggle of up to a quarter step, a radius of 2.5–4 m per path, sloping at most 1:2 (#60), checked in integers. A path drops more steeply on an octagon spiral of 20 m radius. Paths are built downwards, so a spiral sits above the lower chamber's floor. Tunnels join a chamber 0.6 of its radius from the centre, with their floor at the chamber's floor, so the middle of a floor stays flat.
+  - **Chambers:** 8–16 m radius (vaults 12 m, the seal 16 m), with flat floors.
+  - **Dry caves:** apart from entrance tunnels, every tunnel and chamber stays below −18 m, at least 6 m under the deepest lake floor. An entrance tunnel stays under land columns until it is that deep.
+  - **Depth:** down to −150 m, never into bedrock (−160 m). The deepest chamber centre is −60 m in grassland, −100 m in forest and highlands, and −140 m in desert and tundra.
+  - **Planned chambers:** the 3 vault chambers per biome lie within a quarter cell of the biome's site, below −60 m with their whole volume for desert and tundra (#157). The seal chamber lies 150–180 m from the origin, its floor below −100 m (catalogue section 10).
+- **Density** (Q16 metres, solid > 0): the smaller of the heightfield term (surface height − y) and the cave field (distance − radius; chambers also solid below their floor). Caves end above bedrock, so it is always solid; above the highest ground is always air.
 
-- [ ] **Step 1:** Failing tests.
+- [x] **Step 1:** Failing tests.
   - **Unit behaviour:**
-    - `biomeAt` is stable across region borders and its blend weights sum to ONE.
-    - The clearing's height varies by 0 within 48 m.
-    - `isWater` is true over a lake, false in a cave below sea level and false on land.
-    - `hazardZone` is `"heat"` exactly in the desert below −60 m and `"cold"` exactly in the tundra below −60 m.
-    - `sampleDensityQ` equals `densityQ` at lattice points.
-    - `findGround` lands on the surface and on cave floors.
+    - The forced biomes; sites within a quarter cell; shares sum to ONE and change by at most ONE/32 per metre; the same answers in any order.
+    - The clearing is flat within 48 m; heights are integers between −24 and +160 m.
+    - The sea floor lies at the radius; lifts and the pond hold.
+    - Rugged is rougher than normal, normal rougher than gentle.
+    - Tunnel fields equal a float distance to 1/128 m; chamber floors are flat.
+    - Random systems stay within reach of their region, are the same in any order, are absent near the coast, and stay below the cave ceiling except at entrances.
+    - A density block equals per-point density; `sampleDensityQ` equals `densityQ` at lattice points.
+    - `findGround` lands on the surface and on the middle of every planned chamber's floor.
+    - Caves are dry; `hazardZone` is `"heat"` exactly in the desert below −60 m and `"cold"` exactly in the tundra.
     - `createTerrain` throws for version 2.
-  - **Golden vectors:** a height grid, a biome grid, density samples, three cave systems and the spawn for five seeds.
-  - **Guarantees:** 8 seeds × 3 world sizes × 3 biome sizes, relief normal plus one rugged and one gentle seed per size.
+  - **Golden vectors** (`terrain.json`): plan, spawn, heights, biome shares, density samples and cave-system checksums for five worlds.
+  - **Guarantees:** 8 seeds × 3 world sizes × 3 biome sizes, relief normal plus one rugged and one gentle seed.
     - Every biome has land within its bound.
-    - The spawn is on land in grassland or forest at the clearing's edge.
-    - The pond lies within 500 m.
-    - For every cave system within 3 km of the spawn:
-      - the entrance is on land and open to the sky (air from the mouth up to +3 m);
-      - every segment slopes at most 1:2 and has a radius of at least 2.5 m;
-      - along every segment the floor line has at least 2 m of air, sampled every 1 m;
-      - every chamber is reachable from the entrance;
-      - nothing lies below −150 m.
-    - Deep systems exist under the forced desert and tundra sites.
-    - The planned vault and seal chambers exist with their depths.
-- [ ] **Step 2:** Implement `params`, `biomes`, `plan`, `height`, `water`, `zones`, then `caves` and `density`; write `v1/terrain.json`.
-- [ ] **Step 3:** Record the starting values of this task in the decision log ("Stage 2 Task 2" entry, proposed).
-- [ ] **Step 4:** Gates (core). **Commit** `feat(automata): world plan, biomes, terrain, sea and caves`
+    - The spawn is on land in grassland or forest outside the clearing, and the pond lies within 500 m.
+    - Deep chambers exist under desert and tundra.
+    - For every planned system, and every random system within 3 km of the spawn (one seed per combination):
+      - the mouth is on land, with the first tunnel's floor at the ground;
+      - entrance tunnels stay under land;
+      - every tunnel slopes at most 1:2 and is at least 2.5 m wide in radius;
+      - its line is air, 1 m below and above it too;
+      - chambers lie between −150 m and the ceiling, and every one is reachable from the mouth;
+      - the middle of every planned chamber's floor is flat ground.
+- [x] **Step 2:** Implement; write `v1/terrain.json`. While doing so:
+  - lakes were too rare (0.5 % of land) and highlands too (6–10 %), so the lake and climate thresholds were retuned;
+  - the clearing's lattice nodes are flat two steps beyond 48 m, so the interpolated surface is flat within it;
+  - tunnels joining a chamber's centre cut ramps into its floor, so they join off-centre and are built downwards;
+  - random systems could cut under a planned vault, so they keep away from planned chambers.
+- [x] **Step 3:** Record the starting values of this task in the decision log ("Stage 2 Task 2" entry, proposed).
+- [x] **Step 4:** Gates (core). **Commit** `feat(automata): world plan, biomes, terrain, sea and caves`
 
 ### Task 3: Chunks and meshing (core)
 
