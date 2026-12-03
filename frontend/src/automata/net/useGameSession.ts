@@ -3,7 +3,7 @@
 // first Welcome on (so nothing is missed before the world view mounts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ReasonCode } from "@learn-sdn-hub/automata-core";
+import type { ReasonCode, Welcome } from "@learn-sdn-hub/automata-core";
 
 import createWebSocket from "../../api/WebSocket";
 import { useAuthStore } from "../../stores/authStore";
@@ -30,6 +30,7 @@ export interface GameSession {
   state: ConnectionState;
   phase: Phase;
   worldId: string | null; // the world of the last Welcome, while in it
+  welcome: Welcome | null; // that Welcome: settings, time of day, pose
   notice: AnswerCode | null; // why the session is in the menu, if it was sent back
   dismissNotice: () => void;
   displayNameRequired: boolean; // the server asked for a display name (#182)
@@ -55,6 +56,7 @@ export function useGameSession(assignment: string): GameSession {
   const [state, setState] = useState(connection.state);
   const [phase, setPhase] = useState(connection.phase);
   const [worldId, setWorldId] = useState<string | null>(null);
+  const [welcome, setWelcome] = useState<Welcome | null>(null);
   const [notice, setNotice] = useState<AnswerCode | null>(null);
   const [displayNameRequired, setDisplayNameRequired] = useState(false);
   const enterAfterName = useRef<string | null>(null);
@@ -67,6 +69,7 @@ export function useGameSession(assignment: string): GameSession {
         if (next === "lobby") {
           presence.clear();
           setWorldId(null);
+          setWelcome(null);
         }
       }),
       connection.onNotice((code) => {
@@ -75,7 +78,10 @@ export function useGameSession(assignment: string): GameSession {
       }),
       connection.onWorldMessage((message) => {
         presence.receive(message, performance.now());
-        if (message.type === "Welcome") setWorldId(message.worldId);
+        if (message.type === "Welcome") {
+          setWorldId(message.worldId);
+          setWelcome(message);
+        }
       }),
     ];
     connection.connect();
@@ -125,6 +131,7 @@ export function useGameSession(assignment: string): GameSession {
     state,
     phase,
     worldId,
+    welcome,
     notice,
     dismissNotice: useCallback(() => setNotice(null), []),
     displayNameRequired,

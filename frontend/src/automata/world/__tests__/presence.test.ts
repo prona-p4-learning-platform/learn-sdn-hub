@@ -12,12 +12,26 @@ import {
   yawToWire,
 } from "../presence";
 
-const welcome: WorldMessage = {
+const welcome: Extract<WorldMessage, { type: "Welcome" }> = {
   type: "Welcome",
   protocolVersion: AUTOMATA_PROTOCOL_VERSION,
   worldId: "w1",
   playerId: 1,
   tick: 0,
+  settings: {
+    seed: 1,
+    worldSize: 1,
+    relief: 1,
+    biomeSize: 1,
+    deposits: 1,
+    surfaceResources: 1,
+  },
+  generatorVersion: 1,
+  dayTimeMs: 0,
+  x: 0,
+  y: 0,
+  z: 0,
+  yaw: 0,
 };
 
 function states(

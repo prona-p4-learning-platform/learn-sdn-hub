@@ -82,9 +82,21 @@ export class WorldWorker {
       return;
     }
 
-    let found: boolean;
+    let runtime: WorldRuntime;
     try {
-      found = (await this.store.getWorld(worldId)) !== null;
+      const record = await this.store.getWorld(worldId);
+      if (record === null) {
+        this.post({ op: "loaded", worldId, outcome: "world.notFound" });
+        return;
+      }
+      // generates the world's plan and spawn; throws for a generator
+      // version this server does not know (B5)
+      runtime = new WorldRuntime(record, (sessionIds, frame) =>
+        this.post(
+          { op: "send", worldId, sessionIds, frame },
+          [frame.buffer], // encodeMessage's own buffer, not shared
+        ),
+      );
     } catch (err) {
       console.error(
         `[automata] world ${worldId}: loading failed:`,
@@ -93,17 +105,6 @@ export class WorldWorker {
       this.post({ op: "loaded", worldId, outcome: "server.unavailable" });
       return;
     }
-    if (!found) {
-      this.post({ op: "loaded", worldId, outcome: "world.notFound" });
-      return;
-    }
-
-    const runtime = new WorldRuntime(worldId, (sessionIds, frame) =>
-      this.post(
-        { op: "send", worldId, sessionIds, frame },
-        [frame.buffer], // encodeMessage's own buffer, not shared
-      ),
-    );
     this.runtimes.set(worldId, runtime);
     runtime.start();
     this.post({ op: "loaded", worldId, outcome: "ok" });

@@ -3,6 +3,8 @@
 // 65 536); strings are a u8 byte length followed by UTF-8.
 
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
+import { DAY_CYCLE_MS } from "../world/dayCycle";
+import { type WorldSettings, isWorldSettings } from "../world/settings";
 import {
   I32_MAX,
   I32_MIN,
@@ -14,13 +16,22 @@ import {
 } from "./fields";
 import { ProtocolError, Tag, encodeFrame, messageTypeOf } from "./framing";
 
-// server → client, once the player is in a world
+// server → client, once the player is in a world: the world's generation
+// settings and generator version, so the client generates the same terrain
+// (spec section 9, B5), the time of day (#100) and where the player stands
 export interface Welcome {
   type: "Welcome";
   protocolVersion: number;
   worldId: string;
   playerId: number;
   tick: number;
+  settings: WorldSettings;
+  generatorVersion: number;
+  dayTimeMs: number; // into the day cycle when sent (#102)
+  x: number; // the player's feet, 1/256 m
+  y: number;
+  z: number;
+  yaw: number;
 }
 
 // client → server, 20 Hz while moving; seq lets the server's corrections
@@ -206,11 +217,33 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
         message.worldId,
         isId,
       );
-      return new Writer("Welcome", 2 + 1 + worldId.length + 4 + 4)
+      const { settings } = message;
+      if (!isWorldSettings(settings)) {
+        throw new ProtocolError("invalid Welcome.settings");
+      }
+      if (message.dayTimeMs >= DAY_CYCLE_MS) {
+        throw new ProtocolError("Welcome.dayTimeMs out of range");
+      }
+      return new Writer(
+        "Welcome",
+        2 + 1 + worldId.length + 4 + 4 + 4 + 5 + 2 + 4 + 12 + 2,
+      )
         .u16("protocolVersion", message.protocolVersion)
         .str8("worldId", worldId)
         .u32("playerId", message.playerId)
         .u32("tick", message.tick)
+        .u32("settings.seed", settings.seed)
+        .u8("settings.worldSize", settings.worldSize)
+        .u8("settings.relief", settings.relief)
+        .u8("settings.biomeSize", settings.biomeSize)
+        .u8("settings.deposits", settings.deposits)
+        .u8("settings.surfaceResources", settings.surfaceResources)
+        .u16("generatorVersion", message.generatorVersion)
+        .u32("dayTimeMs", message.dayTimeMs)
+        .i32("x", message.x)
+        .i32("y", message.y)
+        .i32("z", message.z)
+        .u16("yaw", message.yaw)
         .frame();
     }
     case "Move":
@@ -270,8 +303,28 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
         worldId: reader.str8("worldId", isId),
         playerId: reader.u32(),
         tick: reader.u32(),
+        settings: {
+          seed: reader.u32(),
+          worldSize: reader.u8(),
+          relief: reader.u8(),
+          biomeSize: reader.u8(),
+          deposits: reader.u8(),
+          surfaceResources: reader.u8(),
+        },
+        generatorVersion: reader.u16(),
+        dayTimeMs: reader.u32(),
+        x: reader.i32(),
+        y: reader.i32(),
+        z: reader.i32(),
+        yaw: reader.u16(),
       };
       reader.end();
+      if (!isWorldSettings(message.settings)) {
+        throw new ProtocolError("invalid Welcome.settings");
+      }
+      if (message.dayTimeMs >= DAY_CYCLE_MS) {
+        throw new ProtocolError("Welcome.dayTimeMs out of range");
+      }
       return message;
     }
     case "Move": {

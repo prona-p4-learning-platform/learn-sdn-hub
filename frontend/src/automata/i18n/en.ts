@@ -259,6 +259,7 @@ const ui = {
   "assignments.play": "Play",
 
   "world.leave": "Leave world",
+  "world.loadingTerrain": "Loading the world…",
   "world.clickToPlay":
     "Click to look around. W A S D moves, Shift sprints, Esc frees the mouse.",
 

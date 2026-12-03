@@ -6,6 +6,7 @@ export * from "./height";
 export * from "./noise";
 export * from "./params";
 export * from "./plan";
+export * from "./selfTest";
 export * from "./terrain";
 export * from "./water";
 export * from "./zones";

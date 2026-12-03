@@ -37,6 +37,20 @@ function welcome(worldId: string, playerId = 7): Message {
     worldId,
     playerId,
     tick: 1,
+    settings: {
+      seed: 1,
+      worldSize: 1,
+      relief: 1,
+      biomeSize: 1,
+      deposits: 1,
+      surfaceResources: 1,
+    },
+    generatorVersion: 1,
+    dayTimeMs: 0,
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: 0,
   };
 }
 

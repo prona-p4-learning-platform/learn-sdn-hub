@@ -343,7 +343,13 @@ describe("worlds", () => {
         type: "PlayerStates",
         tick: expect.any(Number) as number,
         entries: [
-          { playerId: carolWelcome.playerId, x: 0, y: 0, z: 0, yaw: 0 },
+          {
+            playerId: carolWelcome.playerId,
+            x: carolWelcome.x,
+            y: carolWelcome.y,
+            z: carolWelcome.z,
+            yaw: carolWelcome.yaw,
+          },
         ],
       });
     }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { Welcome } from "@learn-sdn-hub/automata-core";
 import { useParams } from "react-router";
 import {
   Box,
@@ -35,7 +36,7 @@ function Game(): JSX.Element {
   const { state, phase } = session;
   const ready = state.status === "ready";
   const inWorld =
-    ready && phase === "world" && gpuAvailable && session.worldId !== null;
+    ready && phase === "world" && gpuAvailable && session.welcome !== null;
 
   return (
     <Box
@@ -50,7 +51,7 @@ function Game(): JSX.Element {
           connection={session.connection}
           presence={session.presence}
           lobby={session.lobby}
-          worldId={session.worldId ?? ""}
+          welcome={session.welcome as Welcome}
           isPlatformAdmin={isPlatformAdmin}
           onLeave={session.leave}
         />

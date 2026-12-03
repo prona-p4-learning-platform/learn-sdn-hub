@@ -1097,6 +1097,37 @@ Implemented this way in Stage 2 Task 4.
   - Seals: eight pillars on a 5 m ring.
 - **Flat discs and the map.** The final surface is the height field plus the flat discs of deposits and wrecks. Sampling it sparsely over a large area generates deposits in every region it touches (about 2 ms per sample). So the map (Task 7) draws from the height field without discs; discs only level single footprints.
 
+## 2026-12-03 — Stage 2 Task 5: terrain in the browser
+
+Stage 2 Task 5 brought the terrain to the browser: protocol version 2 carries a world's generation settings to the client, a pool of terrain workers generates and meshes chunks, and the world view draws terrain, water, objects, ruins and the sky of the day cycle. The browser check in headless Chromium found that pipelines with an automatic layout cannot use dynamic offsets (every frame failed validation until the terrain and water layers got explicit layouts). It also found that nights were too dark, so the night's ambient light rose from the plan's 35 % to 70 %.
+
+### Proposed, awaiting confirmation
+
+Implemented this way in Stage 2 Task 5.
+
+- **Welcome (protocol 2).** `Welcome` carries the world's settings (the seed as u32, the five options as u8), its `generatorVersion` (u16), the time of day (`dayTimeMs`, u32 milliseconds into the cycle) and the player's start pose (feet in 1/256 m, yaw). The client generates the same terrain from them; nothing else about the world is sent (B5). The world server builds the world's terrain when it loads a world and answers `server.unavailable` for a generator version it does not know.
+- **Day cycle (#100, #102).** The cycle starts at sunrise; a new world starts two minutes after sunrise. The sun rises in the east, passes south and sets in the west. Light by time of day:
+  - nights keep 70 % of the day's ambient light, tinted like moonlight;
+  - in caves the ambient light fades to 5 % between 8 and 24 m below the ground;
+  - the player's light reaches 16 m.
+- **Streaming (B7).** The view distance is 384 m for now, with objects and ruins within 192 m (Task 7 makes both settings). The rule:
+  - the surface band of each column, from 8 m below its lowest ground to 8 m above its highest;
+  - every chunk within 64 m of the player;
+  - unloading 64 m beyond the view distance;
+  - chunks out of view wait as if twice as far.
+  Play starts once the chunks within 24 m are loaded; until then the view says "Loading the world…". The pool has min(4, cores − 1) workers; in development builds the first runs the generation self-test.
+- **Rendering.**
+  - Terrain is coloured per vertex by the blended biomes, grey rock on slopes steeper than about 40°, and darker rock below 2 m under the ground.
+  - Water is a blended surface at the sea level.
+  - Objects, deposits and ruins are placeholders built in code, instanced.
+  - Everything is drawn relative to the eye: chunk origins per frame, instances relative to an anchor that moves every 1 km (#91).
+- **Development builds** expose `window.automataDebug` with the numbers below, a teleport, a time-of-day shift and the planned places, for manual checks. Production builds have none of it, and the movement check (Task 6) refuses teleports anyway.
+- **Numbers** from headless Chromium with SwiftShader (CPU rendering), 1280 × 720, at 384 m:
+  - the area around the player loaded in 0.3–0.8 s;
+  - chunks took 2.1–2.6 ms on average in the worker, 95th percentile 2.7–4.1 ms, within the 5 ms budget;
+  - 174–230 chunks with 370–480 k triangles and 580–940 object instances were drawn;
+  - 28–36 fps. That frame rate says nothing about a GPU; the integrated-GPU number comes with Task 8.
+
 ## Where things stand (end of 2026-12-03)
 
 The design is complete and the plan is rewritten. Every open question up to 91 is answered; #162–#176 record the technical decisions of the rewrite.

@@ -236,7 +236,7 @@ Starting values (decision log, "Stage 2 Task 4" entry):
 - Create: `automata/core/src/world/dayCycle.ts`: `DAY_CYCLE_MS = 1_800_000`, `DAY_MS = 1_200_000` (#102), `dayTimeAt(createdAt, now)`. A new world starts in the morning.
 - Create: `automata/core/src/terrain/selfTest.ts`: a dozen golden values and `terrainSelfTest()`. Jest checks it, and so does the worker.
 - Modify: `automata/server/src/world/WorldRuntime.ts`, `automata/server/src/worker/worldWorker.ts`: the runtime gets the world's settings and creation time at load and sends the new `Welcome`. Players still start at the spawn; Task 6 adds the movement check and stored positions.
-- Create: `frontend/src/automata/workers/{terrainWorker.ts,messages.ts,TerrainWorkerPool.ts}`.
+- Create: `frontend/src/automata/workers/{terrainWorker.ts,handler.ts,messages.ts,TerrainWorkerPool.ts}`; `handler.ts` does the work, so tests call it without a worker.
   - A module worker built by Vite. It runs `createTerrain` once, then answers column summaries, chunk meshes with water, and region objects and ruins as instances.
   - The pool runs `min(4, hardwareConcurrency − 1)` workers, at least 1. Jobs are prioritised, and stale ones are cancelled.
   - In development the worker runs `terrainSelfTest()` at startup and logs any mismatch as an error.
@@ -246,7 +246,9 @@ Starting values (decision log, "Stage 2 Task 4" entry):
   - **Unloading:** beyond the view distance + 64 m.
   - **Lighting:** the sun, sky and ambient light follow the day cycle (#100, #102). Nights keep at least 35 % of the day's ambient light. In caves the ambient light fades to 5 % between 8 and 24 m below the surface, and the player's light reaches 16 m. Always-day pins noon.
   - **Placeholders (#111):** meshes built in code for trees with leaves tinted by biome, stones, branches, rock and wall formations, deposit mounds by kind, wrecks, vault doors and seals.
-- Create: `frontend/src/automata/render/layers/{TerrainLayer.ts,WaterLayer.ts,ObjectLayer.ts,RuinLayer.ts,SkyLayer.ts}` and `render/shaders/{terrain,water,objects,sky}.wgsl`.
+- Create: `frontend/src/automata/render/layers/{TerrainLayer.ts,WaterLayer.ts,ObjectLayer.ts,SkyLayer.ts,chunkOffsets.ts}`, `render/{frameUniforms.ts,frustum.ts}` and `render/shaders/{frame,terrain,water,objects,sky}.wgsl`.
+  - Ruins share the object layer: one instanced pipeline for every placeholder model.
+  - `frame.wgsl` holds the uniforms and light shared by every world layer.
   - The terrain is coloured by biome, slope and depth, with triplanar procedural detail.
   - The water surface comes from the chunks' water quads.
   - Objects and ruins are drawn instanced.
@@ -255,7 +257,7 @@ Starting values (decision log, "Stage 2 Task 4" entry):
 - Modify: `frontend/src/automata/ui/WorldView.tsx`, `frontend/src/automata/net/GameConnection.ts`, `frontend/src/automata/world/presence.ts`. The view starts at the Welcome's pose and shows "Loading terrain" until the chunks around the player are meshed. Until Task 6 the player stands on `findGround`.
 - Test: `automata/core/test/protocol/binary.test.ts` (Welcome v2), `automata/core/test/world/dayCycle.test.ts`, `automata/core/test/terrain/selfTest.test.ts`; `frontend/src/automata/render/__tests__/{selection,lighting,placeholders}.test.ts`, `frontend/src/automata/workers/__tests__/terrainWorker.test.ts` (the handler called directly; jsdom has no Worker); server `WorldRuntime.test.ts` (Welcome carries the settings).
 
-- [ ] **Step 1:** Failing tests.
+- [x] **Step 1:** Failing tests.
   - **Protocol:** Welcome v2 round trip, with guards against settings out of bounds.
   - **Day cycle:** `dayTimeAt` at creation, after 30 min, and before creation (clamped).
   - **Self-test:** `terrainSelfTest()` finds no mismatch.
@@ -263,14 +265,17 @@ Starting values (decision log, "Stage 2 Task 4" entry):
   - **Lighting:** noon, midnight (ambient light ≥ 35 %), a cave 30 m deep, always-day.
   - **Placeholders:** indices in range.
   - **Worker handler:** a chunk request returns transferable buffers.
-- [ ] **Step 2:** Implement core and server changes; then the worker and pool; then the layers and the view.
-- [ ] **Step 3:** Browser check (headless WebGPU, own ports):
-  - the terrain renders around the spawn, with the clearing visible;
-  - a lake, a cave entrance and a deposit;
-  - day and night, by jumping `dayTimeMs` in a dev build;
-  - screenshots;
-  - chunk times logged by the worker: mean and 95th percentile, for the review comment.
-- [ ] **Step 4:** Gates (core, server, frontend). **Commit** `feat(frontend): terrain streaming, water, objects, ruins and sky`
+- [x] **Step 2:** Implement core and server changes; then the worker and pool; then the layers and the view.
+- [x] **Step 3:** Browser check in headless Chromium with SwiftShader WebGPU, on own ports. Done:
+  - the terrain renders around the spawn with the clearing, the pond, a cave entrance, a stone deposit, trees, stones and rocks, by day and at night (`dayTimeMs` shifted in a development build);
+  - the self-test passed in the worker;
+  - the area around the player loaded in 0.3–0.8 s;
+  - chunks took 2.1–2.6 ms on average in the worker, 95th percentile 2.7–4.1 ms;
+  - 174–230 chunks with 370–480 k triangles and 580–940 object instances were drawn at 384 m;
+  - SwiftShader ran at 28–36 fps, which is CPU rendering, not an integrated GPU (Task 8).
+    Found and fixed: pipelines with an `"auto"` layout have no dynamic offsets, so every frame failed validation; the terrain and water layers have explicit layouts. Night was too dark, so its ambient light rose from 35 % to 70 % of the day's.
+- Added for the check: development builds expose `window.automataDebug` with the numbers, a teleport, a time-of-day shift and the planned places. Production builds have none of it, and the server's movement check (Task 6) stops teleports anyway.
+- [x] **Step 4:** Gates (core, server, frontend). **Commit** `feat(frontend): terrain streaming, water, objects, ruins and sky`
 
 ### Task 6: Movement, swimming and the server check
 

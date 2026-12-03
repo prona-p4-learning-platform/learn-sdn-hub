@@ -2,16 +2,21 @@ import {
   AUTOMATA_PROTOCOL_VERSION,
   type Move,
   type PlayerState,
+  type Terrain,
+  type WorldSettings,
+  createTerrain,
+  dayTimeAt,
   encodeMessage,
 } from "@learn-sdn-hub/automata-core";
 
 import type { PlayerInfo } from "../worker/messages";
 
-// One loaded world (spec section 8.1). Stage 1 holds presence only: who is
-// in the world, where they stand, a 20 Hz tick and PlayerStates at 10 Hz on
-// a flat plane. Later stages add simulation, area of interest and
-// persistence. Players are addressed by session; playerIds count up per
-// load and are what other players see, with the display name (#108).
+// One loaded world (spec section 8.1): who is in the world, where they
+// stand, a 20 Hz tick and PlayerStates at 10 Hz, on the world's terrain,
+// generated from its stored settings and generator version (spec section
+// 9, B5). Later stages add simulation, area of interest and persistence.
+// Players are addressed by session; playerIds count up per load and are
+// what other players see, with the display name (#108).
 
 export const TICK_MS = 50; // 20 Hz
 const TICKS_PER_STATES = 2; // PlayerStates at 10 Hz
@@ -24,17 +29,32 @@ interface Player extends PlayerState {
   displayName: string;
 }
 
+// what a runtime needs of the world's stored metadata
+export interface RuntimeWorld {
+  worldId: string;
+  settings: WorldSettings;
+  generatorVersion: number;
+  createdAt: Date;
+}
+
 export class WorldRuntime {
   private readonly players = new Map<number, Player>(); // by session id
   private nextPlayerId = 1;
   private ticks = 0;
   private timer: NodeJS.Timeout | undefined;
   private lastLeftAt: Date | null = null;
+  readonly worldId: string;
+  readonly terrain: Terrain;
 
+  // throws for a generator version this server does not know
   constructor(
-    readonly worldId: string,
+    private readonly world: RuntimeWorld,
     private readonly send: Send,
-  ) {}
+    private readonly now: () => number = Date.now,
+  ) {
+    this.worldId = world.worldId;
+    this.terrain = createTerrain(world.settings, world.generatorVersion);
+  }
 
   get tick(): number {
     return this.ticks;
@@ -54,17 +74,19 @@ export class WorldRuntime {
   }
 
   // the joiner gets Welcome and the players already here; they get the
-  // joiner. Everyone starts at the origin of the placeholder plane.
+  // joiner. Everyone starts at the spawn (#203); Task 6 adds the stored
+  // position (#204).
   join(sessionId: number, player: PlayerInfo): void {
     const others = [...this.players.values()];
+    const { spawn } = this.terrain;
     const joined: Player = {
       sessionId,
       playerId: this.nextPlayerId++,
       displayName: player.displayName,
-      x: 0,
-      y: 0,
-      z: 0,
-      yaw: 0,
+      x: spawn.x,
+      y: spawn.y,
+      z: spawn.z,
+      yaw: spawn.yaw,
     };
     this.players.set(sessionId, joined);
 
@@ -76,6 +98,13 @@ export class WorldRuntime {
         worldId: this.worldId,
         playerId: joined.playerId,
         tick: this.ticks,
+        settings: this.world.settings,
+        generatorVersion: this.world.generatorVersion,
+        dayTimeMs: dayTimeAt(this.world.createdAt.getTime(), this.now()),
+        x: joined.x,
+        y: joined.y,
+        z: joined.z,
+        yaw: joined.yaw,
       }),
     );
     for (const other of others) {

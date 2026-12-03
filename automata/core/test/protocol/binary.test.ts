@@ -7,13 +7,49 @@ import {
 } from "../../src/protocol";
 import { encodeUtf8 } from "../../src/util/utf8";
 
+const welcome = {
+  type: "Welcome",
+  protocolVersion: 2,
+  worldId: "w1",
+  playerId: 1,
+  tick: 0,
+  settings: {
+    seed: 1,
+    worldSize: 1,
+    relief: 1,
+    biomeSize: 1,
+    deposits: 1,
+    surfaceResources: 1,
+  },
+  generatorVersion: 1,
+  dayTimeMs: 0,
+  x: 0,
+  y: 0,
+  z: 0,
+  yaw: 0,
+} as const;
+
 const examples: BinaryMessage[] = [
   {
     type: "Welcome",
-    protocolVersion: 1,
+    protocolVersion: 2,
     worldId: "w_3Fz9-kQ2xYb7",
     playerId: 7,
     tick: 123_456,
+    settings: {
+      seed: 0xffff_ffff,
+      worldSize: 2,
+      relief: 0,
+      biomeSize: 1,
+      deposits: 2,
+      surfaceResources: 0,
+    },
+    generatorVersion: 1,
+    dayTimeMs: 1_799_999,
+    x: -5376,
+    y: 2052,
+    z: 13_312,
+    yaw: 4096,
   },
   { type: "Move", seq: 0, x: 0, y: 0, z: 0, yaw: 0 },
   {
@@ -156,16 +192,12 @@ describe("binary messages", () => {
       "an empty display name",
       { type: "PlayerJoined", playerId: 1, displayName: "" },
     ],
+    ["a world id with spaces", { ...welcome, worldId: "a b" }],
     [
-      "a world id with spaces",
-      {
-        type: "Welcome",
-        protocolVersion: 1,
-        worldId: "a b",
-        playerId: 1,
-        tick: 0,
-      },
+      "a world size out of range",
+      { ...welcome, settings: { ...welcome.settings, worldSize: 3 } },
     ],
+    ["a time of day past the cycle", { ...welcome, dayTimeMs: 1_800_000 }],
   ])("refuses to encode %s", (_name, message) => {
     expect(() => encodeMessage(message)).toThrow(ProtocolError);
   });

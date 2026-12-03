@@ -1,10 +1,13 @@
 import {
   AUTOMATA_PROTOCOL_VERSION,
   type Message,
+  createTerrain,
+  dayTimeAt,
   decodeMessage,
 } from "@learn-sdn-hub/automata-core";
 
 import { WorldRuntime } from "../../src/world/WorldRuntime";
+import { CREATED_AT, worldRecord } from "../fixtures";
 
 // presence in one world (spec section 8.1): players, the 20 Hz tick and
 // PlayerStates at 10 Hz, run in the test's thread
@@ -33,10 +36,18 @@ function ofType<T extends Message["type"]>(
   );
 }
 
+const world = worldRecord("w1", "alice");
+const spawn = createTerrain(world.settings, world.generatorVersion).spawn;
+// half an hour and a minute after the world's creation
+const NOW = CREATED_AT.getTime() + 31 * 60_000;
+
 beforeEach(() => {
   sent = [];
-  runtime = new WorldRuntime("w1", (sessionIds, frame) =>
-    sent.push({ to: [...sessionIds], message: decodeMessage(frame) }),
+  runtime = new WorldRuntime(
+    world,
+    (sessionIds, frame) =>
+      sent.push({ to: [...sessionIds], message: decodeMessage(frame) }),
+    () => NOW,
   );
 });
 
@@ -58,9 +69,21 @@ describe("joining", () => {
           worldId: "w1",
           playerId: 1,
           tick: 0,
+          settings: world.settings,
+          generatorVersion: world.generatorVersion,
+          dayTimeMs: dayTimeAt(CREATED_AT.getTime(), NOW),
+          ...spawn,
         },
       },
     ]);
+    // the world's terrain, from its stored settings (B5): at the spawn
+    expect(spawn.y).toBeGreaterThan(0);
+  });
+
+  it("refuses a generator version it does not know", () => {
+    expect(
+      () => new WorldRuntime({ ...world, generatorVersion: 99 }, () => {}),
+    ).toThrow(RangeError);
   });
 
   it("introduces a new player and the ones already there to each other", () => {
@@ -103,8 +126,8 @@ describe("ticks", () => {
           type: "PlayerStates",
           tick: 2,
           entries: [
-            { playerId: 1, x: 0, y: 0, z: 0, yaw: 0 },
-            { playerId: 2, x: 0, y: 0, z: 0, yaw: 0 },
+            { playerId: 1, ...spawn },
+            { playerId: 2, ...spawn },
           ],
         },
       },
@@ -142,9 +165,7 @@ describe("ticks", () => {
     runtime.step();
 
     const [states] = ofType("PlayerStates");
-    expect(states.message.entries).toEqual([
-      { playerId: 1, x: 0, y: 0, z: 0, yaw: 0 },
-    ]);
+    expect(states.message.entries).toEqual([{ playerId: 1, ...spawn }]);
   });
 
   it("sends nothing while the world is empty", () => {
