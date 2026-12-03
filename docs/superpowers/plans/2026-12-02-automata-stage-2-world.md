@@ -40,24 +40,24 @@
 
 - Create: `automata/core/src/math/fixed.ts`, with Q16.16 helpers and exact integer operations:
   - `ONE = 65536`, `mulQ(a, b)`, `divQ(a, b)`, `lerpQ(a, b, t)`;
-  - `fadeQ(t)`, the quintic 6t⁵ − 15t⁴ + 10t³;
+  - `fadeQ(t)`, the quintic 6t⁵ − 15t⁴ + 10t³, rounded down once from the exact value (16-bit limbs keep every product below 2^53), so it is monotone;
   - `floorDiv`, `mod`;
   - `isqrt(n)`, the exact floor for 0 ≤ n < 2^52.
-- Create: `automata/core/src/math/hash.ts`: `hash2(seed, x, z)`, `hash3(seed, x, y, z)` (Math.imul mixing, murmur3 `fmix32`), `unitQ(hash)` (Q16 in [0, ONE)), `rangeInt(hash, min, max)`, a seeded `Rng` (mulberry32 on Math.imul) for sequences.
-- Create: `automata/core/src/terrain/noise.ts`: `noise2Q(seed, xq, zq)` and `noise3Q(seed, xq, yq, zq)` (gradient noise on Q16.16 lattice coordinates; integer gradients from the hash; fixed-point fade and lerps; output Q16 in [−ONE, ONE]), `toLatticeQ(metres, wavelength)` (integer metres up to ±32 768, #91), `fractal2Q`/`fractal3Q` (octaves, gain by halving).
+- Create: `automata/core/src/math/hash.ts`: `hash1`, `hash2(seed, x, z)`, `hash3(seed, x, y, z)` (MurmurHash3 x86-32 over the words, Math.imul), `deriveSeed(seed, salt)`, `unitQ(hash)` (Q16 in [0, ONE)), `rangeInt(hash, min, max)`, a seeded `Rng` (mulberry32 on Math.imul) for sequences.
+- Create: `automata/core/src/terrain/noise.ts`: `noise2Q(seed, xq, zq)` and `noise3Q(seed, xq, yq, zq)` (gradient noise on Q16.16 lattice coordinates; integer gradients from the hash; fixed-point fade and lerps; output Q16 in [−ONE, ONE]), `latticeQ(units, wavelength)` (integer metres up to ±32 768, #91), `fractal2Q`/`fractal3Q` (octaves, gain by halving).
 - Create: `automata/core/src/math/index.ts`, `automata/core/src/terrain/index.ts`; modify `automata/core/src/index.ts`.
-- Modify: `automata/core/eslint.config.mjs` (the lint of the global constraints).
+- Create: `automata/core/eslint.determinism.cjs`, the lint of the global constraints, included by `automata/core/eslint.config.mjs` (modified). `automata/core/jest.config.cjs` gains the `cjs` extension. `automata/core/test/tsconfig.json` adds Node's types for the tests; `@types/node` comes with jest, and `src` keeps `types: []`.
 - Create: `automata/core/test/golden/{golden.ts,README.md}`. `golden.ts` loads `v<N>/*.json` and writes them when the test runs with `AUTOMATA_GOLDEN=write`; a missing file fails, and CI never writes. The README says when a change is a version bump.
-- Test: `automata/core/test/math/{fixed,hash}.test.ts`, `automata/core/test/terrain/noise.test.ts`, `automata/core/test/golden/v1/noise.json`, `automata/core/test/lint.test.ts` (ESLint's API on fixture files: `Math.sqrt` and `**` fail in `src/terrain`, pass in `src/math/fixed.ts`).
+- Test: `automata/core/test/math/{fixed,hash}.test.ts`, `automata/core/test/terrain/noise.test.ts`, `automata/core/test/golden/v1/noise.json`, `automata/core/test/lint.test.ts`. The test uses ESLint's API with `eslint.determinism.cjs`, since ESLint cannot load the `.mjs` config inside jest: every restricted call and `**` fails in each deterministic folder and passes in `src/math/fixed.ts` (`Math.sqrt` only). A temporary probe file checked once that the real config flags them too.
 
-- [ ] **Step 1:** Failing tests.
-  - `mulQ`, `divQ`, `lerpQ` and `isqrt` equal a BigInt reference over 10 000 seeded inputs, including the extremes: ±32 768 m in Q16, perfect squares ± 1, 2^52 − 1.
+- [x] **Step 1:** Failing tests.
+  - `mulQ`, `divQ`, `lerpQ` and `isqrt` equal a BigInt reference over 10 000 seeded inputs, including the extremes: ±32 768 m in Q16, perfect squares ± 1, 2^52 − 1. `fadeQ` equals the exact polynomial at all 65 537 inputs. The first version rounded three times and fell by up to 10/65 536 in 9 694 places.
   - Hash sanity: flipping one input bit flips 16 ± 4 output bits on average; buckets are uniform within 5 %.
-  - Noise: outputs are integers in [−ONE, ONE], with no `NaN`, over 10^5 samples up to ±32 768 m; repeatable; a different seed gives different values; continuous (steps of 1/16 lattice cell change the value by a bounded amount).
+  - Noise: outputs are integers in [−ONE, ONE], with no `NaN`, over 10^5 samples up to ±32 768 m; zero on lattice points (normalised from −0); repeatable; a different seed gives different values; continuous (a step of 1/16 lattice cell changes the value by less than 3/8).
   - Golden vectors (200 samples per function).
   - The lint fixtures.
-- [ ] **Step 2:** Implement; write `v1/noise.json` once with `AUTOMATA_GOLDEN=write` and check it in.
-- [ ] **Step 3:** Gates (core). **Commit** `feat(automata): fixed-point math, hashing and gradient noise`
+- [x] **Step 2:** Implement; write `v1/noise.json` once with `AUTOMATA_GOLDEN=write` and check it in.
+- [x] **Step 3:** Gates (core). **Commit** `feat(automata): fixed-point math, hashing and gradient noise`
 
 ### Task 2: World plan, biomes and terrain (core)
 

@@ -1,9 +1,10 @@
 {
-  // tests may use jest's globals; src stays checked by ../tsconfig.json
-  // without any ambient types
+  // tests may use jest's globals and Node's modules (golden files, the
+  // lint test); src stays checked by ../tsconfig.json without any ambient
+  // types. @types/node comes with jest (@jest/types depends on it).
   "extends": "../tsconfig.json",
   "compilerOptions": {
-    "types": ["jest"]
+    "types": ["jest", "node"]
   },
   "include": [".", "../src"]
 }

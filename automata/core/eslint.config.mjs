@@ -8,22 +8,7 @@ import tseslint from "typescript-eslint";
 import eslintConfigPrettier from "eslint-config-prettier";
 import globals from "globals";
 
-// server and client must compute the same results: no floating-point
-// transcendental functions, randomness or wall-clock time in anything the
-// server checks (spec section 9)
-const nondeterministic = [
-  ...["sin", "cos", "tan", "pow", "exp", "log", "random"].map((property) => ({
-    object: "Math",
-    property,
-    message:
-      "Not deterministic across platforms: use integer or fixed-point math (spec section 9).",
-  })),
-  {
-    object: "Date",
-    property: "now",
-    message: "Pass the time in as a tick or parameter.",
-  },
-];
+import determinism from "./eslint.determinism.cjs";
 
 export default tseslint.config(
   {
@@ -58,17 +43,8 @@ export default tseslint.config(
       eqeqeq: ["error", "always", { null: "ignore" }],
     },
   },
-  {
-    files: [
-      "src/terrain/**/*.ts",
-      "src/gen/**/*.ts",
-      "src/grid/**/*.ts",
-      "src/sim/**/*.ts",
-    ],
-    rules: {
-      "no-restricted-properties": ["error", ...nondeterministic],
-    },
-  },
+  // integer and fixed-point math only where the server checks results
+  ...determinism,
   {
     // disable type checking for plain JS files (tool configs, run by Node)
     files: ["**/*.{js,mjs,cjs}"],

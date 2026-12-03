@@ -3,5 +3,7 @@
 // section 7)
 export const AUTOMATA_PROTOCOL_VERSION = 1;
 
+export * from "./math";
 export * from "./protocol";
+export * from "./terrain";
 export * from "./world";

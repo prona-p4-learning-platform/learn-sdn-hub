@@ -2,7 +2,7 @@
 module.exports = {
   testEnvironment: "node",
   testRegex: "/test/.*\\.test\\.ts$",
-  moduleFileExtensions: ["ts", "js"],
+  moduleFileExtensions: ["ts", "js", "cjs"],
   transform: {
     "^.+\\.ts$": ["ts-jest", { tsconfig: "<rootDir>/test/tsconfig.json" }],
   },
