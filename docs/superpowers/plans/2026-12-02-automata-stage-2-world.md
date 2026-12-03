@@ -2,10 +2,10 @@
 
 > **Refined on 2026-12-03 (#176)** against the code after Stage 1 (`3b5e643`): each task is broken into steps (failing test → implementation → gates → commit), as in Stage 1. Numbers marked _starting value_ are proposals. Each one goes into the decision log with the task that implements it, under "Proposed, awaiting confirmation".
 
-**Goal:** Players walk, sprint, jump, wade and swim through a deterministic world generated from its stored settings and seed. The world has five biomes, sea and lakes, caves with entrances, deposits, trees, stones, branches, rock and wall formations, and ruins. Hazard zones exist as data. The server checks movement against the same terrain and the same colliders. Day and night run, and the map and minimap show the explored area. Players re-enter a world where they left it. Nothing can be harvested or built yet.
+**Goal:** Players walk, sprint, crouch, jump, wade and swim through a deterministic world generated from its stored settings and seed. The world has five biomes, sea and lakes, caves with entrances, deposits, trees, stones, branches, rock and wall formations, and ruins. Hazard zones exist as data. The server checks movement against the same terrain and the same colliders. Day and night run, and the map and minimap show the explored area. Players re-enter a world where they left it and can return to the spawn when stuck; platform admins can fly. Nothing can be harvested or built yet.
 
 **Spec:** sections 7 (protocol), 8.4 (`automata_players`, `automata_profiles`), 9, 10, 11 (movement), 21.
-**Decisions covered:** #14, #15, #19, #38, #40, #69–#71, #91, #95, #96, #100, #102, #104 (terrain part), #105 (walking, sprinting), #106, #132, #138 (first settings), #143 (zones as data), #157, #158, #168, #203–#206; review B5 (golden vectors per version), B7, determinism lint.
+**Decisions covered:** #14, #15, #19, #38, #40, #69–#71, #91, #95, #96, #100, #102, #104 (terrain part), #105 (walking, sprinting), #106, #132, #138 (first settings), #143 (zones as data), #157, #158, #168, #203–#213; review B5 (golden vectors per version), B7, determinism lint.
 **Depends on:** Stage 1, finished and reviewed (#200).
 **Target:** 2027-01-17.
 
@@ -29,7 +29,7 @@
 - **Determinism:** golden vectors for noise, heights, biomes, density, caves, chunk meshes, deposits, objects and ruins, committed per `generatorVersion`; changing them is a deliberate version bump (B5).
 - **Guarantees by construction, pinned by tests** over sampled seeds and every combination of world size and biome size: every biome present and within 1.5 / 2 / 3 km (#71, #96, #206); deep caves under desert and tundra (#71); every cave system has a walkable entrance on land with room for a belt or pipe (#69, #132); spawn guarantees (#158); ≥ 3 vaults per biome within the bound, desert and tundra vaults in their zones (#157); a seal within 3 km; spawn on land at the clearing's edge (#132, #203).
 - **Server/client agreement:** core's capsule and the server's check use the same terrain and colliders (#205). A dev-build self-test in the terrain worker compares golden values at startup.
-- **Movement check:** teleports, flying, clipping into terrain or colliders and speed hacks get a `PositionCorrection`; normal play gets none.
+- **Movement check:** teleports, flying, clipping into terrain or colliders and speed hacks get a `PositionCorrection`; normal play gets none. Only platform admins fly (#212), and the fly flag from anyone else changes nothing.
 - **Performance:** ≤ 5 ms per chunk in a worker; 60 fps on an integrated GPU at the default view distance; numbers in the review comment.
 
 ---
@@ -247,53 +247,92 @@ Starting values:
 
 ### Task 6: Movement, swimming and the server check
 
-> **Depends on open question 92 (movement options).** The movement numbers below are starting values until it is answered; this task is re-checked against the answers before it starts.
+Movement follows #207–#213 (open question 92).
 
 **Files:**
 
-- Create: `automata/core/src/physics/capsule.ts`: a capsule of 0.3 m radius and 1.8 m height, positions in 1/256 m. `moveCapsule(world, pos, velocity, dtMs)` collides and slides against the density field and against `collidersNear` (#205). Also `penetrationQ(world, pos)` and `pathClear(world, from, to)`.
+- Create: `automata/core/src/physics/capsule.ts`: a capsule of 0.3 m radius, 1.8 m tall standing and 1.2 m crouched (#208), positions in 1/256 m.
+  - `moveCapsule(world, pos, velocity, dtMs, mode)` collides and slides against the density field and against `collidersNear` (#205).
+  - `penetrationQ(world, pos, height)` and `pathClear(world, from, to, height)` serve the server's check.
+  - `canStand(world, pos)` checks for room to stand up; `edgeAhead(world, pos, delta)` is the crouch edge guard.
 - Create: `automata/core/src/physics/movement.ts`, with these starting values:
-  - walking 5 m/s and sprinting 8 m/s (#105);
-  - a jump with an apex of 1.25 m, gravity 20 m/s², terminal speed 50 m/s;
-  - stepping up 0.5 m, walkable slopes up to 45°;
+  - walking 5 m/s and sprinting 8 m/s, without stamina (#105, #207); crouching 2.5 m/s, no sprint while crouched (#208);
+  - a snappy feel: full speed on the ground in 0.1 s, 30 % steering in the air (#213);
+  - a jump with an apex of 1.25 m, which clears one 1 m foundation; gravity 20 m/s², terminal speed 50 m/s;
+  - stepping up 0.5 m, walkable slopes up to 45°; steeper terrain slides the player down, and there is no climbing (#209);
+  - the crouch edge guard: crouched on the ground, a step that would leave the ground over a drop deeper than the step height stops at the edge (#208);
   - wading where the water at the feet is over 0.5 m deep, at 3 m/s;
   - swimming where it is over 1.4 m deep, at 2 m/s or 3 m/s sprinting, with the feet held at −1.3 m (eye above the water, no diving, #132);
-  - swimmers stopped 256 m beyond the radius.
+  - swimmers stopped 256 m beyond the radius;
+  - fly mode for platform admins (#212): no gravity and no collision, Space rises and the crouch key sinks, 16 m/s or 48 m/s sprinting.
 - Create: `automata/core/src/physics/check.ts`: `checkMove(state, move, nowMs, world)`, the server's rules as a pure function. Starting tolerances:
   - **Horizontal speed:** a budget of 1.25 × the maximum speed for the mode, plus 0.5 m, refilled by server time and capped at 1 s.
   - **Rising:** at most 1.25 + 0.5 + 0.25 m above the last ground.
   - **Long airtime:** after 1 s in the air the player must fall along the ballistic curve, with 1 m of slack.
-  - **Collision:** penetration over 0.1 m, or a path through solid or through a collider, is corrected.
+  - **Collision:** penetration over 0.1 m, or a path through solid or through a collider, is corrected. The capsule height follows the move's crouch flag.
   - **Edge:** the swim limit applies.
-  - **Falls:** each landing reports its height (highest point in the air minus landing height) for Stage 3 (#143).
-- Modify: `automata/core/src/protocol/{binary.ts,framing.ts,index.ts}`: `PositionCorrection{seq, correction, x, y, z}` (tag 0x45, server → client). `Move` gains a `correction` (u8) that echoes the last correction received. The server drops moves with an old counter, so moves still in flight cause no second correction.
+  - **Fly mode (#212):** for platform admins only. It skips collision and the movement rules, but keeps the world bounds (the swim limit, bedrock, the build ceiling) and a speed cap of 1.25 × 48 m/s. Anyone else's fly flag is ignored, and their move is checked as usual.
+  - **Falls:** each landing reports its height (highest point in the air minus landing height) for Stage 3 (#143); not while flying.
+- Modify: `automata/core/src/protocol/{binary.ts,control.ts,framing.ts,index.ts,codes.ts}`.
+  - `PositionCorrection{seq, correction, x, y, z}`: tag 0x45, server → client.
+  - `Move` gains a `correction` (u8) that echoes the last correction received; the server drops moves with an old counter, so moves still in flight cause no second correction.
+  - `Move` and `PlayerState` gain `flags` (u8: crouched, flying), so others see a crouching player lower.
+  - The first in-world control message, `ReturnToSpawn{requestId}` (tag 0x30, #210). The server answers `ok` once the player has stood still for 10 s, and moves them to the spawn with a `PositionCorrection`. A move in between answers `move.cancelled` (new reason code).
+- Modify: `automata/server/src/Host.ts`: in-world control tags (0x30–0x3F) go to the session's world worker undecoded, like binary frames. Outside a world they answer `permission.denied`.
+- Modify: `automata/server/src/worker/messages.ts`: `PlayerInfo` gains `platformAdmin` (#212).
 - Create: `automata/server/src/world/{DensityCache.ts,MovementCheck.ts}`.
   - `DensityCache` is an LRU of sampled chunks: column heights, cave pieces and region colliders per chunk, 512 chunks per world (B7).
   - `MovementCheck` keeps the state per player and uses core's `checkMove`.
 - Create: `automata/server/src/store/players.ts` (types); modify `automata/server/src/store/{Store.ts,MemoryStore.ts,MongoStore.ts,PortStore.ts}`: `automata_players`, keyed by world and user (#169), with `getPlayer` and `putPlayer`. It holds the position and heading (#204); Task 7 adds the explored area and markers. `MongoStore` gets a unique index on `(worldId, userId)`.
 - Modify: `automata/server/src/world/WorldRuntime.ts`, `automata/server/src/worker/worldWorker.ts`.
   - On join, the runtime reads the player record. It starts there, or at the spawn on the first visit (#204).
-  - Moves are checked and either accepted or answered with `PositionCorrection`.
+  - Moves are checked and either accepted or answered with `PositionCorrection`; `ReturnToSpawn` waits for 10 s of standing still (#210).
   - The worker writes the record on leave and on unload (#175).
   - `PlayerStates` still lists every player in the world; Stage 3 Task 10's area of interest filters it.
-- Modify: `frontend/src/automata/input/FirstPersonControls.ts`: jump on Space; key bindings stay fixed until Task 7.
-- Create: `frontend/src/automata/world/movement.ts`: prediction with core's capsule every frame, `Move{seq, correction}` at 20 Hz, and applying `PositionCorrection`.
-- Modify: `frontend/src/automata/ui/WorldView.tsx`.
-- Test: `automata/core/test/physics/{capsule,movement,check}.test.ts`, `automata/core/test/protocol/binary.test.ts`, server `test/unit/world/{MovementCheck,DensityCache}.test.ts`, `WorldRuntime.test.ts`, `test/storeContract.ts` (players), `test/integration/MongoStore.test.ts`; frontend `world/__tests__/movement.test.ts`.
+- Modify: `frontend/src/automata/input/FirstPersonControls.ts`: jump on Space, crouch on C, sprint on Shift, and fly on F for platform admins. Sprint and crouch are held until Task 7 adds the hold-or-toggle setting (#211); the key bindings stay fixed until then.
+- Create: `frontend/src/automata/world/movement.ts`: prediction with core's capsule every frame, `Move{seq, correction, flags}` at 20 Hz, and applying `PositionCorrection`.
+- Modify: `frontend/src/automata/ui/{WorldView.tsx,WorldMenu.tsx}`, `frontend/src/automata/render/layers/PresenceLayer.ts` (crouching players lower), `frontend/src/automata/net/GameConnection.ts`, `frontend/src/automata/i18n/en.ts`. The in-world menu gets "Return to spawn", with a 10 s countdown (#210).
+- Test: `automata/core/test/physics/{capsule,movement,check}.test.ts`, `automata/core/test/protocol/{binary,control}.test.ts`; server `test/unit/world/{MovementCheck,DensityCache}.test.ts`, `WorldRuntime.test.ts`, `Host.test.ts`, `test/storeContract.ts` (players), `test/integration/MongoStore.test.ts`; frontend `world/__tests__/movement.test.ts`, `input/__tests__/FirstPersonControls.test.ts`, `ui/__tests__/WorldMenu.test.tsx`.
 
 - [ ] **Step 1:** Failing core tests.
-  - **Capsule:** a walk into a hillside stops at the surface; a 30° slope is walkable and a 60° one is not; a 0.4 m step is climbed and a 0.7 m one is not; gravity and the jump apex hold; the player wades slower in shallow water, swims at the surface in deep water and climbs out on a shore; the swim limit stops them.
+  - **Capsule:**
+    - A walk into a hillside stops at the surface.
+    - A 30° slope is walkable; on a 60° one the player slides down (#209).
+    - A 0.4 m step is climbed and a 0.7 m one is not.
+    - Gravity, the jump apex and 30 % air steering hold (#213).
+    - The player wades slower in shallow water, swims at the surface in deep water and climbs out on a shore.
+    - The swim limit stops them.
+  - **Crouching (#208):** a crouched player fits under a 1.5 m gap and cannot stand up there; the edge guard stops at a 2 m drop but not at a 0.3 m step.
   - **Colliders:** trunks, rock formations and closed doors block; stones, branches and deposits don't (#205).
-  - **Check:** a recorded client walk (core's capsule output) is accepted move by move. A teleport, flying, clipping into a hillside or a trunk, and a sprint at 12 m/s are corrected. A stale correction counter is dropped. A 12 m fall is reported as 12 m.
+  - **Fly mode:** it passes through terrain (#212).
+  - **Check:**
+    - A recorded client walk (core's capsule output) is accepted move by move, crouched or not.
+    - A teleport, flying, clipping into a hillside or a trunk, and a sprint at 12 m/s are corrected.
+    - A standing capsule under a 1.5 m gap is corrected; a crouched one is accepted.
+    - A non-admin's fly flag is checked as walking and corrected; an admin flying within the cap and the bounds is accepted, beyond them corrected.
+    - A stale correction counter is dropped.
+    - A 12 m fall is reported as 12 m.
 - [ ] **Step 2:** Failing server tests.
   - First entry at the spawn; re-entry at the stored pose (#204).
   - A teleport is answered by `PositionCorrection` and later valid moves are accepted.
+  - `ReturnToSpawn` moves a player who stands still for 10 s to the spawn and answers `ok`; a move answers `move.cancelled` (#210).
+  - In-world control outside a world answers `permission.denied`.
   - The density cache evicts the least recently used chunk.
   - The player record survives unload and reload (store contract, MongoDB integration).
-- [ ] **Step 3:** Implement core, then server, then the client prediction.
-- [ ] **Step 4:** Browser check: walk, sprint, jump, wade and swim in the pond, walk into a cave through its entrance, bump into a trunk. Count the corrections over a 2-minute scripted walk; expected: none.
-- [ ] **Step 5:** Record the movement numbers and tolerances in the decision log.
-- [ ] **Step 6:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): movement, swimming and the server's movement check`
+- [ ] **Step 3:** Failing frontend tests.
+  - Keys map to modes: crouch, sprint, jump, and fly only for platform admins.
+  - The in-world menu shows "Return to spawn" with its countdown, and moving cancels it.
+- [ ] **Step 4:** Implement core, then server, then the client prediction and the menu entry.
+- [ ] **Step 5:** Browser check:
+  - walk, sprint, jump, crouch at a cliff edge;
+  - wade and swim in the pond;
+  - walk into a cave through its entrance;
+  - bump into a trunk;
+  - return to spawn;
+  - fly as a platform admin, while a second user sees them move.
+    Count the corrections over a 2-minute scripted walk; expected: none.
+- [ ] **Step 6:** Record the movement numbers and tolerances in the decision log.
+- [ ] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): movement, swimming and the server's movement check`
 
 ### Task 7: Map, minimap, explored area and settings
 
@@ -301,19 +340,18 @@ Starting values:
 
 - Create: `automata/core/src/world/explored.ts`: the explored area in 32 m cells, revealed within 160 m of the player. It is stored as sparse tiles of 32 × 32 cells (128 bytes each), with `reveal`, `encode` and `decode`. The server and client run the same rule.
 - Create: `automata/core/src/world/markers.ts`: at most 100 markers per player. A marker is an x and z position and a label of 0–32 code points under the name rules of #190.
-- Create: `automata/core/src/world/userSettings.ts`: the guard for the synced settings (#138). These are:
-  - key bindings by action (forward, back, left, right, jump, sprint, map); later stages add theirs, and an unknown action is dropped;
+- Create: `automata/core/src/world/userSettings.ts`: the guard for the synced settings (#138); view distance and graphics quality stay per device. The synced settings are:
+  - key bindings by action (forward, back, left, right, jump, sprint, crouch, fly, map); later stages add theirs, and an unknown action is dropped;
+  - hold or toggle for sprint and for crouch, hold by default (#211);
   - mouse sensitivity 1–100;
   - field of view 60–110°;
   - always day;
   - minimap on or off.
-    View distance and graphics quality stay per device (#138).
 - Modify: `automata/core/src/protocol/{control.ts,binary.ts,framing.ts,index.ts,codes.ts}`.
   - **Lobby:** `GetProfile` → `{displayName, settings}`; `SaveSettings{settings}`.
-  - **In-world control** (tags 0x30–0x3F): `AddMapMarker{x, z, label}` → `{markerId}`, `RemoveMapMarker{markerId}`, and the server's `MapMarkers{markers}` after `Welcome`.
+  - **In-world control** (routed to the worker since Task 6): `AddMapMarker{x, z, label}` → `{markerId}`, `RemoveMapMarker{markerId}`, and the server's `MapMarkers{markers}` after `Welcome`.
   - **Binary:** `ExploredTiles{tiles}` (tag 0x46) after `Welcome`, split to fit 64 KiB.
   - **Reason codes:** `marker.limit`, `marker.notFound`.
-- Modify: `automata/server/src/Host.ts`: in-world control tags go to the session's world worker undecoded, like binary frames. Outside a world they answer `permission.denied`.
 - Modify: `automata/server/src/lobby/Lobby.ts`: `GetProfile`, `SaveSettings` in `automata_profiles`.
 - Modify: `automata/server/src/store/*`: profile settings, plus the player record's explored tiles and markers.
 - Modify: `automata/server/src/world/WorldRuntime.ts`: the explored area is updated from accepted moves. The player record is written on leave, every 30 s while changed, and on unload.
@@ -332,7 +370,7 @@ Starting values:
   - The display-name dialog suggests the stored name from `GetProfile` (Stage 1 Task 7 entry).
 - Modify: `frontend/src/automata/i18n/en.ts` (new keys), `frontend/src/automata/ui/{WorldMenu.tsx,MainMenu.tsx,WorldView.tsx}`, `frontend/src/automata/net/{GameConnection.ts,lobby.ts}`.
 - Modify: `backend/src/assignments/automata.md`: the lab sheet's controls (jump, map, settings).
-- Test: core `world/{explored,markers,userSettings}.test.ts`, `protocol/control.test.ts`, `protocol/binary.test.ts`; server `Host.test.ts` (routing of in-world control), `lobby/Lobby.test.ts` (profile and settings), `WorldRuntime.test.ts`, the store contract and integration; frontend `ui/__tests__/{SettingsDialog,MapOverlay,Minimap}.test.tsx`, `settings/__tests__/settings.test.ts`, the string-table test.
+- Test: core `world/{explored,markers,userSettings}.test.ts`, `protocol/control.test.ts`, `protocol/binary.test.ts`; server `lobby/Lobby.test.ts` (profile and settings), `WorldRuntime.test.ts`, the store contract and integration; frontend `ui/__tests__/{SettingsDialog,MapOverlay,Minimap}.test.tsx`, `settings/__tests__/settings.test.ts`, the string-table test.
 
 - [ ] **Step 1:** Failing core tests.
   - **Explored area:** reveal, the radius at cell borders, and an encode/decode round trip.
@@ -344,7 +382,6 @@ Starting values:
   - `GetProfile` and `SaveSettings` round trip.
   - Markers are owned per player and limited to 100.
   - The explored area grows with moves and survives leave and re-entry and unload.
-  - In-world control outside a world answers `permission.denied`.
 - [ ] **Step 3:** Failing frontend tests.
   - **Settings dialog:** rebinding captures a key and refuses one already used; sensitivity and field of view are clamped; per-device values go to `localStorage`, synced ones are sent.
   - **Map:** M opens it; markers show, and adding one sends `AddMapMarker`.
