@@ -21,7 +21,7 @@
 - **Determinism:** golden vectors for noise, density, biome map, deposits, objects and ruins, committed per `generatorVersion`; changing them is a deliberate version bump (B5).
 - **Guarantees:** a test over sampled seeds and every combination of world size and biome size checks every biome present and within the distance bound (#71, #96), cave entrances (#69), spawn guarantees (#158), vault counts and zone placement (#157), spawn on land (#132).
 - **Server/client agreement:** a dev-build self-test in the terrain worker compares golden values at startup.
-- **Performance:** ≤ 5 ms per chunk in a worker; 60 fps on an integrated GPU at the default view distance; numbers in the PR.
+- **Performance:** ≤ 5 ms per chunk in a worker; 60 fps on an integrated GPU at the default view distance; numbers in the review comment.
 
 ---
 
@@ -77,7 +77,7 @@
 
 ### Task 8: Verification
 
-- All gates; performance numbers in the PR.
+- All gates; performance numbers in the review comment.
 - Two users: identical terrain, deposits, objects and ruins at the same coordinates; walking into a cave through its entrance; swimming in a lake; the same time of day; corrections rare in normal play.
 
 ## Acceptance criteria

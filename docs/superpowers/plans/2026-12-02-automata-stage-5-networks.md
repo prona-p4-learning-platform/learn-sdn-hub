@@ -69,7 +69,7 @@ Protocol `NetworkState` (grid: capacity, demand, battery charge, fuse; fluid and
 
 ### Task 10: Benchmark and verification
 
-- Benchmark: the phase 6 reference factory with its logistics and power plant; tick time and entity count in the PR.
+- Benchmark: the phase 6 reference factory with its logistics and power plant; tick time and entity count in the review comment.
 - All gates. Manual: a coal-powered tier 2 base that trips its fuse and recovers; geothermal with and without batteries; a refinery whose fuel backs up until a fuel generator or underclocking fixes it (#118); a compressed gas line feeding turbines; a team reaching the final rate test in a test world, using item grants that only exist with `AUTOMATA_DEV_COMMANDS=1` (spec section 17), so reviewers need not play 40 hours.
 
 ## Acceptance criteria

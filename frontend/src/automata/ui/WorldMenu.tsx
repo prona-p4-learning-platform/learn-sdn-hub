@@ -19,6 +19,8 @@ interface WorldMenuProps {
   lobby: LobbyClient;
   worldId: string;
   isPlatformAdmin: boolean;
+  // whether the menu shows, i.e. the mouse is free
+  shown: boolean;
   onLeave: () => void;
 }
 
@@ -28,21 +30,23 @@ export default function WorldMenu({
   lobby,
   worldId,
   isPlatformAdmin,
+  shown,
   onLeave,
 }: WorldMenuProps): JSX.Element {
   const [details, setDetails] = useState<WorldDetails | null>(null);
   const [open, setOpen] = useState<InWorldAction | null>(null);
 
-  // the caller's role and the world's name; again after each dialog, since
-  // a transfer changes the role
+  // the caller's role and the world's name: each time the menu shows, since
+  // a moderator may have changed the role during the stay (#201), and after
+  // each dialog, since a transfer changes the role
   const load = useCallback(async () => {
     const answer = await lobby.getWorld(worldId);
     if (answer.code === "ok" && answer.data) setDetails(answer.data);
   }, [lobby, worldId]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (shown) void load();
+  }, [shown, load]);
 
   const actions = details
     ? worldActions({

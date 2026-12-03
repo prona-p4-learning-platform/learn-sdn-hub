@@ -14,14 +14,14 @@
 - The simulation is integer-only and deterministic: the same commands on the same state give bit-identical state.
 - Structure-of-arrays storage per entity kind; core exposes `tick()`, `applyCommand()`, `serializeRegion()`, `loadRegion()`, `checksum()`, `measureRates()`.
 - No per-item network traffic; belts travel as `BeltSnapshot`s (#9).
-- From this stage on, `automata/core/src/catalog/` is authoritative; `catalogue.md` gets a pointer to it in the same PR (#131).
+- From this stage on, `automata/core/src/catalog/` is authoritative; `catalogue.md` gets a pointer to it in the same commit (#131).
 
 ## Review focus
 
 - **Determinism:** two independent simulations of a scripted factory give identical checksums every tick for 10 000 ticks.
 - **Throughput exactness:** each belt tier delivers exactly its rate over one minute (#150); each recipe its per-minute rate; the ratio identities of catalogue section 11 pass.
 - **Progression integrity:** a team cannot skip a phase; deliveries count for the link's team (#65, #68); engine parts and relics cannot be dropped or put into public containers (#141).
-- **Performance:** tick ≤ 10 ms at 5 000 entities; the phase 6 reference factory with belts as runs fits the entity cap (#139). Benchmark numbers in the PR.
+- **Performance:** tick ≤ 10 ms at 5 000 entities; the phase 6 reference factory with belts as runs fits the entity cap (#139). Benchmark numbers in the review comment.
 
 ---
 

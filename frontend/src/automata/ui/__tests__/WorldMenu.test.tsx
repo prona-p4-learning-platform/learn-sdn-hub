@@ -17,15 +17,19 @@ function lobbyAs(role: WorldRole | undefined): FakeLobby {
 
 function renderMenu(lobby: FakeLobby, isPlatformAdmin = false) {
   const onLeave = vi.fn();
-  render(
+  const menu = (shown: boolean) => (
     <WorldMenu
       lobby={lobby}
       worldId="w1"
       isPlatformAdmin={isPlatformAdmin}
+      shown={shown}
       onLeave={onLeave}
-    />,
+    />
   );
-  return { onLeave };
+  const { rerender } = render(menu(true));
+  // capturing (false) and freeing (true) the mouse
+  const show = (shown: boolean) => rerender(menu(shown));
+  return { onLeave, show };
 }
 
 // the buttons once the caller's role is known
@@ -81,6 +85,30 @@ describe("WorldMenu: moderation inside a world (#195)", () => {
       await screen.findByText(t("members.title", { name: "Ölmühle" })),
     ).toBeTruthy();
     expect(lobby.listMembers).toHaveBeenCalledWith("w1", 0);
+  });
+
+  it("reads the role again each time the mouse is freed (#201)", async () => {
+    const lobby = lobbyAs("player");
+    const { show } = renderMenu(lobby);
+    expect(await buttons()).toEqual([t("world.leave"), t("menu.details")]);
+
+    // the owner makes this player a world admin during the stay
+    lobby.getWorld.mockResolvedValue({
+      code: "ok",
+      data: details({ role: "admin", memberId: "m-self" }),
+    });
+    show(false);
+    expect(lobby.getWorld).toHaveBeenCalledTimes(1); // not while captured
+    show(true);
+    await waitFor(() =>
+      expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+        t("world.leave"),
+        t("menu.details"),
+        t("menu.members"),
+        t("menu.invites"),
+      ]),
+    );
+    expect(lobby.getWorld).toHaveBeenCalledTimes(2);
   });
 
   it("leaves the world", () => {

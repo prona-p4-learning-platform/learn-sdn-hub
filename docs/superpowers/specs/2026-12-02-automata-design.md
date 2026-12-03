@@ -256,7 +256,7 @@ On unload a world stores measured per-entity rates over the last 60 s. On load, 
 - **Images (#164):** `automata/server/Dockerfile` (repo-root context; starts ts-node directly, not through npm, so `docker stop` reaches the server's shutdown, #196); frontend and all-in-one images move to the repo-root context; the backend image is unchanged (#162). Like the other images, `automata-server` is built on branch pushes and PRs and pushed to `ghcr.io` only for release tags (#198).
 - **Compose:** service `automata-server`, internal port only; the backend reaches it at `http://automata-server:3002`, the token comes from the shell.
 - **Helm:** `deployment-automata-server.yaml` and `service-automata-server.yaml` (ClusterIP, never in the ingress), `automataServer.enabled`, 1 replica, token from a Kubernetes secret.
-- **CI (review A2):** path filters gain `automata/**`; a job runs core and server tests, lint and type-check (`ci-checks.yaml` also the server's integration tests); frontend jobs also run on `automata/core/**` changes; `build-push-images.yaml` builds the `automata-server` image. PRs into `feature/**` run both workflows.
+- **CI (review A2):** path filters gain `automata/**`; a job runs core and server tests, lint and type-check (`ci-checks.yaml` also the server's integration tests); frontend jobs also run on `automata/core/**` changes; `build-push-images.yaml` builds the `automata-server` image. Pushes to `feature/lax-trauty-automata` run both workflows.
 
 ## 19. Security
 
@@ -275,7 +275,7 @@ On unload a world stores measured per-entity rates over the last 60 s. On load, 
 | server | `automata/server/test/unit`, `/integration` (`@shelf/jest-mongodb`) | hello and token; lobby operations and permissions; worker routing; lifecycle; persistence round-trips; rate limits |
 | backend | `backend/test/unit` | `validateGameAssignment` (loader and DB path), `gameAccess`, `GameHandler` (mocked upstream: auth, A4, B8 limits, byte-identical forwarding), deploy rejection |
 | frontend | Vitest + RTL (#172) | main menu, dialogs, inventory and build menus, string table and asset completeness; no canvas |
-| manual | running stack | per stage, two users in two browsers, documented in the PR |
+| manual | running stack | per stage, two users in two browsers, documented in the stage's review comment (#202) |
 
 ## 21. Budgets
 
@@ -286,7 +286,7 @@ On unload a world stores measured per-entity rates over the last 60 s. On load, 
 
 ## 22. Stages
 
-Each stage is one PR into `feature/lax-trauty-automata` with its plan in `docs/superpowers/plans/2026-12-02-automata-stage-N-*.md`. Stage 1, committed on the feature branch itself, has no PR: it is reviewed through the comparison of its commits, with its description as a comment on issue 443 (#200). The placement follows #49, #64 and the GDD's "Fits stage" column; features added since #49 get a stage here (#117).
+Each stage has its plan in `docs/superpowers/plans/2026-12-02-automata-stage-N-*.md`, is committed on `feature/lax-trauty-automata` and is reviewed through the comparison of its commits, with its description (gates, manual check, screenshots, numbers, AI usage) as a comment on issue 443 (#200, #202). The only PR is the final one from the feature branch. The placement follows #49, #64 and the GDD's "Fits stage" column; features added since #49 get a stage here (#117).
 
 | Stage | Plan | Content |
 |---|---|---|
@@ -303,7 +303,7 @@ Each stage is one PR into `feature/lax-trauty-automata` with its plan in `docs/s
 
 | Risk | Mitigation |
 |---|---|
-| Schedule: six stages in about 17 weeks | parallel tracks; step-level refinement at each stage start (#176); the plan's weekly check against the schedule table, reported in the stage PR |
+| Schedule: six stages in about 17 weeks | parallel tracks; step-level refinement at each stage start (#176); the plan's weekly check against the schedule table, reported in the stage's review comment |
 | ts-node cannot compile the linked core, or ts-node in worker threads is too slow to start | Stage 1 Task 1 verifies first; fallback `tsc -b` (#165) |
 | Client/server disagreement (float math) | fixed-point only in core, lint rule, golden vectors, checksums with resync |
 | Terrain load at 16 km worlds | chunk selection rule, worker pool, server density cache (B7) |
@@ -324,7 +324,7 @@ Each stage is one PR into `feature/lax-trauty-automata` with its plan in `docs/s
 
 No other new dependencies: noise, math, meshing, GLB parsing, protocol and audio are written in-repo.
 
-## 25. AI usage (for the PR descriptions)
+## 25. AI usage (for the review comments and the final PR)
 
 - **Tool category:** agentic coding CLI with repository access.
 - **Use case:** design review, decision log, catalogue model, spec and plans.

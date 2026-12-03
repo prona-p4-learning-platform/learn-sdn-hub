@@ -177,8 +177,9 @@ export default function WorldView({
           <Typography>{t("world.clickToPlay")}</Typography>
         </Paper>
       )}
-      {/* mounted throughout, so its dialogs and the caller's role survive
-          capturing the mouse; shown while the mouse is free (#195) */}
+      {/* mounted throughout, so its dialogs survive capturing the mouse;
+          shown while the mouse is free (#195), when it reads the caller's
+          role again (#201) */}
       <Box
         sx={{
           position: "absolute",
@@ -192,6 +193,7 @@ export default function WorldView({
           lobby={lobby}
           worldId={worldId}
           isPlatformAdmin={isPlatformAdmin}
+          shown={!locked}
           onLeave={onLeave}
         />
       </Box>

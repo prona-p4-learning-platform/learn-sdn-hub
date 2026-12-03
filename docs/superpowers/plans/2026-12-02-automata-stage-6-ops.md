@@ -45,7 +45,7 @@ Internal routes of spec section 8.5; `backend/src/routes/admin.ts` proxies; `fro
 
 ### Task 5: Performance and accessibility pass
 
-- 60 fps at the default view distance on an integrated GPU with a phase 5 factory in view; chunk meshing ≤ 5 ms; tick ≤ 10 ms at 5 000 entities; network ≤ 50 KB/s per client. Profile and fix; numbers in the PR.
+- 60 fps at the default view distance on an integrated GPU with a phase 5 factory in view; chunk meshing ≤ 5 ms; tick ≤ 10 ms at 5 000 entities; network ≤ 50 KB/s per client. Profile and fix; numbers in the review comment.
 - Optional terrain LOD with skirts if the view distance needs it.
 - Accessibility: status never by colour alone (icons everywhere), readable nights, key rebinding complete, UI scale with the browser zoom.
 
@@ -61,7 +61,7 @@ Only if time remains: visual-only rain and snow by biome, off by a graphics sett
 
 - All gates in all four workspaces; `helm template` both ways; images built from the repo root.
 - Manual end to end in a deployed stack: two teams play from spawn to phase 2; a world left idle (short unload timeout) reloads with its storage filled by catch-up and the summary shown; the world owner sees the overview; a platform admin transfers and restores a world; the lab sheet names supported browsers.
-- PR description with gate output and the AI-usage note.
+- Review comment on issue 443 with gate output and the AI-usage note, as in every stage (#202). The final PR from the feature branch links the six stages' review comments (target and timing: the decision log's tracking-issue entry).
 
 ## Acceptance criteria
 
