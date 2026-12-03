@@ -1,5 +1,6 @@
 export * from "./biomes";
 export * from "./caves";
+export * from "./chunk";
 export * from "./density";
 export * from "./height";
 export * from "./noise";

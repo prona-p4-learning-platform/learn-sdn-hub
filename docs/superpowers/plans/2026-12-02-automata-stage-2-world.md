@@ -147,23 +147,25 @@ Starting values (decision log, "Stage 2 Task 2" entry):
 
 **Files:**
 
-- Create: `automata/core/src/terrain/chunk.ts`: `CHUNK_SIZE = 32`, chunk keys and bounds.
-  - `columnSummary(cx, cz)`: the minimum and maximum surface height of the chunk column, and whether caves reach it.
-  - `classifyChunk(cx, cy, cz)`: empty, full or mixed.
-  - `sampleChunk(cx, cy, cz)`: 34³ density samples, one sample beyond each side for seams and gradients. Surface heights are computed once per column, and caves are rasterised only inside their bounding boxes.
-- Create: `automata/core/src/terrain/surfaceNets.ts`: `meshChunk(samples, cx, cy, cz)` returns chunk-local float positions, normals from the density gradient, per-vertex biome, second biome and blend, depth below the surface, and `Uint32` indices. It also returns the chunk's water quads, one quad per column run where open water lies in the chunk. Rendering data only: the server never meshes.
-- Test: `automata/core/test/terrain/{chunk,surfaceNets}.test.ts`, `automata/core/test/golden/v1/mesh.json` (vertex and index counts and a checksum for 6 chunks), `automata/core/test/terrain/chunkTiming.test.ts` (prints ms per chunk; fails only above 20 ms as a regression guard; the 5 ms budget is measured in the worker, Task 5).
+- Create: `automata/core/src/terrain/chunk.ts`, integer code under the determinism lint:
+  - `CHUNK_SIZE = 32`, chunk keys and sample boxes;
+  - `columnSummary(terrain, cx, cz)`: the lowest and highest ground under a column's samples, how far caves reach into it, and whether it has water;
+  - `classifyChunk(summary, cy)`: empty, full or mixed;
+  - `sampleChunk(terrain, cx, cy, cz)`: 34³ density samples, one beyond each side.
+- Create: `automata/core/src/mesh/surfaceNets.ts`: positions rounded to 1/256 m, so a vertex shared by two chunks is bit-identical in world space. Normals are unit vectors from the density gradient. Quads come from the edges that start inside the chunk, counter-clockwise seen from outside. Each vertex also carries its lattice cell.
+- Create: `automata/core/src/mesh/chunkMesh.ts`: `meshChunk(terrain, cx, cy, cz)` adds per-vertex attributes (biome, second biome, the first's share, depth below the ground in metres). The chunk below the sea level gets water quads over every 1 m cell with open water at a corner, merged along x.
+- `src/mesh` holds rendering data only: floats and the square root for normals. It lies outside the lint's deterministic folders, which is why the plan's `src/terrain/surfaceNets.ts` moved there; the server never meshes.
+- Test: `automata/core/test/mesh/{surfaceNets,chunkMesh,chunkTiming}.test.ts`, `automata/core/test/golden/v1/mesh.json` (vertex and triangle counts and checksums of 6 chunks).
 
-- [ ] **Step 1:** Failing tests.
-  - A sphere field gives a closed mesh: every edge is shared by exactly two triangles, and every vertex lies within 0.5 m of the sphere.
-  - Two neighbouring terrain chunks have bit-identical vertices along their shared face (no cracks).
-  - Empty and full chunks give no triangles.
-  - `classifyChunk` agrees with sampling.
-  - Normals have unit length within 10⁻⁵ and point out of solid.
-  - Meshing is deterministic.
-  - Water quads lie exactly where `isWater` holds at y = −0.5 m.
-- [ ] **Step 2:** Implement; write `v1/mesh.json`.
-- [ ] **Step 3:** Gates (core). **Commit** `feat(automata): terrain chunks and surface nets meshing`
+- [x] **Step 1:** Failing tests.
+  - **Sphere field:** a closed mesh, with every edge in two triangles once each way; vertices within 0.5 m of the sphere; unit normals pointing out; every triangle counter-clockwise from outside; positions in 1/256 m.
+  - **Neighbours:** neighbouring terrain chunks (surface and cave, along each axis) share every inner edge exactly twice, and a shared vertex's cell has the same position in both chunks (no cracks).
+  - **Empty and full:** chunks give no triangles, and `classifyChunk` agrees with the samples.
+  - **Terrain vertices:** normals point out of the rock for at least 98 % of surface vertices. Attributes carry the column's biome and depth 0 at the surface; cave vertices are deep.
+  - **Water:** quads lie at the sea level exactly over the cells with open water at a corner.
+  - **Determinism:** golden checksums.
+- [x] **Step 2:** Implement; write `v1/mesh.json`. Measured in Node on a fresh world: about 0.4 ms per column summary, and per chunk 0.15 ms sampling (heights cached by the summary), 1.0 ms surface nets and 0.3 ms attributes, about 1.4 ms in all. Under jest the same chunks take about four times as long, so its timing test is only a 50 ms regression guard; the 5 ms budget is measured in the worker (Task 5).
+- [x] **Step 3:** Gates (core). **Commit** `feat(automata): terrain chunks and surface nets meshing`
 
 ### Task 4: Generation of deposits, objects and ruins (core)
 

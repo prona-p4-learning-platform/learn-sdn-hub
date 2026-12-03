@@ -4,6 +4,7 @@
 export const AUTOMATA_PROTOCOL_VERSION = 1;
 
 export * from "./math";
+export * from "./mesh";
 export * from "./protocol";
 export * from "./terrain";
 export * from "./world";
