@@ -94,6 +94,46 @@ export interface GeneratorParams {
   originEntranceDistance: number;
 
   hazardDepth: number; // zones below this, in desert and tundra (#143)
+
+  // deposits (catalogue section 2)
+  generationRegion: number; // deposits and objects per region
+  depositCommonArea: number; // m^2 of its biome per deposit of a common kind
+  depositRareArea: number; // m^2 of its biome per deposit of a rarer kind
+  amountScale: readonly number[]; // sparse / normal / rich, Q16.16 (#45)
+  depositSpacing: number;
+  depositFlatRadius: number; // the ground is flat within, for extractors
+  depositFlatBlend: number;
+  depositMaxRise: number; // over the footprint and around it
+  purityPercent: readonly [number, number, number]; // impure, normal, pure
+  caveDepositChancePercent: number; // per eligible chamber, normal deposits
+  thrumiteDepth: number; // floors below this: thrumite (forest, highlands)
+  sulfurOffset: number; // from its geothermal vent
+  spawnDeposits: readonly SpawnDeposit[]; // #158
+
+  // world objects (#14, #19, #70)
+  objectCell: number; // trees and rock formations, one per cell at most
+  smallObjectCell: number; // loose stones and branches
+  trees: readonly number[]; // per region of generationRegion^2, by Biome
+  stones: readonly number[];
+  branches: readonly number[];
+  rocks: readonly number[];
+  wallFormationsPerChamber: number;
+  objectMaxRise: number; // trees and rocks: over 2 m around them
+
+  // ruins (catalogue section 10)
+  ruinCell: number;
+  wreckChancePercent: number;
+  wreckSize: number;
+  sealedOneIn: number;
+  vaultOneIn: number; // random chambers of at least vaultMinRadius
+  vaultMinRadius: number;
+  sealOneIn: number; // random chambers with floors below sealFloor
+  sealFloor: number;
+}
+
+export interface SpawnDeposit {
+  kind: number; // DepositKind
+  distances: readonly number[]; // tried in order, from the spawn
 }
 
 const V1: GeneratorParams = {
@@ -178,6 +218,46 @@ const V1: GeneratorParams = {
   originEntranceDistance: 112,
 
   hazardDepth: -60,
+
+  generationRegion: 64,
+  depositCommonArea: 200 * 200,
+  depositRareArea: 400 * 400,
+  amountScale: [ONE / 2, ONE, (ONE * 3) / 2],
+  depositSpacing: 24,
+  depositFlatRadius: 4,
+  depositFlatBlend: 4,
+  depositMaxRise: 4,
+  purityPercent: [30, 50, 20],
+  caveDepositChancePercent: 50,
+  thrumiteDepth: -30,
+  sulfurOffset: 16,
+  // stone, copper ore, coal, limestone, iron ore (#158)
+  spawnDeposits: [
+    { kind: 0, distances: [70, 80, 90] },
+    { kind: 2, distances: [130, 155, 180] },
+    { kind: 1, distances: [130, 155, 180] },
+    { kind: 4, distances: [260, 360, 460] },
+    { kind: 3, distances: [620, 760, 900] },
+  ],
+
+  objectCell: 8,
+  smallObjectCell: 4,
+  // grassland, forest, highlands, desert, tundra
+  trees: [6, 28, 4, 0, 5],
+  stones: [6, 6, 6, 6, 6],
+  branches: [4, 15, 3, 0, 3],
+  rocks: [1, 1, 3, 1, 1],
+  wallFormationsPerChamber: 4,
+  objectMaxRise: (ONE * 3) / 2,
+
+  ruinCell: 256,
+  wreckChancePercent: 73,
+  wreckSize: 8,
+  sealedOneIn: 3,
+  vaultOneIn: 8,
+  vaultMinRadius: 10,
+  sealOneIn: 16,
+  sealFloor: -100,
 };
 
 export const PARAMS_V1: Readonly<GeneratorParams> = Object.freeze(V1);

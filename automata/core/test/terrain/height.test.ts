@@ -13,7 +13,8 @@ describe("heights", () => {
       const terrain = terrainFor(seed, { relief: 2 });
       for (let x = -6000; x <= 6000; x += 97) {
         for (let z = -6000; z <= 6000; z += 89) {
-          const height = terrain.surfaceHeightQ(x, z);
+          // the height field: flat discs only level ground between these
+          const height = terrain.heights.heightQ(x, z);
           expect(Number.isInteger(height)).toBe(true);
           expect(height).toBeGreaterThanOrEqual(P.seaFloor * ONE);
           expect(height).toBeLessThanOrEqual(P.maxHeight * ONE);
@@ -28,8 +29,8 @@ describe("heights", () => {
       const z = 1000;
       const left = terrain.heights.nodeQ(x / 2, z / 2);
       const right = terrain.heights.nodeQ(x / 2 + 1, z / 2);
-      expect(terrain.surfaceHeightQ(x, z)).toBe(left);
-      expect(terrain.surfaceHeightQ(x + 1, z)).toBe(
+      expect(terrain.heights.heightQ(x, z)).toBe(left);
+      expect(terrain.heights.heightQ(x + 1, z)).toBe(
         Math.floor((left + right) / 2),
       );
     }

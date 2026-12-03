@@ -1,3 +1,5 @@
+import { type Deposit, DepositKind } from "../../src/gen/deposits";
+import { RuinKind, type Ruin } from "../../src/gen/ruins";
 import { ONE } from "../../src/math/fixed";
 import { Biome } from "../../src/terrain/biomes";
 import { type CaveSystem, maxRise } from "../../src/terrain/caves";
@@ -23,6 +25,15 @@ function reliefOf(seed: number): number {
 
 function key(x: number, y: number, z: number): string {
   return `${x},${y},${z}`;
+}
+
+// the density below the surface without the flat discs of deposits and
+// wrecks, which only level single footprints far from cave mouths; much
+// cheaper where no region around has been generated yet
+function rockQ(terrain: Terrain, x: number, y: number, z: number): number {
+  const ground = terrain.heights.heightQ(x, z) - y * ONE;
+  const cave = terrain.caveFieldQ(x, y, z);
+  return cave !== null && cave < ground ? cave : ground;
 }
 
 // what is wrong with a cave system, or an empty list
@@ -61,7 +72,7 @@ function problems(terrain: Terrain, system: CaveSystem): string[] {
       const y = t.ay + Math.round(((t.by - t.ay) * k) / 4);
       const z = t.az + Math.round(((t.bz - t.az) * k) / 4);
       for (const dy of [-1, 0, 1]) {
-        if (terrain.densityQ(x, y + dy, z) > 0) {
+        if (rockQ(terrain, x, y + dy, z) > 0) {
           found.push(`tunnel ${index} blocked at ${key(x, y + dy, z)}`);
         }
       }
@@ -75,9 +86,9 @@ function problems(terrain: Terrain, system: CaveSystem): string[] {
     // and the seal
     if (
       system.planned &&
-      (terrain.densityQ(c.x, c.floorY - 1, c.z) <= 0 ||
-        terrain.densityQ(c.x, c.floorY + 1, c.z) > 0 ||
-        terrain.densityQ(c.x, c.floorY + 3, c.z) > 0)
+      (rockQ(terrain, c.x, c.floorY - 1, c.z) <= 0 ||
+        rockQ(terrain, c.x, c.floorY + 1, c.z) > 0 ||
+        rockQ(terrain, c.x, c.floorY + 3, c.z) > 0)
     ) {
       found.push(`chamber ${index} has no floor in the middle`);
     }
@@ -179,6 +190,66 @@ describe.each(SIZE_COMBINATIONS)(
       },
       TIMEOUT,
     );
+
+    it("guarantees the spawn's deposits (#158)", () => {
+      // by construction: the planned deposits, each within its distance and
+      // kept in its region's deposits
+      for (const terrain of terrains()) {
+        const [x, z] = [terrain.spawn.x / 256, terrain.spawn.z / 256];
+        const planned = terrain.generation.spawnDeposits();
+        for (const [kind, within] of [
+          [DepositKind.stone, 100],
+          [DepositKind.copperOre, 200],
+          [DepositKind.coal, 200],
+          [DepositKind.limestone, 500],
+          [DepositKind.ironOre, 1000],
+        ]) {
+          const deposit = planned.find((d) => d.kind === kind);
+          expect(deposit).toBeDefined();
+          const d = deposit as Deposit;
+          expect(Math.hypot(d.x - x, d.z - z)).toBeLessThanOrEqual(within);
+          const region = terrain.depositsIn(
+            terrain.regionOf(d.x),
+            terrain.regionOf(d.z),
+          );
+          expect(region.some((r) => r.id === d.id)).toBe(true);
+          expect(terrain.waterDepthQ(d.x, d.z)).toBe(0);
+        }
+      }
+    });
+
+    it("has three vaults per biome within its bound and a seal (#157)", () => {
+      for (const terrain of terrains()) {
+        const [x, z] = [terrain.spawn.x / 256, terrain.spawn.z / 256];
+        const vaults = [0, 0, 0, 0, 0];
+        let seals = 0;
+        for (const system of terrain.caves.planned) {
+          for (const c of system.chambers) {
+            const ruins = terrain.ruinsIn(
+              terrain.regionOf(c.x),
+              terrain.regionOf(c.z),
+            );
+            const ruin = ruins.find((r) => r.x === c.x && r.z === c.z);
+            expect(ruin).toBeDefined();
+            const { kind, biome, groundQ } = ruin as Ruin;
+            const distance = Math.hypot(c.x - x, c.z - z);
+            if (kind === RuinKind.seal) {
+              expect(groundQ).toBeLessThan(-100 * ONE);
+              expect(distance).toBeLessThan(3000);
+              seals++;
+              continue;
+            }
+            expect(distance).toBeLessThanOrEqual(terrain.plan.bound);
+            vaults[biome]++;
+            const zone = terrain.hazardZone(c.x, c.y + c.radius, c.z);
+            if (biome === Biome.desert) expect(zone).toBe("heat");
+            if (biome === Biome.tundra) expect(zone).toBe("cold");
+          }
+        }
+        expect(vaults.every((count) => count >= 3)).toBe(true);
+        expect(seals).toBe(1);
+      }
+    });
 
     it(
       "makes every random cave system within 3 km walkable",

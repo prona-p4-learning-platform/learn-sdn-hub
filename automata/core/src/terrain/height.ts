@@ -209,13 +209,24 @@ export class HeightField {
     return height;
   }
 
-  // 0 within radius, faded up to ONE at radius + blend and beyond
   private ramp(dx: number, dz: number, radius: number, blend: number): number {
-    const reach = radius + blend;
-    if (dx >= reach || dx <= -reach || dz >= reach || dz <= -reach) return ONE;
-    const beyondQ = distanceQ8(dx, dz) * 256 - radius * ONE;
-    if (beyondQ <= 0) return 0;
-    if (beyondQ >= blend * ONE) return ONE;
-    return fadeQ(divQ(beyondQ, blend * ONE));
+    return rampQ(dx, dz, radius, blend);
   }
+}
+
+// 0 within radius of the offset (dx, dz) in metres, faded up to ONE at
+// radius + blend and beyond: how much of the surroundings shows through a
+// flat or lifted place
+export function rampQ(
+  dx: number,
+  dz: number,
+  radius: number,
+  blend: number,
+): number {
+  const reach = radius + blend;
+  if (dx >= reach || dx <= -reach || dz >= reach || dz <= -reach) return ONE;
+  const beyondQ = distanceQ8(dx, dz) * 256 - radius * ONE;
+  if (beyondQ <= 0) return 0;
+  if (beyondQ >= blend * ONE) return ONE;
+  return fadeQ(divQ(beyondQ, blend * ONE));
 }

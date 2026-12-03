@@ -4,6 +4,11 @@
 // world; it computes the world plan once and caches what it generates.
 // Nothing here is stored or sent.
 
+import { type Collider } from "../gen/colliders";
+import type { Deposit } from "../gen/deposits";
+import { Generation } from "../gen/generation";
+import type { WorldObject } from "../gen/objects";
+import type { Ruin } from "../gen/ruins";
 import { ONE, floorDiv } from "../math/fixed";
 import { type WorldSettings, worldRadius } from "../world/settings";
 import { type Biome, BiomeMap, type BiomeWeight } from "./biomes";
@@ -37,6 +42,7 @@ export class Terrain implements DensitySource {
   readonly plan: WorldPlan;
   readonly heights: HeightField;
   readonly caves: Caves;
+  readonly generation: Generation;
   readonly spawn: Pose;
 
   constructor(
@@ -68,14 +74,49 @@ export class Terrain implements DensitySource {
       this.plan,
       this.params,
     );
+    this.generation = new Generation({
+      seed,
+      deposits: settings.deposits,
+      surfaceResources: settings.surfaceResources,
+      params: this.params,
+      biomes: this.biomes,
+      heights: this.heights,
+      caves: this.caves,
+      plan: this.plan,
+      surfaceHeightQ: (x, z) => this.surfaceHeightQ(x, z),
+    });
     this.spawn = this.findSpawn();
   }
 
   // --- surface ------------------------------------------------------------
 
-  // the ground's height at integer metres, Q16.16
+  // the ground's height at integer metres, Q16.16: the height field with
+  // the flat places of deposits and wrecks
   surfaceHeightQ(x: number, z: number): number {
-    return this.heights.heightQ(x, z);
+    return this.generation.flattenQ(x, z, this.heights.heightQ(x, z));
+  }
+
+  // --- deposits, objects and ruins, per 64 m region ------------------------
+
+  regionOf(metres: number): number {
+    return this.generation.regionOf(metres);
+  }
+
+  depositsIn(rx: number, rz: number): Deposit[] {
+    return this.generation.depositsIn(rx, rz);
+  }
+
+  objectsIn(rx: number, rz: number): WorldObject[] {
+    return this.generation.objectsIn(rx, rz);
+  }
+
+  ruinsIn(rx: number, rz: number): Ruin[] {
+    return this.generation.ruinsIn(rx, rz);
+  }
+
+  // what blocks players in a box of metres (#205)
+  collidersIn(box: Box): Collider[] {
+    return this.generation.collidersIn(box);
   }
 
   biomeAt(x: number, z: number): Biome {

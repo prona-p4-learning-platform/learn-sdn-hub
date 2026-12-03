@@ -1058,6 +1058,45 @@ Implemented this way in Stage 2 Task 2.
 - **Dry caves.** Apart from entrance tunnels, caves stay below −18 m, at least 6 m under the deepest lake floor, so no cave opens under water. An entrance tunnel stays under land until it is that deep. This replaces the plan's "6 m of rock under the ground". Random systems stay out of regions within reach of a planned chamber, so nothing random cuts into a vault's or the seal's floor. Caves end at −150 m, above bedrock.
 - **Heights on a 2 m lattice.** Heights are computed every 2 m and interpolated bilinearly (about 1.1 µs per node). A 34³ density block takes about 1 ms in Node, inside the 5 ms chunk budget before meshing (Task 3 measures the rest).
 
+## 2026-12-03 — Stage 2 Task 4: deposits, objects and ruins
+
+Stage 2 Task 4 generated deposits, world objects and ruins per 64 m region (`automata/core/src/gen/`), with the spawn's deposits (#158) and the vaults (#157) guaranteed through the world plan, and colliders for #205. The catalogue sets the deposit densities, purities, spawn distances and ruin rates; the rest is proposed below, all in version 1's parameter table.
+
+### Proposed, awaiting confirmation
+
+Implemented this way in Stage 2 Task 4.
+
+- **Surface deposits.** Each 64 m region draws one candidate per surface kind with the catalogue's chance: its area over 200 × 200 m for common kinds, over 400 × 400 m for rarer ones, times 0.5 / 1 / 1.5 for sparse / normal / rich. A candidate is kept where its biome fits and the spot is good:
+  - level land at ≥ +2 m, rising at most 4 m within 4 m;
+  - outside the clearing and the pond;
+  - at least 24 m from cave mouths and wrecks;
+  - 24 m from other deposits, by hash-priority thinning across region borders.
+  A geothermal vent comes with its sulfur 16 m away and keeps 40 m. The ground is flat within 4 m and blends out over 4 m. Over three medium worlds the densities came out at 0.7–1.2 of the catalogue's; thinning and exclusions take about 10 %.
+- **Cave deposits.** A flat chamber floor holds a deposit with a 50 % chance (times the deposits setting):
+  - thrumite where the floor lies below −30 m in forest and highlands;
+  - coal or iron ore in shallower highland chambers;
+  - pyrelith below −60 m in the desert and rimeglass below −60 m in the tundra, so both lie in their hazard zones (#143).
+  Chambers with a vault or seal hold none.
+- **Spawn deposits (#158).** Planned: stone 70–90 m from the spawn, copper ore and coal 130–180 m, limestone 260–460 m, iron ore 620–900 m. Each takes the first good spot over 16 headings per distance and has normal purity. Assumed: the guarantee overrides the biome, so iron ore may lie next to a grassland spawn.
+- **World objects.**
+  - Trees and rock formations: at most one per 8 m cell. Loose stones and branches: one per 4 m cell.
+  - Per region at normal surface resources, by biome (grassland, forest, highlands, desert, tundra): trees 6 / 28 / 4 / 0 / 5 (the catalogue has no trees in the desert), stones 6 everywhere, branches 4 / 15 / 3 / 0 / 3, rock formations 1 / 1 / 3 / 1 / 1. Times 0.5 / 1 / 1.5.
+  - Not in water, the clearing or the pond, not on deposit footprints, and 10 m from cave mouths and wrecks. Trees and rocks only where the ground rises at most 1.5 m within 2 m.
+  - Wall formations (#70): 4 per chamber, of thrumite in forest and highland chambers below −30 m and of rimeglass in tundra chambers below −60 m.
+  - Ids are `<kind>:<rx>:<rz>:<i>`.
+- **Ruins.**
+  - Wrecks: one per 256 m cell with a 73 % chance (about one per 300 × 300 m), on level land inland, 128 m from the origin and 32 m from cave mouths. One in three is sealed. Each stands on a flattened 8 × 8 m footprint.
+  - Vaults: in the planned chambers, and in one in eight random chambers of at least 10 m radius with a flat floor.
+  - Ancient seals: the planned one, and one in sixteen random chambers with floors below −100 m.
+  - Ids: `wreck:<cx>:<cz>`, `vault:<x>:<y>:<z>`, `seal:<x>:<y>:<z>`. Relics by biome as in catalogue section 10.
+- **Colliders (#205).**
+  - Tree trunks: 0.4 m radius, 4 m tall. Rock formations: 2 m radius, 2 m tall. Both scaled with the object (0.75–1.25).
+  - Wall formations: 1 m.
+  - Wreck walls: 0.5 m thick and 3 m tall, with a 2 m entrance unless sealed.
+  - Vaults: a closed 6 × 4 × 6 m block until Stage 4's puzzles.
+  - Seals: eight pillars on a 5 m ring.
+- **Flat discs and the map.** The final surface is the height field plus the flat discs of deposits and wrecks. Sampling it sparsely over a large area generates deposits in every region it touches (about 2 ms per sample). So the map (Task 7) draws from the height field without discs; discs only level single footprints.
+
 ## Where things stand (end of 2026-12-03)
 
 The design is complete and the plan is rewritten. Every open question up to 91 is answered; #162–#176 record the technical decisions of the rewrite.

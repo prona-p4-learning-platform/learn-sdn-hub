@@ -171,51 +171,62 @@ Starting values (decision log, "Stage 2 Task 2" entry):
 
 **Files:**
 
-- Create: `automata/core/src/gen/regions.ts`: 64 m regions and keys. Poisson-disc sampling uses per-region seeded candidates, thinned by hash priority against the 8 neighbouring regions' candidates. The result does not depend on the order in which regions are generated.
-- Create: `automata/core/src/gen/deposits.ts`: `DepositKind` in stored order and `depositsIn(rx, rz)`.
-  - **Kinds** by biome and depth, as in catalogue section 2: surface, shallow caves, below −30 m and below −60 m; wells and vents included.
-  - **Density:** one deposit of each common kind per 200 × 200 m of its biome, one of each rarer kind per 400 × 400 m of its biome or zone, times 0.5 / 1 / 1.5 for the deposits setting.
-  - **Purity:** 30 / 50 / 20 %.
-  - **Spacing:** at least 24 m between deposits.
-  - **Flat footprint:** the terrain lies at the deposit's height within 4 m and blends out by 8 m (fed into `surfaceHeightQ`).
-  - **Cave deposits** lie on chamber floors.
-  - **Ids** are `dep:<rx>:<rz>:<i>`.
-  - **Spawn guarantees (#158):** planned deposits of stone (≤ 100 m), copper ore and coal (≤ 200 m), limestone (≤ 500 m) and iron ore (≤ 1 km).
-- Create: `automata/core/src/gen/objects.ts`: `objectsIn(rx, rz)`: trees, loose stones, branches, rock formations and wall formations (#14, #19, #70).
-  - **Starting values per region at normal surface resources:** trees: grassland 6, forest 28, highlands 4, desert 0 (catalogue: no trees in the desert), tundra 5. Loose stones: 6. Branches: half the trees plus 1, none in the desert. Rock formations: 1, highlands 3. Wall formations: 4 per chamber in thrumite (forest and highland caves below −30 m) and rimeglass (tundra caves below −60 m) depths.
-  - **Scaling:** times 0.5 / 1 / 1.5 for the surface-resources setting.
-  - **Exclusions:** nothing in water, in the clearing (#203) or on deposit and ruin footprints; trees only on slopes ≤ 30°.
-  - **Ids** are `<kind>:<rx>:<rz>:<i>`, stable so Stage 3 can store harvested objects.
-  - **Colliders (#205):** trunks (cylinder, 0.4 m radius), rock formations (1.5–2.5 m) and wall formations (1 m).
-- Create: `automata/core/src/gen/ruins.ts`: wrecks, vaults and ancient seals (catalogue section 10).
-  - **Wrecks:** on the surface in every biome, about one per 300 × 300 m. One in three is sealed. Their 8 × 8 m footprint is flattened.
-  - **Vaults:** in the planned chambers, plus about one per km² of caves elsewhere. Each holds its biome's relic kind and has a door.
-  - **Seals:** the planned one, plus about one per 16 km² below −100 m.
-  - **Ids:** `wreck:…`, `vault:…`, `seal:…`.
-  - **Footprints** are kept clear of deposits.
-  - **Colliders (#205):** wreck walls, closed vault doors and seal rings.
-- Create: `automata/core/src/gen/colliders.ts`: `collidersNear(box)` from objects and ruins; physics uses it in Task 6.
-- Modify: `automata/core/src/terrain/{height.ts,plan.ts}`, to add the flat discs and the planned deposits.
-- Test: `automata/core/test/gen/{regions,deposits,objects,ruins,colliders}.test.ts`, the guarantee test extended, `automata/core/test/golden/v1/generation.json`; regenerate `terrain.json` and `mesh.json` (the flat discs change heights).
+- Create: `automata/core/src/gen/regions.ts`: 64 m regions and keys. Poisson-disc spacing comes from hash-priority thinning: a candidate is kept unless an outranking candidate of its own or the 8 neighbouring regions lies within reach. The result does not depend on the order in which regions are generated.
+- Create: `automata/core/src/gen/deposits.ts`: `DepositKind` in stored order, `PURITIES`, the surface rules by biome and the cave rules by biome and depth (catalogue section 2).
+- Create: `automata/core/src/gen/objects.ts`: `ObjectKind` (tree, stone, branch, rock, wall formation) and the `WorldObject` record.
+- Create: `automata/core/src/gen/ruins.ts`: `RuinKind` (wreck, vault, seal), the `Ruin` record and relics by biome (catalogue section 10).
+- Create: `automata/core/src/gen/colliders.ts`: cylinders and boxes for trunks, rocks, wall formations, wreck walls, closed vault blocks and seal pillars (#205).
+- Create: `automata/core/src/gen/generation.ts`: `Generation`, which builds everything per region on demand and caches it:
+  - surface deposits from candidates, and the spawn's planned deposits;
+  - cave deposits, wall formations, vaults and seals from chambers;
+  - objects, wrecks, flat discs and colliders in a box.
+- Modify: `automata/core/src/terrain/terrain.ts`. `surfaceHeightQ` becomes the height field with the flat discs of deposits and wrecks, and `Terrain` gains `depositsIn`, `objectsIn`, `ruinsIn` and `collidersIn`. Also `height.ts` (the shared `rampQ`) and `params.ts` (generation numbers).
+- Test: `automata/core/test/gen/generation.test.ts`, the guarantee test extended, `automata/core/test/golden/v1/generation.json`; `terrain.json` and `mesh.json` regenerated, since the flat discs change heights.
 
-- [ ] **Step 1:** Failing tests.
-  - **Determinism:** generating regions in two different orders gives identical results.
-  - **Spacing:** minimum distances hold across region borders.
-  - **Ids:** unique and stable.
-  - **Kinds** match catalogue section 2's table by biome and depth.
-  - **Density** over a 4 km² sample lies within ±30 % of the catalogue's expectation per kind, with fixed seeds.
-  - **Purity** shares lie within ±5 points.
-  - **Footprints:** the ground under a deposit's 3 × 3 m footprint varies by ≤ 0.25 m.
-  - **Exclusions:** no object in water, in the clearing or on a footprint.
-  - **Guarantees**, over the same seeds and combinations as Task 2:
-    - the spawn guarantees (#158);
-    - ≥ 3 vaults per biome within the bound, with desert and tundra vaults in their hazard zones (#157);
-    - a seal within 3 km below −100 m;
-    - every pyrelith and rimeglass deposit lies inside its zone (#143).
+Starting values (decision log, "Stage 2 Task 4" entry):
+
+- **Surface deposits:** per region, one candidate per kind with the catalogue's chance: 64² m² over 200² m² for common kinds and over 400² m² for rarer ones, times 0.5 / 1 / 1.5 for the deposits setting. A candidate is kept where its biome matches and the spot is good:
+  - land at ≥ +2 m, rising at most 4 m within 4 m;
+  - outside the clearing and the pond;
+  - 24 m from cave mouths and wrecks;
+  - 24 m from other deposits. A geothermal vent keeps 40 m, with its sulfur 16 m away.
+    The ground is flat within 4 m, blending out over 4 m. Purity is 30 / 50 / 20 %.
+- **Cave deposits:** on a flat chamber floor with a 50 % chance (times the setting):
+  - thrumite where the floor lies below −30 m in forest and highlands;
+  - coal or iron ore in shallower highland chambers;
+  - pyrelith and rimeglass below −60 m in desert and tundra.
+    Chambers holding a vault or seal get none.
+- **Spawn guarantees (#158):** stone 70–90 m, copper ore and coal 130–180 m, limestone 260–460 m, iron ore 620–900 m from the spawn, normal purity, whatever the biome. Each takes the first good spot over 16 headings per distance.
+- **Objects:** trees and rock formations at most one per 8 m cell; loose stones and branches one per 4 m cell.
+  - Per region at normal surface resources: trees 6 / 28 / 4 / 0 / 5 by biome, stones 6, branches 4 / 15 / 3 / 0 / 3, rocks 1 / 1 / 3 / 1 / 1; times 0.5 / 1 / 1.5.
+  - Not in water, the clearing or the pond, not on deposit footprints, and 10 m from mouths and wrecks.
+  - Trees and rocks only on ground that rises at most 1.5 m within 2 m.
+  - Wall formations: 4 per chamber in thrumite (forest and highlands below −30 m) and rimeglass (tundra below −60 m) chambers.
+- **Ruins:**
+  - Wrecks: one per 256 m cell with a 73 % chance (about one per 300 × 300 m), on level land inland, 128 m from the origin and 32 m from cave mouths. One in three is sealed. Each stands on a flattened 8 × 8 m footprint.
+  - Vaults: in the planned chambers, and in one in eight random chambers of at least 10 m radius with a flat floor.
+  - Seals: the planned one, and one in sixteen random chambers with floors below −100 m.
+- **Colliders (#205):**
+  - trunks: 0.4 m radius, 4 m tall, scaled;
+  - rock formations: 2 m radius, 2 m tall, scaled;
+  - wall formations: 1 m;
+  - wreck walls: 0.5 m thick and 3 m tall, with a 2 m entrance unless sealed;
+  - vaults: a closed 6 × 4 × 6 m block;
+  - seals: eight pillars on a 5 m ring.
+
+- [x] **Step 1:** Failing tests.
+  - **Determinism and ids:** regions give the same results in any order; ids are unique and keep their format.
+  - **Spacing:** deposits stay 24 m apart across region borders; a vent and its sulfur stay 16 m apart.
+  - **Kinds:** by biome and depth; pyrelith and rimeglass lie in their hazard zones (#143); sulfur lies next to a highland vent.
+  - **Flat footprints:** the ground under every surface deposit's footprint is exactly level.
+  - **Density:** over three worlds of 16 km² each, within ±30 % of the catalogue's expectation per kind; purities within ±5 points.
+  - **Objects:** on land, outside the clearing, off footprints and away from wrecks; no trees in the desert.
+  - **Colliders:** trunks, rocks and walls block, stones and branches do not; wreck, vault and seal shapes.
+  - **Guarantees** (every size combination): the spawn's deposits; 3 vaults per biome within the bound, desert and tundra vaults in their zones (#157); one seal below −100 m within 3 km.
   - **Golden vectors.**
-- [ ] **Step 2:** Implement; regenerate the v1 golden files (allowed within Stage 2, global constraints).
-- [ ] **Step 3:** Record the starting values in the decision log.
-- [ ] **Step 4:** Gates (core). **Commit** `feat(automata): generation of deposits, world objects and ruins`
+- [x] **Step 2:** Implement; write `generation.json` and regenerate `terrain.json` and `mesh.json`. Measured: about 0.03 ms per region for deposits and ruins and 0.5 ms for objects. Densities came out at 0.7–1.2 of the catalogue's; thinning and exclusions take about 10 %.
+- [x] **Step 3:** Record the starting values in the decision log.
+- [x] **Step 4:** Gates (core). **Commit** `feat(automata): generation of deposits, world objects and ruins`
 
 ### Task 5: Client terrain streaming and rendering
 
@@ -373,7 +384,7 @@ Movement follows #207–#213 (open question 92).
 - Modify: `automata/server/src/world/WorldRuntime.ts`: the explored area is updated from accepted moves. The player record is written on leave, every 30 s while changed, and on unload.
 - Create: `frontend/src/automata/render/map/{mapTiles.ts,MapCanvas.ts}`, with the tiles rendered by the terrain worker:
   - 256 px tiles at 2, 8 and 32 m per pixel;
-  - coloured by biome, with hillshade from the heights and water shaded;
+  - coloured by biome, with hillshade from the height field and water shaded. Tiles read `Terrain.heights` without the flat discs: the final surface would generate deposits in every region a tile covers, at about 2 ms per sparse sample (found in Task 4);
   - unexplored cells hidden.
 - Create: `frontend/src/automata/ui/{MapOverlay.tsx,Minimap.tsx,SettingsDialog.tsx}`.
   - The map opens on M and shows the player and their markers; markers are added and removed there.
