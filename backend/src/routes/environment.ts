@@ -425,7 +425,7 @@ export default (persister: Persister, provider: InstanceProvider): Router => {
         env
           // activeStep arrives as a number from the frontend; normalize to
           // string so dialogAnswers.stepIndex lookups match (strict ===)
-          .test(String(activeStep), terminalState, dialogAnswer)
+          .test(String(activeStep), dialogAnswer)
           .then((testResult) => {
             if (testResult.code === 299) {
               // special code for dialog test - the frontend needs to ask the

@@ -1575,11 +1575,7 @@ export default class Environment {
         const storedDialogAnswer = this.dialogAnswers.find(
           (answer) => answer.stepIndex === i.toString(),
         )?.answer;
-        const testResult = await this.test(
-          i.toString(),
-          terminalStates,
-          storedDialogAnswer,
-        );
+        const testResult = await this.test(i.toString(), storedDialogAnswer);
         if (testResult.code === 201) {
           bonusPoints += step.bonusPoints ?? 0;
           gradePoints += step.points ?? 0;
