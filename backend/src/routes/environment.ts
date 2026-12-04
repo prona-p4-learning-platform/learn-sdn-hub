@@ -416,9 +416,8 @@ export default (persister: Persister, provider: InstanceProvider): Router => {
         reqWithUser.user.groupNumber,
         reqWithUser.user.sessionId,
       );
-      const { activeStep, terminalState, dialogAnswer } = reqWithUser.body as {
+      const { activeStep, dialogAnswer } = reqWithUser.body as {
         activeStep: string;
-        terminalState: TerminalStateType[];
         dialogAnswer?: string;
       };
 
