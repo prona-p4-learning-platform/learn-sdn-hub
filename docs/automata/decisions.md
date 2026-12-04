@@ -1217,7 +1217,24 @@ Implemented this way after Stage 2 Task 6. Generation is unchanged, so generator
   - The lab sheet now advises the default pointer speed with flat acceleration, a lower DPI instead of a slower pointer, and 1 kHz.
 - **Stones and branches lie on slopes.** Only they are placed on any ground (trees and rock formations need gentle ground). The terrain workers give each one the ground's slope from the surface height a metre either side, which is the height the terrain's mesh follows. The object shader turns them onto the ground's normal and sinks them 3 cm, so curved ground shows no gap. This is drawing only: the generator, the server and the colliders are unchanged (loose stones block no one, #205).
 
-## Where things stand (end of 2026-12-03)
+## 2026-12-04 — Mouse look spikes on Windows
+
+A playtest on Windows found the view turning by about 180° at once now and then while looking around.
+
+### Proposed, awaiting confirmation
+
+Implemented this way in `frontend/src/automata/input/FirstPersonControls.ts`. The server and the wire are unchanged: the heading is the client's alone.
+
+- **The cause is in the browser.** The view turns only with mouse moves (and faces the stored yaw on Welcome); position corrections never touch the heading. A 180° turn is about 1,250 px in one move at 0.0025 rad per pixel. Under pointer lock on Windows, browsers now and then report a single move of up to about half the window, more often with high polling rates and right after the lock ([one project's report](https://github.com/seanmizen/seanorepo/issues/868), [a Stack Overflow question](https://kiwix.lema.org/stackoverflow.com_en_all_2023-11/questions/47985847/javascript-mouseevent-movementx-and-movementy-large-spikes)). No browser documents the cause.
+- **Raw mouse movement.** The lock asks for `unadjustedMovement`, which reads the mouse without the system's acceleration ([web.dev](https://web.dev/articles/disable-mouse-acceleration)). Where the browser answers NotSupportedError, the plain lock follows; any other refusal waits for the next click, as before. Firefox supports it since 152 on macOS and Windows ([bug 2037802](https://bugzilla.mozilla.org/show_bug.cgi?id=2037802)).
+  - So on those platforms the system's acceleration no longer changes how fast the view turns; the sensitivity setting (#138, Task 7) is the place for that. Assumed: raw input is wanted, as in most first-person games.
+  - Whether raw movement alone avoids the spikes is not documented, so the filter below covers both paths.
+- **Spike filter.** A move larger than 150 px and 8 times the recent average is dropped, but never two in a row, so a real fast turn after a stall still counts. The thresholds are the linked project's. The average takes a fifth of each move and fades over 100 ms while the mouse is still, so a spike after a pause is dropped even after a fast turn; it starts at zero with each lock.
+  - Cost: a real move of over 150 px (about 21°) as the very first after the lock or after a pause is lost once. Turns speed up over a few frames, so this should be rare.
+  - Tests: a 1,257 px spike among 10 px moves, a spike 2 s after a fast turn, a turn speeding up from 20 to 300 px per move, two large moves in a row, and the lock's fallback.
+- **Not yet checked on Windows.** Verified by tests only; a look-around on Windows is due, and on Linux Firefox a check that both axes still turn.
+
+## Where things stand (end of 2026-12-04)
 
 The design is complete and the plan is rewritten. Every open question up to 91 is answered; #162–#176 record the technical decisions of the rewrite.
 
@@ -1229,6 +1246,7 @@ The design is complete and the plan is rewritten. Every open question up to 91 i
    - Task 6: movement, swimming, the server's movement check, stored positions and return to spawn.
    - Walkable cave floors (#214, 2026-12-03 "Walkable cave floors" entry).
    - Fixes after the movement playtest: jumping on slopes, stones and branches lying on slopes, and the cause of the lost mouse movement in Firefox on Wayland (2026-12-03 entry).
+   - Mouse look spikes on Windows: raw mouse movement and a filter for single implausible moves (2026-12-04 entry).
    Next, Task 7 (map, minimap, explored area, settings) and Task 8 (verification). The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93); open question 94 (teachers reaching students) until Stage 3 Task 10.
 4. **Still open from Stage 1**, not blocking Stage 2. Two hardening notes from the Stage 1 review: a cap on queued lobby requests per session in the world server's `Host.ts`, and `maxPayload` on the proxy's upstream socket (`GameHandler.ts`). Proposed and awaiting confirmation: how the proxy answers a failing access check (2026-12-02 Task 4 entry), the world server's wire details (2026-12-02 Task 5 entry), the lobby's wire details (2026-12-03 Task 6 entry), the frontend's details (2026-12-03 Task 7 entry: reconnecting, client codes, position conventions, presence, dialog defaults, a retrying tab taking over, the lab sheet's advice for fast mice) and the details of CI, images and compose (2026-12-03 Task 8 entry). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
 

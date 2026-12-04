@@ -6,11 +6,22 @@
 // read by their physical position (KeyboardEvent.code), so the layout does
 // not matter. Sprint and crouch are held until the settings menu adds
 // toggling (Task 7, #211); rebinding comes with it (#138).
+//
+// Mouse look reads raw movement where the browser offers it
+// (unadjustedMovement). Under pointer lock on Windows, browsers now and then
+// report a single move of up to about half the window, which turned the view
+// by up to 180°: a move larger than SPIKE_MIN_PX and SPIKE_FACTOR times the
+// recent average is dropped, but never two in a row, so a real fast turn
+// after a stall still counts (2026-12-04 entry in docs/automata/decisions.md).
 
 import type { WantedMove } from "../world/movement";
 
 const MOUSE_SENSITIVITY = 0.0025; // radians per pixel
 const MAX_PITCH = (89 * Math.PI) / 180;
+export const SPIKE_MIN_PX = 150;
+export const SPIKE_FACTOR = 8;
+const RECENT_WEIGHT = 0.2; // of each move in the recent average
+const RECENT_MS = 100; // the average fades over this time while still
 
 export const KEYS = {
   forward: "KeyW",
@@ -29,6 +40,10 @@ export class FirstPersonControls {
   flying = false;
 
   private readonly pressed = new Set<string>();
+  // the size of recent mouse moves in pixels, and when the last one came
+  private recentMove = 0;
+  private lastMoveAt = 0;
+  private droppedLast = false;
 
   constructor(
     private readonly element: HTMLElement,
@@ -81,17 +96,42 @@ export class FirstPersonControls {
   private readonly lock = (): void => {
     if (this.locked) return;
     // browsers refuse a new lock shortly after the user left one with Esc;
-    // the next click tries again
-    this.element.requestPointerLock().catch(() => {});
+    // the next click tries again. Without raw movement on this platform,
+    // the plain lock.
+    this.element
+      .requestPointerLock({ unadjustedMovement: true })
+      .catch((err: unknown) =>
+        err instanceof DOMException && err.name === "NotSupportedError"
+          ? this.element.requestPointerLock()
+          : undefined,
+      )
+      .catch(() => {});
   };
 
   private readonly lockChanged = (): void => {
     if (!this.locked) this.pressed.clear();
+    this.recentMove = 0;
+    this.droppedLast = false;
     this.onLockChange(this.locked);
   };
 
   private readonly mouseMoved = (event: MouseEvent): void => {
     if (!this.locked) return;
+    const size = Math.hypot(event.movementX, event.movementY);
+    const still = Math.max(0, event.timeStamp - this.lastMoveAt);
+    const recent = this.recentMove * Math.exp(-still / RECENT_MS);
+    if (
+      !this.droppedLast &&
+      size > SPIKE_MIN_PX &&
+      size > SPIKE_FACTOR * recent
+    ) {
+      this.droppedLast = true; // a spike, see the top of the file
+      return;
+    }
+    this.droppedLast = false;
+    this.recentMove = recent + (size - recent) * RECENT_WEIGHT;
+    this.lastMoveAt = event.timeStamp;
+
     const turn = 2 * Math.PI;
     this.yaw =
       (((this.yaw + event.movementX * MOUSE_SENSITIVITY) % turn) + turn) % turn;
