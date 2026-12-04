@@ -1444,7 +1444,9 @@ export default class Environment {
               (item) => item.stepIndex === stepIndex,
             );
             const dialogAnswerEntry = {
-              stepIndex: stepIndex,
+              // always store the step index as string; the submit path looks
+              // answers up with i.toString() (strict equality)
+              stepIndex: String(stepIndex),
               question: test.message,
               answer: dialogAnswer.trim(),
             };
