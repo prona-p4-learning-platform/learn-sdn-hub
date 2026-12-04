@@ -72,7 +72,7 @@ npm run format:check                     # prettier, per workspace
 | `frontend/src/{views,components,api,stores}` | React UI, Monaco editor, xterm terminals, API access |
 | `automata/core/` | Automata game core (`@learn-sdn-hub/automata-core`): protocol, world settings, later terrain, catalogue and simulation; pure TypeScript without Node or DOM APIs, consumed as source by the frontend and the world server |
 | `automata/server/` | Automata world server (`@learn-sdn-hub/automata-server`): internal HTTP/WebSocket endpoint behind the backend's game proxy (`backend/src/websocket/GameHandler.ts`), lobby, worker pool, stores |
-| `automata/assets/` | Automata source art, not shipped: conventions, credits, tools (`docs/automata/decisions.md` #51); not created yet |
+| `automata/assets/` | Automata source art, not shipped: the asset brief (`README.md`: scales, footprints, ports, budgets), credits, tools such as the blockout generator (`docs/automata/decisions.md` #51, #215–#226) |
 | `examples/` | Example assignments, startup scripts, sample topologies |
 | `docs/superpowers/` | Spec/plan artifacts for larger changes |
 | `onboarding-german/` | German onboarding material for new student cohorts (intro material only) |

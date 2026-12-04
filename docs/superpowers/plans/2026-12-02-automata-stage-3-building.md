@@ -49,9 +49,9 @@ Hand recipes and workbench recipes in reach, instant (#16, #77, #153); a craftin
 
 `src/grid/{cells.ts,occupancy.ts,placement.ts,runs.ts,supports.ts}`.
 
-- Footprints, rotations, ports after rotation; occupancy map by region.
+- Footprints, rotations, ports after rotation, from `src/catalog/shapes.ts` (#215–#217, #220); occupancy map by region.
 - Placement on terrain (#57, #58), foundations without support (#59), ramps; objects under a footprint block or are collected, voided when the inventory is full (#39, #99); nothing where a player stands (#104); world radius, ceiling, water depth rule (#132).
-- Supports 1–8 m, stacking, ≤ 16 m apart, slope ≤ 1:2, vertical pieces 1–16 m (#53, #55, #60); runs as entities (#167); drag placement with automatic supports and total cost (#52, #61).
+- Supports 1–8 m carrying runs through their top cell (#216), stacking, ≤ 16 m apart, slope ≤ 1:2, vertical pieces 1–16 m (#53, #55, #60); runs along the grid axes with 90° turns at supports and ports (#226); runs as entities (#167); drag placement with automatic supports and total cost (#52, #61).
 - Tests per rule with crafted terrain fixtures.
 
 ### Task 6: Building actions, costs and limits (server)
@@ -79,7 +79,7 @@ Protocol: `SubscribeRegions`, `RegionSnapshot`, `EntityAdded/Removed/Updated`, i
 `frontend/src/automata/build/{BuildMode.ts,Ghost.ts}`, `render/layers/EntityLayer.ts`, `render/gltf/glb.ts` (#174), `ui/{Hud.tsx,Hotbar.tsx,InventoryWindow.tsx,CraftingList.tsx,BuildMenu.tsx,ContainerWindow.tsx,ChatPanel.tsx}`.
 
 - Build menu (Q), ghost with valid/invalid state and reason from the same core rules, R rotates, X removes, drag placement with cost preview and "stones lost" preview (#99).
-- Placeholder models built in code for every tier 0–1 entry and icons rendered from them (#111); minimal GLB parser for the team's models; asset test of #51 (every catalogue id has a model or placeholder and an icon).
+- Placeholder models built in code for every tier 0–1 entry and icons rendered from them (#111); minimal GLB parser for the team's models, reading named child meshes for moving parts (#221) and the shared palette (#222); port collars placed at every port (#218); the avatar replaces the presence placeholder (#225); asset test of #51 (every catalogue id has a model or placeholder and an icon).
 - Keys of #113; cosmetic pieces (walls, windows, roofs, stairs, railings, lamps as light sources, #136).
 - Vitest: hotbar, inventory drag and drop, crafting list, build menu.
 

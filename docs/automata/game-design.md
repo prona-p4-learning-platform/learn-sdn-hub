@@ -229,19 +229,20 @@ Items, recipes and machines per tier are in catalogue section 4 (#152). Stone to
 
 ## 10. Building
 
-- **Grid.** 1 m cells, 90° rotations.
+- **Grid.** 1 m cells, 90° rotations. Footprints are width × depth × height, the width across the building's front (#215).
+- **Ports (#216, #217).** A port is the outer face of one edge cell of a building; belts and pipes attach at its centre, 0.5 m above the bottom of its row. Inputs sit on the back and outputs on the front, so lines run straight through machines; on a face 2 or 4 m wide a port sits 0.5 m off the centre (items left, fluids right, seen from the front), since belts run through cell centres. Where every port sits is in catalogue section 12.
 - **No foundation requirement (#57).** Everything can be placed where the ground allows it. The ground under a building's footprint may vary by at most 1 m; the building snaps to the grid level of the lowest point and may sink into the higher side; the rest of its volume must be free.
 - **Foundations** (4 × 4 × 1 m) create perfectly flat areas, stack into floors and lift a factory off the ground (#57, #59). As in Satisfactory, they need nothing underneath (there is no structural physics); a foundation may be partly inside the terrain but not completely. Ramps let players walk up to higher floors.
 - **Extractors** snap to a deposit.
 - **Supports and vertical transport (#53, #55).** Supports carry belts and pipes, stand on terrain or on foundations, and stack. Limits (#60):
-  - A support is adjustable from 1 to 8 m in 1 m steps.
+  - A support is adjustable from 1 to 8 m in 1 m steps and carries its run through the centre of its top cell, so a 1 m support holds a belt at port height (#216).
   - Supports stack without a count limit, up to the build ceiling.
   - At most 16 m between two supports; drag placement adds supports automatically where a run needs them.
   - A belt or pipe between two supports at different heights rises at most 1 m per 2 m (about 27°).
   - Steeper changes use vertical belts and vertical pipes: 1 to 16 m per piece, stackable, e.g. out of caves.
 - **Cost and refund (#1, #4, #56).** The cost is paid from the inventory when placing, as in Satisfactory; the build menu shows it. Removing a building puts its full cost back into the inventory. A drag placement shows its total cost, automatic supports included, and is refused as a whole if the inventory cannot pay it (#61). Removing a building that holds items, belts included, moves those items into the inventory; fluids and gases in it are lost (#75). Whatever does not fit, refund or contents, goes into a dismantle crate at the spot, which disappears when empty (#89, #94).
 - **Cosmetic pieces (#136).** Walls, windows, roofs, stairs, railings and lamps, without gameplay effects. Like every building they cost materials and count towards the building limits (#87); stairs are walkable (#104). Lamps need no power and light caves and nights.
-- **Placement (#52).** Drag placement for belts, pipes and wires (click the start, click the end). Build reach about 20–30 m.
+- **Placement (#52).** Drag placement for belts, pipes and wires (click the start, click the end). Build reach about 20–30 m. Belts and pipes run along the grid axes and turn 90° at supports and ports (#226).
 
 ## 11. Logistics and production
 
@@ -366,7 +367,13 @@ First person only (#7): WASD, mouse look, pointer lock, jump, sprint, wading and
 - **Day and night (#100)** are purely visual: the sun, sky colour and ambient light follow a cycle shared by everyone in the world (30 minutes, 20 of them day, #102). Nights stay bright enough to build and read every status display; caves stay dark, lit by the player's light. A display setting can keep it at day.
 - **Weather (#137):** visual-only rain and snow, later and only if time remains; not part of the v1 scope.
 - Every item has a small 3D model for belts plus an icon for the UI.
-- Asset layout and conventions: #51.
+- Asset layout and conventions: #51. The asset brief, [`automata/assets/README.md`](../../automata/assets/README.md), collects scales, footprints, ports, profiles and budgets (#215–#226):
+  - Models stay inside their footprint box and leave the port collars' space free; shared collars mark every port (#218).
+  - Belts are at most 0.8 m wide, pipes 0.6 m across, and item models fit a 0.4 m cube (#219).
+  - One 256 × 256 palette with a tinted and an emissive row (#222); moving parts are named child meshes turned by code (#221).
+  - Triangle budgets from 200 per item to 15 000 per landmark, no LODs (#223); icons rendered from the models (#224).
+  - An avatar for other players and first-person models for tools and healing items (#225).
+  - Blockouts generated from the footprints in code (`automata/assets/tools/`) are the starting point for every building model.
 - **Made by the team (#111):** 3D models, textures, shaders, VFX, music and sound. Until a model exists, a placeholder built in code (simple shapes in palette colours, a distinct silhouette per kind) and an icon rendered from it stand in, so the asset test of #51 passes from the start; CC0 packs can fill gaps (credits per #51).
 - **Audio (#114)** is in scope and produced by the author on request. Scope for v1 (#115): UI sounds, footsteps per ground, tool hits and falling trees, a positional loop per machine class, a quiet belt loop, ambience per biome and for caves, a few calm music tracks, a hurt and a heal sound (#147); volume per category.
 

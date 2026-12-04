@@ -3,6 +3,7 @@
 // section 7)
 export const AUTOMATA_PROTOCOL_VERSION = 2;
 
+export * from "./catalog";
 export * from "./gen";
 export * from "./math";
 export * from "./mesh";

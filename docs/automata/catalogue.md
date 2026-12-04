@@ -11,6 +11,7 @@ Every number here is a starting value to tune in playtests. Names are placeholde
 - **Fluids** are measured in m³, **gases** in m³ at standard pressure (100 kPa). **Pressure** is in kPa (#151). **Power** is in MW.
 - **Tier** is the tier whose unlock makes a recipe available (#64). **Entry** marks a tier's entry recipes, which unlock when the team completes the phase before; every other recipe unlocks once the team has obtained its inputs (#18). Entry recipes cost only items of earlier tiers.
 - **Stacks** (#112): S100 for resources and simple parts, S50 for larger parts, S10 for engine parts, relics, upgrades and medkits, S1 for tools and suits.
+- **Footprints** read width × depth × height in metres: width along X across the front, depth along Z (the direction of flow), height up (#215). Ports, wire anchors and every footprint are in section 12.
 - **Workbench** recipes are instant (#77). The workbench makes tools, suits, healing items, upgrades and the parts of tiers 0 and 1; from tier 2 on, parts come only from machines, so that automating them pays off (#153).
 
 ## 2. Resources and deposits
@@ -212,6 +213,7 @@ The roster of #129: one machine per job shape, no tiers. Smelting is the one exc
 | Manufacturer | four inputs | 3 | 4 in, 1 out | 30 MW | 4 × 3 × 3 | 20 steel, 20 iron plate, 10 motor |
 | Refinery | refining | 4 | 1 item in, 1 fluid in, 1 item out, 1 fluid out | 25 MW | 4 × 4 × 5 | 30 steel, 20 concrete, 10 motor, 10 glass |
 
+- **Ports:** where each port sits is in section 12 (#216, #217).
 - **Buffers:** each input holds what two cycles need; each output holds one stack (fluids: two cycles). A full output stops the machine (GDD section 11).
 - **Two smelters** (#154): the furnace burns wood, charcoal or coal and needs no power; the electric smelter runs every furnace recipe at twice the speed on 6 MW, without fuel. The furnace stays for tiers 0–1 and as a fallback. Coal stays needed for steel and coal generators, no longer for smelting.
 - **Bootstrapping tier 2:** the water pump, coal generator, wooden poles, copper pipes and extractor Mk2 cost only tier 1 parts, and the constructor costs iron ingots, which a furnace smelts from iron ore mined with the copper pickaxe. The electric smelter follows once the constructor makes iron plates. Every later machine is paid with parts the constructor makes.
@@ -398,3 +400,59 @@ Cracked plastic and recycled rubber give the tier 4 fuel by-product a second con
 - **Logistics sizing** (#150): the tables in section 6 come from the same recipe model; re-check them with the reference factories.
 - **Entity budget:** the phase 6 reference factory has about 150 production buildings plus its power plant and logistics, well below the default team limit of 6 000 buildings (#139). The Stage 4 benchmark checks the tick budget at that size.
 - **Pacing** is a hypothesis: the first playtests measure time to each phase and tune quantities before recipes.
+
+## 12. Footprints and ports
+
+**In code (#215–#220, #226).** [`automata/core/src/catalog/shapes.ts`](../../automata/core/src/catalog/shapes.ts) holds every building's footprint, ports and wire anchors and is authoritative; this table mirrors it, and [`automata/assets/README.md`](../../automata/assets/README.md) shows how models meet them. Ids may change when Stage 4 Task 1 brings the rest of the catalogue (#131).
+
+- **Footprint:** width × depth × height in metres (section 1, #215). The model stays inside it.
+- **Ports (#216, #217):** a port is the outer face of one edge cell; its anchor is that face's centre, 0.5 m above the bottom of its row, and a belt's top surface or a pipe's axis passes through it. The table gives each anchor's offset from the centre of its face in metres: along X on the back and front, along Z on the sides (negative towards the back). Inputs sit on the back (−Z), outputs on the front (+Z). On even faces items sit at −0.5 and fluids at +0.5; on odd faces one port takes the centre and two take ±1.
+- **Wires (#220):** anchors on top of the box: one at the centre, or two for a switch (x = ±0.25, one per grid).
+- **Profiles (#219):** belts at most 0.8 m wide, pipes at most 0.6 m across, item models within a 0.4 m cube. A support N m tall carries its run at N − 0.5 m (#216). Runs follow the grid axes and turn 90° at supports and ports (#226).
+
+| Building | Footprint | Back (in) | Front (out) | Sides | Wires |
+|---|---|---|---|---|---|
+| Furnace | 2 × 2 × 2 | item −0.5, fuel +0.5 | item −0.5 | — | — |
+| Electric smelter, constructor | 2 × 2 × 2 | item −0.5 | item −0.5 | — | 1 |
+| Assembler | 3 × 2 × 2 | items −1, +1 | item 0 | — | 1 |
+| Foundry | 3 × 3 × 3 | items −1, +1 | item 0 | — | 1 |
+| Mixer | 3 × 3 × 3 | items −1, +1 | item −1, fluid +1 | fluid in at −1 on each side | 1 |
+| Manufacturer | 4 × 3 × 3 | items −1.5, −0.5, +0.5, +1.5 | item −0.5 | — | 1 |
+| Refinery | 4 × 4 × 5 | item −0.5, fluid +0.5 | item −0.5, fluid +0.5 | — | 1 |
+| Burner extractor | 2 × 2 × 3 | fuel −0.5 | item −0.5 | — | — |
+| Extractor Mk2–Mk5 | 3 × 3 × 4 | — | item 0 | — | 1 |
+| Water pump | 2 × 2 × 2 | — | fluid +0.5 | — | 1 |
+| Oil pump, gas extractor | 3 × 3 × 4 | — | fluid 0 | — | 1 |
+| Tree farm | 4 × 4 × 4 | water +0.5 | item −0.5 | — | 1 |
+| Wooden support | 1 × 1 × 1–8 | — | — | carries a run through its top cell | — |
+| Vertical belt | 1 × 1 × 1–16 | item 0, bottom row | item 0, top row | — | — |
+| Vertical pipe | 1 × 1 × 1–16 | fluid 0 both ways, bottom row | fluid 0 both ways, top row | — | — |
+| Splitter | 1 × 1 × 1 | item 0 | item 0 | item out 0 on each side | — |
+| Merger | 1 × 1 × 1 | item 0 | item 0 | item in 0 on each side | — |
+| Item sink | 1 × 1 × 1 | item 0 | — | — | — |
+| Fluid vent | 1 × 1 × 2 | fluid 0 | — | — | — |
+| Tank | 3 × 3 × 3 | fluid 0 both ways | fluid 0 both ways | — | — |
+| Compressor | 2 × 2 × 2 | gas +0.5 | gas +0.5 | — | 1 |
+| Pressure tank | 3 × 3 × 4 | gas 0 both ways | gas 0 both ways | — | — |
+| Wooden chest | 1 × 1 × 1 | item 0 | item 0 | — | — |
+| Storage container | 2 × 2 × 2 | item −0.5 | item −0.5 | — | — |
+| Steel container | 3 × 2 × 2 | item 0 | item 0 | — | — |
+| Wooden pole | 1 × 1 × 6 | — | — | — | 1 |
+| Steel pole | 1 × 1 × 10 | — | — | — | 1 |
+| Power tower | 2 × 2 × 20 | — | — | — | 1 |
+| Superconducting tower | 2 × 2 × 30 | — | — | — | 1 |
+| Power switch, priority switch | 1 × 1 × 2 | — | — | — | 2 |
+| Coal generator | 3 × 3 × 3 | fuel −1, water +1 | — | — | 1 |
+| Geothermal generator | 4 × 4 × 4 | — (stands on a vent) | — | — | 1 |
+| Battery | 2 × 2 × 2 | — | — | — | 1 |
+| Fuel generator | 3 × 4 × 3 | fuel (fluid) 0 | — | — | 1 |
+| Gas turbine | 5 × 3 × 3 | gas 0 | — | — | 1 |
+| Resonance reactor | 8 × 8 × 8 | resonance cell −0.5, water +0.5 | — | — | 1 |
+| Teleport beacon | 2 × 2 × 3 | — | — | — | 1 |
+| Workbench | 2 × 1 × 1 | — | — | — | — |
+| Engine link | 4 × 4 × 5 | item in −0.5 | item in −0.5 | item in −0.5 on each side | — |
+| Foundation, ramp, roof | 4 × 4 × 1 | — | — | — | — |
+| Wall, window | 4 × 1 × 4 | — | — | — | — |
+| Stairs | 4 × 4 × 4 | — | — | — | — |
+| Railing | 4 × 1 × 1 | — | — | — | — |
+| Lantern | 1 × 1 × 1 | — | — | — | — |

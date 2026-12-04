@@ -27,7 +27,7 @@
 
 ### Task 1: Catalogue in code
 
-`automata/core/src/catalog/*`: every resource, item, tool, upgrade, machine, logistics and power building, building piece, recipe (incl. alternatives), engine phase, ruin and loot table of `catalogue.md`, with tiers, stacks, footprints, ports, costs and power. Tests: ratio identities (catalogue section 11), every recipe input is obtainable in its tier or earlier, entry recipes cost only earlier tiers (catalogue section 1), the reference factories of section 9 reproduce their raw inputs and power. `catalogue.md` gains the pointer.
+`automata/core/src/catalog/*` (footprints, ports and wire anchors exist already in `shapes.ts`, #215–#220): every resource, item, tool, upgrade, machine, logistics and power building, building piece, recipe (incl. alternatives), engine phase, ruin and loot table of `catalogue.md`, with tiers, stacks, footprints, ports, costs and power. Tests: ratio identities (catalogue section 11), every recipe input is obtainable in its tier or earlier, entry recipes cost only earlier tiers (catalogue section 1), the reference factories of section 9 reproduce their raw inputs and power. `catalogue.md` gains the pointer.
 
 ### Task 2: Simulation skeleton
 
