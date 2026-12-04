@@ -43,10 +43,18 @@ export interface ChunkData {
   ms: number; // time to sample and mesh it in the worker
 }
 
+// a world object as the workers send it: lying objects (loose stones and
+// branches) carry the ground's slope under them, so they are drawn lying
+// on it instead of upright; trees and formations stand upright (0, 0)
+export interface PlacedObject extends WorldObject {
+  slopeX: number; // metres up per metre east
+  slopeZ: number; // metres up per metre south
+}
+
 export interface RegionData {
   rx: number;
   rz: number;
-  objects: WorldObject[];
+  objects: PlacedObject[];
   ruins: Ruin[];
   deposits: Deposit[];
 }

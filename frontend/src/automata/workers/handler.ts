@@ -3,7 +3,9 @@
 
 import {
   ONE,
+  ObjectKind,
   type Terrain,
+  type WorldObject,
   classifyChunk,
   columnSummary,
   createTerrain,
@@ -14,10 +16,26 @@ import {
 
 import type {
   ChunkData,
+  PlacedObject,
   TerrainRequest,
   TerrainResult,
   ToTerrainWorker,
 } from "./messages";
+
+// the slope under an object that lies on the ground: the surface's
+// height a metre either side (objects stand at whole metres), as the
+// terrain's mesh shows it
+export function placeObject(terrain: Terrain, o: WorldObject): PlacedObject {
+  if (o.kind !== ObjectKind.stone && o.kind !== ObjectKind.branch) {
+    return { ...o, slopeX: 0, slopeZ: 0 };
+  }
+  const height = (x: number, z: number) => terrain.surfaceHeightQ(x, z) / ONE;
+  return {
+    ...o,
+    slopeX: (height(o.x + 1, o.z) - height(o.x - 1, o.z)) / 2,
+    slopeZ: (height(o.x, o.z + 1) - height(o.x, o.z - 1)) / 2,
+  };
+}
 
 export interface Handled {
   reply: TerrainResult;
@@ -62,7 +80,9 @@ export class TerrainHandler {
             region: {
               rx,
               rz,
-              objects: terrain.objectsIn(rx, rz),
+              objects: terrain
+                .objectsIn(rx, rz)
+                .map((o) => placeObject(terrain, o)),
               ruins: terrain.ruinsIn(rx, rz),
               deposits: terrain.depositsIn(rx, rz),
             },

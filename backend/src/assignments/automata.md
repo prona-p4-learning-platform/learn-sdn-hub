@@ -52,5 +52,10 @@ The game draws with WebGPU. Use a current Chrome, Edge, Safari or Firefox. On
 Linux, WebGPU may have to be enabled in the browser settings or flags first. If
 your browser has no WebGPU, the game tells you so; the main menu still works.
 
-If looking around gets stuck, lower your mouse's polling rate: at very high
-rates (such as 8 kHz), some browsers lose mouse movement. 1 kHz works.
+Firefox on Linux with Wayland drops the part of each mouse report that is
+smaller than a pixel
+([Firefox bug 1990345](https://bugzilla.mozilla.org/show_bug.cgi?id=1990345)):
+slow mouse movements barely turn the view, and at very high polling rates (such
+as 8 kHz) turning gets stuck. There, set the mouse's pointer speed in the
+desktop settings to the default (not slower) with flat acceleration, and lower
+the mouse's DPI instead if that is too fast. A polling rate of 1 kHz also helps.

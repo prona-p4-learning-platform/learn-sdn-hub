@@ -4,6 +4,13 @@ struct Anchor {
 
 @group(1) @binding(0) var<uniform> anchor: Anchor;
 
+// the rotation that turns up (+y) onto the unit vector n (Rodrigues);
+// the identity for n = up
+fn turnUpTo(p: vec3f, n: vec3f) -> vec3f {
+  let axis = vec3f(n.z, 0.0, -n.x); // up x n
+  return p * n.y + cross(axis, p) + axis * (dot(axis, p) / (1.0 + n.y));
+}
+
 struct VertexOut {
   @builtin(position) clip: vec4f,
   @location(0) rel: vec3f,
@@ -20,7 +27,7 @@ fn vs_main(
   @location(3) tint: f32,
   @location(4) place: vec4f, // x, y, z from the anchor, yaw (compass)
   @location(5) look: vec4f, // rgb tint colour, scale
-  @location(6) flags: vec4f, // x: underground
+  @location(6) flags: vec4f, // x: underground; y, z: the ground's normal
 ) -> VertexOut {
   // compass yaw: clockwise seen from above (north -z, east +x)
   let c = cos(place.w);
@@ -31,10 +38,12 @@ fn vs_main(
     position.x * s + position.z * c,
   ) * look.w;
   let n = vec3f(normal.x * c - normal.z * s, normal.y, normal.x * s + normal.z * c);
+  // lying objects turn onto the ground's normal (0, 1, 0 for the rest)
+  let up = vec3f(flags.y, sqrt(max(0.0, 1.0 - flags.y * flags.y - flags.z * flags.z)), flags.z);
   var out: VertexOut;
-  out.rel = turned + place.xyz + anchor.offset.xyz;
+  out.rel = turnUpTo(turned, up) + place.xyz + anchor.offset.xyz;
   out.clip = frame.viewProj * vec4f(out.rel, 1.0);
-  out.normal = n;
+  out.normal = turnUpTo(n, up);
   out.colour = mix(colour, look.rgb, tint);
   out.underground = flags.x;
   return out;

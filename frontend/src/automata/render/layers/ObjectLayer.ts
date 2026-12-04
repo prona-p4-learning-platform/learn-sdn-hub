@@ -2,7 +2,10 @@
 // placeholder model (#111): trees with leaves by biome (#14), stones,
 // branches, rock and wall formations, deposits by kind, wrecks, vaults and
 // seals. Instance positions are relative to an anchor near the eye, moved
-// when the eye wanders off, so float32 stays exact (#91).
+// when the eye wanders off, so float32 stays exact (#91). Loose stones and
+// branches lie on the ground: turned onto its normal and sunk a little,
+// so they neither hover nor dig into slopes; everything else stands
+// upright.
 
 import {
   DepositKind,
@@ -27,8 +30,16 @@ import objectsSource from "../shaders/objects.wgsl?raw";
 
 const INSTANCE_FLOATS = 12; // place (xyz, yaw), look (rgb, scale), flags
 const REANCHOR = 1024; // metres from the anchor before moving it
+const LYING_SINK = 0.03; // metres a lying object sinks into the ground
 
 type Rgb = [number, number, number];
+
+// the ground's unit normal from its slope (metres up per metre east and
+// south): its x and z, which the shader completes
+function groundNormal(slopeX: number, slopeZ: number): [number, number] {
+  const length = Math.hypot(slopeX, 1, slopeZ);
+  return [-slopeX / length, -slopeZ / length];
+}
 
 // deposits by kind (DepositKind order)
 export const DEPOSIT_COLOURS: readonly Rgb[] = [
@@ -213,6 +224,7 @@ export class ObjectLayer implements RenderLayer {
       colour: Rgb,
       scale: number,
       underground: boolean,
+      up: [number, number] = [0, 0], // the normal's x and z to turn onto
     ) => {
       (this.models.get(name) as Model).data.push(
         x - this.anchorX,
@@ -222,8 +234,8 @@ export class ObjectLayer implements RenderLayer {
         ...colour,
         scale,
         underground ? 1 : 0,
-        0,
-        0,
+        up[0],
+        up[1],
         0,
       );
     };
@@ -249,27 +261,17 @@ export class ObjectLayer implements RenderLayer {
             break;
           }
           case ObjectKind.stone:
-            add(
-              "stone",
-              o.x,
-              y,
-              o.z,
-              toRadians(o.yaw),
-              [1, 1, 1],
-              scale,
-              false,
-            );
-            break;
           case ObjectKind.branch:
             add(
-              "branch",
+              o.kind === ObjectKind.stone ? "stone" : "branch",
               o.x,
-              y,
+              y - LYING_SINK,
               o.z,
               toRadians(o.yaw),
               [1, 1, 1],
               scale,
               false,
+              groundNormal(o.slopeX, o.slopeZ),
             );
             break;
           case ObjectKind.rock:

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SETTINGS, createTerrain } from "@learn-sdn-hub/automata-core";
+import {
+  DEFAULT_SETTINGS,
+  ONE,
+  ObjectKind,
+  createTerrain,
+} from "@learn-sdn-hub/automata-core";
 
-import { TerrainHandler } from "../handler";
+import { TerrainHandler, placeObject } from "../handler";
 import {
   type WorkerLike,
   TerrainWorkerPool,
@@ -48,6 +53,35 @@ describe("terrain worker", () => {
 
     const region = handler.handle({ op: "region", rx: 0, rz: 0 }).reply;
     expect(region.op).toBe("region");
+  });
+
+  it("gives stones and branches the slope under them, so they lie on it", () => {
+    const terrain = createTerrain(settings, 1);
+    const height = (x: number, z: number) => terrain.surfaceHeightQ(x, z) / ONE;
+    const lying: number[] = [ObjectKind.stone, ObjectKind.branch];
+    let sloped = 0;
+    let upright = 0;
+    // the spawn's surroundings are flat; slopes start a few regions out
+    for (let rx = -8; rx <= 8; rx++) {
+      for (let rz = -8; rz <= 8; rz++) {
+        for (const o of terrain.objectsIn(rx, rz)) {
+          const placed = placeObject(terrain, o);
+          expect(placed).toMatchObject(o);
+          if (lying.includes(o.kind)) {
+            const east = height(o.x + 1, o.z) - height(o.x - 1, o.z);
+            const south = height(o.x, o.z + 1) - height(o.x, o.z - 1);
+            expect(placed.slopeX).toBeCloseTo(east / 2, 6);
+            expect(placed.slopeZ).toBeCloseTo(south / 2, 6);
+            if (Math.hypot(placed.slopeX, placed.slopeZ) > 0.2) sloped++;
+          } else {
+            expect([placed.slopeX, placed.slopeZ]).toEqual([0, 0]);
+            upright++;
+          }
+        }
+      }
+    }
+    expect(sloped).toBeGreaterThan(0);
+    expect(upright).toBeGreaterThan(0);
   });
 });
 

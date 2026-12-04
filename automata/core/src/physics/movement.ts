@@ -207,13 +207,17 @@ function substep(
   b.vx = towards(b.vx, targetX, max(1, accel));
   b.vz = towards(b.vz, targetZ, max(1, accel));
 
+  // on ground steeper than 45°, a body slides down and cannot jump, so
+  // no one hops up a cliff (#209)
+  const sliding = !b.flying && b.grounded && steep(world, b.x, b.y, b.z);
+
   // vertical speed
   if (b.flying) {
     b.vy = input.rise ? speed : input.sink ? -speed : 0;
   } else if (b.swimming) {
     b.vy = 0;
   } else {
-    if (b.grounded && input.jump && !b.crouched) {
+    if (b.grounded && input.jump && !b.crouched && !sliding) {
       b.vy = JUMP_SPEED;
       b.grounded = false;
     }
@@ -223,7 +227,7 @@ function substep(
   }
 
   // sliding down slopes steeper than 45° (#209)
-  if (!b.flying && b.grounded && steep(world, b.x, b.y, b.z)) {
+  if (sliding) {
     const d = SLOPE_SPAN;
     const at = b.y + m(0.1);
     const gx =
@@ -274,7 +278,9 @@ function substep(
       const step = clamp(dy, -MAX_STEP, MAX_STEP);
       dy -= step;
       if (step > 0) {
-        if (bodyBlocked(world, b.x, b.y + step, b.z, height, 0)) {
+        // the head's way up; below the step height the body may overlap
+        // the ground, as when walking, or a slope would stop every jump
+        if (bodyBlocked(world, b.x, b.y + step, b.z, height)) {
           b.vy = 0;
           break;
         }
@@ -312,7 +318,9 @@ function substep(
 }
 
 // one horizontal sub-step; steps up to STEP onto ground no steeper than
-// 45°; a crouched body on the ground keeps off edges (#208)
+// 45°, in the air too, so a body that jumps or falls onto a slope lands
+// on it instead of inside it; a crouched body on the ground keeps off
+// edges (#208)
 function moveFlat(
   world: PhysicsWorld,
   b: Body,
@@ -339,34 +347,27 @@ function moveFlat(
     }
     if (bodyBlocked(world, nx, b.y, nz, height)) return false;
     let ny = b.y;
-    if (b.grounded || b.swimming || b.wading) {
-      const ground = world.groundBelow(
-        nx,
-        b.y,
-        nz,
-        STEP,
-        b.grounded ? STEP : 0,
-      );
-      const distance = max(abs(mx), abs(mz));
-      if (ground !== null && ground > b.y) {
-        // uphill: no steeper than 45° unless a step's edge
-        const rise = ground - b.y;
-        if (rise > distance && rise > m(0.05) && steep(world, nx, ground, nz)) {
-          return false;
-        }
-        if (bodyBlocked(world, nx, ground, nz, height)) return false;
-        ny = ground;
-      }
-      if (
-        b.crouched &&
-        b.grounded &&
-        (ground === null ||
-          (ground < b.y - m(0.05) && steep(world, nx, ground, nz)))
-      ) {
-        // the edge guard: no step off a drop deeper than STEP, nor down
-        // ground steeper than 45° (#208)
+    // in the air, only ground above the feet counts: the body falls on
+    const ground = world.groundBelow(nx, b.y, nz, STEP, b.grounded ? STEP : 0);
+    const distance = max(abs(mx), abs(mz));
+    if (ground !== null && ground > b.y) {
+      // uphill: no steeper than 45° unless a step's edge
+      const rise = ground - b.y;
+      if (rise > distance && rise > m(0.05) && steep(world, nx, ground, nz)) {
         return false;
       }
+      if (bodyBlocked(world, nx, ground, nz, height)) return false;
+      ny = ground;
+    }
+    if (
+      b.crouched &&
+      b.grounded &&
+      (ground === null ||
+        (ground < b.y - m(0.05) && steep(world, nx, ground, nz)))
+    ) {
+      // the edge guard: no step off a drop deeper than STEP, nor down
+      // ground steeper than 45° (#208)
+      return false;
     }
     b.x = nx;
     b.y = ny;

@@ -115,6 +115,56 @@ describe("movement", () => {
     expect(peak / M).toBeLessThan(1.3);
   });
 
+  it("jumps on slopes it can walk, not while sliding down steeper ones (#209)", () => {
+    for (const degrees of [15, 25, 35, 44]) {
+      const slope = Math.tan((degrees * Math.PI) / 180);
+      const hill = field({ height: (x) => Math.max(0, x) * slope });
+      const start = standing(hill, 6, Math.ceil(6 * slope) + 1, 0);
+      expect(start.grounded).toBe(true);
+      let peak = start.y;
+      run(
+        hill,
+        start,
+        { jump: true },
+        300,
+        (b) => (peak = Math.max(peak, b.y)),
+      );
+      expect((peak - start.y) / M).toBeGreaterThan(1.1);
+    }
+    // no hopping up a cliff: sliding down 60°, a jump does nothing
+    const cliff = field({ height: (x) => Math.max(0, x) * 1.732 });
+    const sliding = standing(cliff, 8, 15, 0);
+    let peak = sliding.y;
+    run(
+      cliff,
+      sliding,
+      { ...east, jump: true },
+      1000,
+      (b) => (peak = Math.max(peak, b.y)),
+    );
+    expect(peak).toBe(sliding.y);
+  });
+
+  it("lands on a slope it jumps onto, not inside it", () => {
+    // flat to x = 2, then 40° up to the east
+    const slope = Math.tan((40 * Math.PI) / 180);
+    const ramp = field({ height: (x) => Math.max(0, x - 2) * slope });
+    let deepest = 0;
+    const end = run(
+      ramp,
+      standing(ramp, 0, 0, 0),
+      { ...east, jump: true },
+      2000,
+      (b) => {
+        const surface = Math.max(0, b.x / M - 2) * slope;
+        deepest = Math.max(deepest, surface - b.y / M);
+      },
+    );
+    expect(deepest).toBeLessThan(0.1);
+    expect(end.x / M).toBeGreaterThan(4);
+    expect(end.grounded || end.vy !== 0).toBe(true);
+  });
+
   it("steers 30 % in the air (#213)", () => {
     const ground = stepBody(
       flat,
