@@ -122,31 +122,20 @@ const AssignmentItem = ({name, data, onDeploy, onUndeploy, onResubmit}:Props): J
               onClick={() => onResubmit(name)}
             />
           </Tooltip>
-          {data.pointLimits[name] ? (
+          {limit ? (
             <Tooltip title={getPointsTooltip()}>
               <Box sx={{ display: "inline-flex", alignItems: "center", ml: 2 }}>
-                <Box sx={{ width: "100px" }}>
-                  <LinearProgress
-                    variant="determinate"
-                    value={submission?.points && data.pointLimits[name] ? (submission.points / data.pointLimits[name]) * 100 : 0}
-                    color={isSubmitted ? "primary" : "warning"}
-                  />
-                </Box>
-                <Typography variant="body2" sx={{
-                  color: "text.secondary"
-                }}>
-                  {submission?.points ?? "?"} / {data.pointLimits[name]}
-                </Typography>
+                {isExam && limit.maxGradePoints !== undefined ? (
+                  renderPointsProgress(submission?.gradePoints, limit.maxGradePoints)
+                ) : (
+                  renderPointsProgress(submission?.points, limit.maxBonusPoints)
+                )}
               </Box>
             </Tooltip>
           ) : (
-            <Box
-              sx={{ display: "inline-flex", alignItems: "center", ml: 2 }}
-            >
-              <Box sx={{ width: "158px" }}>
-                <Typography variant="body2" sx={{
-                  color: "text.secondary"
-                }}>
+            <Box sx={{ display: "inline-flex", alignItems: "center", ml: 2 }}>
+              <Box sx={{ width: "180px" }}>
+                <Typography variant="body2" color="text.secondary">
                   No bonus points
                 </Typography>
               </Box>
@@ -161,68 +150,6 @@ const AssignmentItem = ({name, data, onDeploy, onUndeploy, onResubmit}:Props): J
           <CircularProgress size={16} />
         </Box>
       )}
-      <ListItemSecondaryAction>
-        <Button
-          variant="contained"
-          color="primary"
-          startIcon={<CloudUploadIcon />}
-          disabled={!canDeploy || isSubmitted || data.preparing}
-          onClick={() => onDeploy(name)}
-          sx={{ margin: theme.spacing(1) }}
-        >
-          Deploy
-        </Button>
-        <Button
-          variant="contained"
-          color="secondary"
-          startIcon={<PlayCircleFilledWhiteIcon />}
-          disabled={!isActiveDeployment || data.preparing}
-          onClick={() => void navigate(`/environment/${name}`)}
-          sx={{ margin: theme.spacing(1) }}
-        >
-          Start Assignment
-        </Button>
-        <Button
-          variant="contained"
-          color="primary"
-          startIcon={<CloudOffIcon />}
-          disabled={!isActiveDeployment || data.preparing}
-          onClick={() => onUndeploy(name)}
-          sx={{ margin: theme.spacing(1) }}
-        >
-          Undeploy
-        </Button>
-        <Tooltip title={getSubmissionTooltip()}>
-          <Checkbox
-            edge="end"
-            checked={isSubmitted}
-            disabled={!isSubmitted}
-            color="primary"
-            onClick={() => onResubmit(name)}
-          />
-        </Tooltip>
-        {limit ? (
-          <Tooltip title={getPointsTooltip()}>
-            <Box sx={{ display: "inline-flex", alignItems: "center", ml: 2 }}>
-              {isExam && limit.maxGradePoints !== undefined ? (
-                renderPointsProgress(submission?.gradePoints, limit.maxGradePoints)
-              ) : (
-                renderPointsProgress(submission?.points, limit.maxBonusPoints)
-              )}
-            </Box>
-          </Tooltip>
-        ) : (
-          <Box
-            sx={{ display: "inline-flex", alignItems: "center", ml: 2 }}
-          >
-            <Box sx={{ width: "180px" }}>
-              <Typography variant="body2" color="text.secondary">
-                No bonus points
-              </Typography>
-            </Box>
-          </Box>
-        )}
-      </ListItemSecondaryAction>
     </ListItem>
   );
 }

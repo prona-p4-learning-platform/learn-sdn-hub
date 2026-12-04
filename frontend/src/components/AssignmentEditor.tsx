@@ -164,62 +164,6 @@ const ActiveEnvironmentOverview = ({ assignments, createAssignment, updateAssign
               minWidth: 600,
               width: "100%",
             }}
-            onChange={(e) =>
-              setNewAssignment((prev) =>
-                prev ? { ...prev, name: e.target.value } : { name: e.target.value }
-              )
-            }
-          />
-          {/*
-          <TextField
-            value={newAssignment?.labSheetName || ""}
-            id="SheetName"
-            name="SheetName"
-            label="Lab Sheet Name"
-            required={true}
-            onChange={(e) =>
-              setNewAssignment((prev) =>
-                prev ? { ...prev, labSheetName: e.target.value } : { labSheetName: e.target.value }
-              )
-            }
-          />
-          */}
-          <ResizeableSplitScreen
-            setNewAssignment={setNewAssignment}
-            newAssignment={newAssignment}
-          />
-          <TextField
-            value={newAssignment?.maxBonusPoints ?? ""}
-            type="number"
-            id="MaxBonusPoints"
-            name="MaxBonusPoints"
-            label="Max Bonus Points"
-            onChange={(e) =>
-              setNewAssignment((prev) => ({
-                ...prev,
-                maxBonusPoints: e.target.value === "" ? undefined : Number(e.target.value),
-              }))
-            }
-          />
-          <TextField
-            value={newAssignment?.maxGradePoints ?? ""}
-            type="number"
-            id="MaxGradePoints"
-            name="MaxGradePoints"
-            label="Max Grade Points"
-            helperText="Exam score limit; leave empty for non-exam assignments"
-            onChange={(e) =>
-              setNewAssignment((prev) => ({
-                ...prev,
-                maxGradePoints: e.target.value === "" ? undefined : Number(e.target.value),
-              }))
-            }
-          />
-          <LoadingButton
-            type={"submit"}
-            variant="contained"
-            loading={loading}
-            disabled={editorType === "Create"}
           >
             <h2>Update Assignment</h2>
             <Button onClick={toggleDrawer(true)} variant="contained">Choose Assignment</Button>
@@ -258,7 +202,6 @@ const ActiveEnvironmentOverview = ({ assignments, createAssignment, updateAssign
               setNewAssignment={setNewAssignment}
               newAssignment={newAssignment}
             />
-            {/*
             <TextField
               value={newAssignment?.maxBonusPoints ?? ""}
               type="number"
@@ -272,14 +215,20 @@ const ActiveEnvironmentOverview = ({ assignments, createAssignment, updateAssign
                 }))
               }
             />
-            <LoadingButton
-              type={"submit"}
-              variant="contained"
-              loading={loading}
-            >
-              {editorType === "Create" ? "Create Assignment" : "Update Assignment"}
-            </LoadingButton>
-            */}
+            <TextField
+              value={newAssignment?.maxGradePoints ?? ""}
+              type="number"
+              id="MaxGradePoints"
+              name="MaxGradePoints"
+              label="Max Grade Points"
+              helperText="Exam score limit; leave empty for non-exam assignments"
+              onChange={(e) =>
+                setNewAssignment((prev) => ({
+                  ...prev,
+                  maxGradePoints: e.target.value === "" ? undefined : Number(e.target.value),
+                }))
+              }
+            />
             <LoadingButton
               type={"submit"}
               variant="contained"
