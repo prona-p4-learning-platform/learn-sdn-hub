@@ -423,7 +423,9 @@ export default (persister: Persister, provider: InstanceProvider): Router => {
 
       if (env) {
         env
-          .test(activeStep, dialogAnswer)
+          // activeStep arrives as a number from the frontend; normalize to
+          // string so dialogAnswers.stepIndex lookups match (strict ===)
+          .test(String(activeStep), dialogAnswer)
           .then((testResult) => {
             if (testResult.code === 299) {
               // special code for dialog test - the frontend needs to ask the
@@ -478,7 +480,8 @@ export default (persister: Persister, provider: InstanceProvider): Router => {
 
       if (env) {
         env
-          .submit(activeStep, terminalState)
+          // normalize like the test route; parseInt below is type-agnostic
+          .submit(String(activeStep), terminalState)
           .then(() => {
             res.status(200).json({
               status: "finished",
