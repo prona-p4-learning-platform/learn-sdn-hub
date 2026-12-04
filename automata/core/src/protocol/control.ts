@@ -6,10 +6,18 @@
 // for ListWorlds, a WorldList) carrying the same requestId.
 
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
+import {
+  MAX_MARKERS,
+  type MapMarker,
+  isMapMarker,
+  isMarkerLabel,
+} from "../world/markers";
 import { type PresetLabel, isPresetLabel } from "../world/presets";
 import { type WorldSettingsInput, settingsInput } from "../world/settings";
 import { type ReasonCode, isReasonCode } from "./codes";
 import {
+  I32_MAX,
+  I32_MIN,
   U16_MAX,
   U32_MAX,
   isId,
@@ -251,6 +259,30 @@ export interface ReturnToSpawn {
   requestId: number;
 }
 
+// adds a marker to the player's map (Task 7a); Result data { markerId },
+// or marker.limit at 100 markers. x and z are 1/256 m.
+export interface AddMapMarker {
+  type: "AddMapMarker";
+  requestId: number;
+  x: number;
+  z: number;
+  label: string;
+}
+
+// answered ok, or marker.notFound
+export interface RemoveMapMarker {
+  type: "RemoveMapMarker";
+  requestId: number;
+  markerId: number;
+}
+
+// server → client: all of the player's markers in this world, after
+// Welcome and after each change
+export interface MapMarkers {
+  type: "MapMarkers";
+  markers: MapMarker[];
+}
+
 export type ControlMessage =
   | Hello
   | Notice
@@ -276,7 +308,10 @@ export type ControlMessage =
   | SetDisplayName
   | QuitWorld
   | GetWorld
-  | ReturnToSpawn;
+  | ReturnToSpawn
+  | AddMapMarker
+  | RemoveMapMarker
+  | MapMarkers;
 
 export type ControlType = ControlMessage["type"];
 
@@ -593,6 +628,53 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
     isRecord(value) && isRequestId(value.requestId)
       ? { type: "ReturnToSpawn", requestId: value.requestId }
       : null,
+
+  AddMapMarker: (value) =>
+    isRecord(value) &&
+    isRequestId(value.requestId) &&
+    isInteger(value.x, I32_MIN, I32_MAX) &&
+    isInteger(value.z, I32_MIN, I32_MAX) &&
+    isMarkerLabel(value.label)
+      ? {
+          type: "AddMapMarker",
+          requestId: value.requestId,
+          x: value.x,
+          z: value.z,
+          label: value.label,
+        }
+      : null,
+
+  RemoveMapMarker: (value) =>
+    isRecord(value) &&
+    isRequestId(value.requestId) &&
+    isInteger(value.markerId, 0, U32_MAX)
+      ? {
+          type: "RemoveMapMarker",
+          requestId: value.requestId,
+          markerId: value.markerId,
+        }
+      : null,
+
+  MapMarkers: (value) => {
+    if (
+      !isRecord(value) ||
+      !Array.isArray(value.markers) ||
+      value.markers.length > MAX_MARKERS
+    ) {
+      return null;
+    }
+    const markers: MapMarker[] = [];
+    for (const marker of value.markers as unknown[]) {
+      if (!isMapMarker(marker)) return null;
+      markers.push({
+        id: marker.id,
+        x: marker.x,
+        z: marker.z,
+        label: marker.label,
+      });
+    }
+    return { type: "MapMarkers", markers };
+  },
 };
 
 function guardFor(

@@ -4,6 +4,7 @@
 
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import { DAY_CYCLE_MS } from "../world/dayCycle";
+import { EXPLORED_TILE_BYTES, type ExploredTile } from "../world/explored";
 import { type WorldSettings, isWorldSettings } from "../world/settings";
 import {
   I32_MAX,
@@ -14,7 +15,13 @@ import {
   isId,
   isName,
 } from "./fields";
-import { ProtocolError, Tag, encodeFrame, messageTypeOf } from "./framing";
+import {
+  MAX_FRAME_BYTES,
+  ProtocolError,
+  Tag,
+  encodeFrame,
+  messageTypeOf,
+} from "./framing";
 
 // server → client, once the player is in a world: the world's generation
 // settings and generator version, so the client generates the same terrain
@@ -96,7 +103,38 @@ export interface PositionCorrection {
   z: number;
 }
 
+// server → client after Welcome (Task 7a): the player's explored area in
+// this world, split over as many frames as it needs (splitExploredTiles);
+// the client merges the tiles
+export interface ExploredTiles {
+  type: "ExploredTiles";
+  tiles: ExploredTile[];
+}
+
+const EXPLORED_TILE_WIRE_BYTES = 2 + 2 + EXPLORED_TILE_BYTES;
+
+// tiles per ExploredTiles frame: tag, u16 count, then the tiles
+export const MAX_EXPLORED_TILES_PER_FRAME = Math.floor(
+  (MAX_FRAME_BYTES - 1 - 2) / EXPLORED_TILE_WIRE_BYTES,
+);
+
+// one message per frame-full of tiles, none for no tiles; the bits are
+// copied, so the area may change while the messages are sent
+export function splitExploredTiles(tiles: ExploredTile[]): ExploredTiles[] {
+  const messages: ExploredTiles[] = [];
+  for (let i = 0; i < tiles.length; i += MAX_EXPLORED_TILES_PER_FRAME) {
+    messages.push({
+      type: "ExploredTiles",
+      tiles: tiles
+        .slice(i, i + MAX_EXPLORED_TILES_PER_FRAME)
+        .map((tile) => ({ tx: tile.tx, tz: tile.tz, bits: tile.bits.slice() })),
+    });
+  }
+  return messages;
+}
+
 export type BinaryMessage =
+  | ExploredTiles
   | Welcome
   | Move
   | PlayerStates
@@ -160,6 +198,23 @@ class Writer {
     return this;
   }
 
+  i16(field: string, value: number): this {
+    this.check(field, value, -0x8000, 0x7fff);
+    this.view.setInt16(this.offset, value, true);
+    this.offset += 2;
+    return this;
+  }
+
+  // a fixed number of raw bytes
+  raw(field: string, value: Uint8Array, length: number): this {
+    if (value.length !== length) {
+      throw new ProtocolError(`${this.type}.${field} is not ${length} bytes`);
+    }
+    this.bytes.set(value, this.offset);
+    this.offset += length;
+    return this;
+  }
+
   // a string already encoded with encodeUtf8
   str8(field: string, encoded: Uint8Array): this {
     this.u8(`${field}.length`, encoded.length);
@@ -207,6 +262,16 @@ class Reader {
 
   i32(): number {
     return this.view.getInt32(this.take(4), true);
+  }
+
+  i16(): number {
+    return this.view.getInt16(this.take(2), true);
+  }
+
+  // a copy, so the message does not keep the frame alive
+  raw(length: number): Uint8Array {
+    const at = this.take(length);
+    return this.bytes.slice(at, at + length);
   }
 
   str8(field: string, valid: (value: string) => boolean): string {
@@ -328,6 +393,20 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
       return new Writer("PlayerLeft", 4)
         .u32("playerId", message.playerId)
         .frame();
+    case "ExploredTiles": {
+      const { tiles } = message;
+      const writer = new Writer(
+        "ExploredTiles",
+        2 + tiles.length * EXPLORED_TILE_WIRE_BYTES,
+      ).u16("tiles.length", tiles.length);
+      for (const tile of tiles) {
+        writer
+          .i16("tx", tile.tx)
+          .i16("tz", tile.tz)
+          .raw("bits", tile.bits, EXPLORED_TILE_BYTES);
+      }
+      return writer.frame();
+    }
     case "PositionCorrection":
       return new Writer("PositionCorrection", 4 + 1 + 4 + 4 + 4)
         .u32("seq", message.seq)
@@ -440,6 +519,20 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
       };
       reader.end();
       return message;
+    }
+    case "ExploredTiles": {
+      const reader = new Reader(type, payload);
+      const count = reader.u16();
+      const tiles: ExploredTile[] = [];
+      for (let i = 0; i < count; i++) {
+        tiles.push({
+          tx: reader.i16(),
+          tz: reader.i16(),
+          bits: reader.raw(EXPLORED_TILE_BYTES),
+        });
+      }
+      reader.end();
+      return { type, tiles };
     }
     default:
       throw new ProtocolError(`tag 0x${tag.toString(16)} is no binary message`);

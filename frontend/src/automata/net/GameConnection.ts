@@ -17,7 +17,9 @@
 import {
   AUTOMATA_PROTOCOL_VERSION,
   type ControlMessage,
+  type ExploredTiles,
   type Hello,
+  type MapMarkers,
   type Message,
   type Move,
   type Notice,
@@ -65,7 +67,7 @@ export type AnswerCode = ReasonCode | ClientCode;
 // Hello; request() adds the id
 type ClientRequest = Exclude<
   ControlMessage,
-  Hello | Notice | Result | WorldList
+  Hello | Notice | Result | WorldList | MapMarkers
 >;
 type WithoutRequestId<T> = T extends unknown ? Omit<T, "requestId"> : never;
 export type RequestMessage = WithoutRequestId<ClientRequest>;
@@ -78,7 +80,13 @@ export interface Failed {
 export type Reply = Result | WorldList | Failed;
 
 export type WorldMessage =
-  Welcome | PlayerStates | PlayerJoined | PlayerLeft | PositionCorrection;
+  | Welcome
+  | PlayerStates
+  | PlayerJoined
+  | PlayerLeft
+  | PositionCorrection
+  | MapMarkers
+  | ExploredTiles;
 
 export type ConnectionState =
   | { status: "connecting" }
@@ -386,6 +394,8 @@ export class GameConnection {
       case "PlayerJoined":
       case "PlayerLeft":
       case "PositionCorrection":
+      case "MapMarkers":
+      case "ExploredTiles":
         if (this.phaseValue === "world") this.worldListeners.emit(message);
         return;
       default:

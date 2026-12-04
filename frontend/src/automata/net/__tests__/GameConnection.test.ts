@@ -320,6 +320,37 @@ describe("GameConnection in-world frames", () => {
     socket.receive(correction);
     expect(seen).toEqual(["Welcome", "PositionCorrection"]);
   });
+
+  it("passes the map's messages on only inside a world (Task 7a)", () => {
+    const game = connection();
+    const seen: string[] = [];
+    game.onWorldMessage((message) => seen.push(message.type));
+    game.connect();
+    const socket = greet();
+    const markers: Message = { type: "MapMarkers", markers: [] };
+    const explored: Message = { type: "ExploredTiles", tiles: [] };
+    socket.receive(markers);
+    socket.receive(explored);
+    void game.request({ type: "EnterWorld", worldId: "w1" });
+    socket.receive(welcome("w1"));
+    socket.receive(markers);
+    socket.receive(explored);
+    expect(seen).toEqual(["Welcome", "MapMarkers", "ExploredTiles"]);
+  });
+
+  it("sends marker requests with a requestId", () => {
+    const game = connection();
+    game.connect();
+    const socket = greet();
+    void game.request({ type: "AddMapMarker", x: 256, z: -512, label: "A" });
+    expect(socket.lastMessage()).toEqual({
+      type: "AddMapMarker",
+      requestId: expect.any(Number) as number,
+      x: 256,
+      z: -512,
+      label: "A",
+    });
+  });
 });
 
 describe("GameConnection closes and reconnects", () => {

@@ -186,4 +186,33 @@ describe("world worker", () => {
       sessionId: 1,
     });
   });
+
+  it("hands map markers to the runtime and stores them on leave (Task 7a)", async () => {
+    const store = new MemoryStore();
+    await loaded(store);
+    worker.handle({ op: "join", worldId: "w1", sessionId: 1, player: alice });
+    await waitFor(() => messages(1).length > 0);
+    const frame = (message: Parameters<typeof encodeMessage>[0]) =>
+      worker.handle({
+        op: "frame",
+        worldId: "w1",
+        sessionId: 1,
+        frame: encodeMessage(message),
+      });
+
+    frame({ type: "AddMapMarker", requestId: 1, x: 256, z: 0, label: "A" });
+    frame({ type: "AddMapMarker", requestId: 2, x: 512, z: 0, label: "B" });
+    frame({ type: "RemoveMapMarker", requestId: 3, markerId: 1 });
+    expect(messages(1)).toContainEqual({
+      type: "Result",
+      requestId: 3,
+      code: "ok",
+    });
+
+    worker.handle({ op: "leave", worldId: "w1", sessionId: 1 });
+    await worker.settled();
+    const record = await store.getPlayer("w1", "alice");
+    expect(record?.markers).toEqual([{ id: 2, x: 512, z: 0, label: "B" }]);
+    expect(record?.explored?.length).toBeGreaterThan(4);
+  });
 });

@@ -23,6 +23,8 @@ function renderMenu(
   onReturnToSpawn: () => Promise<AnswerCode> = () => new Promise(() => {}),
 ) {
   const onLeave = vi.fn();
+  const onOpenMap = vi.fn();
+  const onMinimapShown = vi.fn();
   const menu = (shown: boolean) => (
     <WorldMenu
       lobby={lobby}
@@ -31,21 +33,27 @@ function renderMenu(
       shown={shown}
       onLeave={onLeave}
       onReturnToSpawn={onReturnToSpawn}
+      onOpenMap={onOpenMap}
+      minimapShown
+      onMinimapShown={onMinimapShown}
     />
   );
   const { rerender } = render(menu(true));
   // capturing (false) and freeing (true) the mouse
   const show = (shown: boolean) => rerender(menu(shown));
-  return { onLeave, show };
+  return { onLeave, show, onOpenMap, onMinimapShown };
 }
 
 // the moderation buttons once the caller's role is known (Return to spawn
-// is always there, and has its own tests)
+// and the map are always there, and have their own tests)
 function moderation(): string[] {
   return screen
     .getAllByRole("button")
     .map((b) => b.textContent ?? "")
-    .filter((name) => name !== t("world.returnToSpawn"));
+    .filter(
+      (name) =>
+        name !== t("world.returnToSpawn") && name !== t("world.map.open"),
+    );
 }
 
 async function buttons(): Promise<string[]> {
@@ -138,6 +146,7 @@ describe("WorldMenu: moderation inside a world (#195)", () => {
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
       t("world.leave"),
       t("world.returnToSpawn"),
+      t("world.map.open"),
     ]);
   });
 });
@@ -186,5 +195,21 @@ describe("WorldMenu: return to spawn (#210)", () => {
     expect((await screen.findByRole("status")).textContent).toBe(
       codeText("move.cancelled"),
     );
+  });
+});
+
+describe("WorldMenu: map and minimap (Task 7a)", () => {
+  it("opens the map and switches the minimap", async () => {
+    const { onOpenMap, onMinimapShown } = renderMenu(lobbyAs("player"));
+    fireEvent.click(screen.getByRole("button", { name: t("world.map.open") }));
+    expect(onOpenMap).toHaveBeenCalled();
+
+    const toggle = screen.getByRole("checkbox", {
+      name: t("world.minimap.show"),
+    });
+    expect((toggle as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(toggle);
+    expect(onMinimapShown).toHaveBeenCalledWith(false);
+    await waitFor(() => expect(moderation().length).toBeGreaterThan(0));
   });
 });

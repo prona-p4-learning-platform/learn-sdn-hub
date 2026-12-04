@@ -2,8 +2,9 @@
 // 10, B7), water, world objects and ruins, the sky of the day cycle (#100),
 // the other players as boxes with their display names, first-person
 // controls with movement predicted by core's physics and Move at 20 Hz
-// (spec section 11). The renderer lives behind the canvas ref and is never
-// created in tests (jsdom has no WebGPU).
+// (spec section 11), and the map and minimap (Task 7a): M opens the map and
+// frees the mouse, M or Esc closes it. The renderer lives behind the canvas
+// ref and is never created in tests (jsdom has no WebGPU).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Paper, Typography } from "@mui/material";
@@ -19,6 +20,7 @@ import { SkyLayer } from "../render/layers/SkyLayer";
 import { TerrainLayer } from "../render/layers/TerrainLayer";
 import { WaterLayer } from "../render/layers/WaterLayer";
 import { lightingAt } from "../render/lighting";
+import { MapTiles } from "../render/map/MapCanvas";
 import { TerrainWorkerPool } from "../workers/TerrainWorkerPool";
 import {
   type GpuProblem,
@@ -39,6 +41,10 @@ import {
 } from "../world/presence";
 import { t } from "../i18n/t";
 import type { LobbyClient } from "../net/lobby";
+import type { MapState } from "../world/mapState";
+import MapOverlay from "./MapOverlay";
+import Minimap from "./Minimap";
+import { loadMinimapShown, saveMinimapShown } from "./minimapSetting";
 import NoWebGpu from "./NoWebGpu";
 import WorldMenu from "./WorldMenu";
 
@@ -94,6 +100,7 @@ interface WorldViewProps {
   presence: Presence;
   lobby: LobbyClient;
   welcome: Welcome;
+  map: MapState; // fed by the session since Welcome
   isPlatformAdmin: boolean;
   onLeave: () => void;
 }
@@ -108,6 +115,7 @@ export default function WorldView({
   presence,
   lobby,
   welcome,
+  map,
   isPlatformAdmin,
   onLeave,
 }: WorldViewProps): JSX.Element {
@@ -117,6 +125,57 @@ export default function WorldView({
   const [gpuError, setGpuError] = useState<GpuError | null>(null);
   const [locked, setLocked] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [tiles, setTiles] = useState<MapTiles | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [minimapShown, setMinimapShown] = useState(loadMinimapShown);
+
+  const openMap = useCallback(() => {
+    if (document.pointerLockElement) document.exitPointerLock();
+    setMapOpen(true);
+  }, []);
+  const showMinimap = useCallback((shown: boolean) => {
+    saveMinimapShown(shown);
+    setMinimapShown(shown);
+  }, []);
+
+  // M opens and closes the map, Esc closes it; not while typing
+  useEffect(() => {
+    const keyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("input, textarea, [contenteditable]")) return;
+      if (event.code === "KeyM" && !event.repeat) {
+        if (mapOpen) setMapOpen(false);
+        else openMap();
+      } else if (event.code === "Escape" && mapOpen) {
+        setMapOpen(false);
+      }
+    };
+    window.addEventListener("keydown", keyDown);
+    return () => window.removeEventListener("keydown", keyDown);
+  }, [mapOpen, openMap]);
+
+  const addMarker = useCallback(
+    async (x: number, z: number, label: string): Promise<AnswerCode> => {
+      const reply = await connection.request({
+        type: "AddMapMarker",
+        x: Math.round(x * 256),
+        z: Math.round(z * 256),
+        label,
+      });
+      return reply.type === "WorldList" ? "protocol.malformed" : reply.code;
+    },
+    [connection],
+  );
+  const removeMarker = useCallback(
+    async (markerId: number): Promise<AnswerCode> => {
+      const reply = await connection.request({
+        type: "RemoveMapMarker",
+        markerId,
+      });
+      return reply.type === "WorldList" ? "protocol.malformed" : reply.code;
+    },
+    [connection],
+  );
 
   const returnToSpawn = useCallback(async (): Promise<AnswerCode> => {
     const reply = await connection.request({ type: "ReturnToSpawn" });
@@ -160,6 +219,8 @@ export default function WorldView({
             type: "module",
           }),
       );
+      const mapTiles = new MapTiles(pool);
+      setTiles(mapTiles);
       const chunks = new ChunkManager(
         device,
         pool,
@@ -285,6 +346,7 @@ export default function WorldView({
         camera.z = movement.z;
         camera.yaw = controls.yaw;
         camera.pitch = controls.pitch;
+        map.moveTo(movement.x, movement.z, controls.yaw);
 
         const aspect = frame.width / frame.height;
         if (frameCount++ % STREAM_EVERY_FRAMES === 0) {
@@ -377,6 +439,8 @@ export default function WorldView({
         labels.destroy();
         renderer.destroy();
         chunks.destroy();
+        mapTiles.destroy();
+        setTiles(null);
         pool.destroy();
         frameUniforms.destroy();
         gpu.context.unconfigure();
@@ -388,7 +452,7 @@ export default function WorldView({
       disposed = true;
       dispose?.();
     };
-  }, [connection, presence, welcome, isPlatformAdmin]);
+  }, [connection, presence, welcome, map, isPlatformAdmin]);
 
   return (
     <Box sx={{ position: "absolute", inset: 0, overflow: "hidden" }}>
@@ -400,6 +464,9 @@ export default function WorldView({
         ref={labelsRef}
         sx={{ position: "absolute", inset: 0, pointerEvents: "none" }}
       />
+      {!gpuError && !loading && (
+        <Minimap state={map} tiles={tiles} shown={minimapShown && !mapOpen} />
+      )}
       {loading && !gpuError && (
         <Paper
           sx={{
@@ -415,7 +482,7 @@ export default function WorldView({
           <Typography>{t("world.loadingTerrain")}</Typography>
         </Paper>
       )}
-      {!locked && !loading && !gpuError && (
+      {!locked && !loading && !gpuError && !mapOpen && (
         <Paper
           sx={{
             position: "absolute",
@@ -441,7 +508,7 @@ export default function WorldView({
           top: 12,
           left: 12,
           right: 160, // the lab sheet button
-          display: locked ? "none" : "block",
+          display: locked || mapOpen ? "none" : "block",
         }}
       >
         <WorldMenu
@@ -451,8 +518,20 @@ export default function WorldView({
           shown={!locked}
           onLeave={onLeave}
           onReturnToSpawn={returnToSpawn}
+          onOpenMap={openMap}
+          minimapShown={minimapShown}
+          onMinimapShown={showMinimap}
         />
       </Box>
+      {mapOpen && !gpuError && (
+        <MapOverlay
+          state={map}
+          tiles={tiles}
+          onClose={() => setMapOpen(false)}
+          onAddMarker={addMarker}
+          onRemoveMarker={removeMarker}
+        />
+      )}
       {gpuError && (
         <Box
           sx={{

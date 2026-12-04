@@ -1275,6 +1275,22 @@ Implemented this way; core's gates pass (spec section 9's determinism lint does 
 - **Brief details** (Assumed, in the README): palette row 14 tinted and row 15 emissive; moving parts named `spin_x`, `spin_y` or `spin_z` in the game's axes; collar space 1 × 1 m and 0.25 m deep (`COLLAR_DEPTH`); runtime files under `frontend/src/automata/assets/models/` and `icons/`, named by catalogue id; source files named by catalogue id too.
 - **Folder.** `automata/assets/` exists now, with `README.md` (the brief) and `CREDITS.md` (#51), so AGENTS.md drops its "not created yet" note (#197).
 
+## 2026-12-04 — Stage 2 Task 7a: map, minimap, explored area and markers
+
+Task 7 is split (stage 2 plan): 7a brings the map side, 7b the settings (#138). Until 7b, the minimap's switch is kept per device.
+
+### Proposed, awaiting confirmation
+
+- **Explored area** (`automata/core/src/world/explored.ts`): 32 m cells; a cell is explored once the player stood within 160 m of its centre (centre distance, inclusive). Cells come in sparse tiles of 32 × 32 (1024 m square), one bit each, 128 bytes per tile; a large world has at most 33 × 33 tiles (about 140 KB). Integer math on 1/256 m positions, so server and client agree.
+  - The server reveals on every move it accepts and at the corrected pose after a correction; the client reveals around its predicted pose every 8 m moved, so the map grows at once. The server's record wins on the next visit.
+  - Stored in `automata_players.explored` as bytes (u32 tile count, then i16 tx, i16 tz and 128 bytes per tile); unreadable bytes start over from the current pose. Records from before 7a lack the field and start empty.
+- **Markers** (`automata/core/src/world/markers.ts`): at most 100 per player and world, visible only to them; a position (1/256 m) and a label of 0–32 code points, which follows the name rules (#190) when not empty. Ids count up per player and world from the highest stored one. Stored in `automata_players.markers`.
+- **Wire** (protocol version 2, still open in Stage 2): `AddMapMarker` (0x31, Result data `{markerId}` or `marker.limit`), `RemoveMapMarker` (0x32, `ok` or `marker.notFound`), the server's `MapMarkers` (0x33, all markers, after `Welcome` and after each change) and `ExploredTiles` (0x46, after `Welcome`, at most 496 tiles per frame to stay under 64 KiB). The host refuses marker requests outside a world with `permission.denied`, like `ReturnToSpawn`.
+- **Saving:** the player record is written on leave and unload as before, and every 30 s while the player is in the world and it changed (pose, explored area or markers).
+- **Tiles:** 256 × 256 px at 2, 8 or 32 m per pixel, rendered in the terrain workers at a priority after every chunk, object and ruin. Ground colour by biome (`GROUND_COLOURS`), shaded by slope with light from the north-west (factor 0.55–1.35); below the sea level blue, from (64, 132, 178) to (22, 56, 104) at 40 m depth. Read from `Terrain.heights` without the flat places (Task 4). The client keeps 96 tiles, least recently used first; a missing tile shows a coarser cached one.
+- **Map and minimap:** the map opens with M (also from the in-world menu), frees the mouse and closes with M or Esc; drag pans, the wheel zooms from 0.5 to 64 m per screen pixel (4 at first), a click places a marker, a list removes them. The minimap sits under the lab sheet button, 192 px for 384 m, north up, redrawn at 10 Hz. Unexplored cells are a flat dark grey on both.
+- **Session:** the map state lives in the game session from the first `Welcome` on, like presence, so the messages right after `Welcome` are not lost before the world view mounts.
+
 ## Where things stand (end of 2026-12-04)
 
 The design is complete and the plan is rewritten. Every open question up to 91 is answered, and 95–106 on assets (#215–#226); #162–#176 record the technical decisions of the rewrite.
@@ -1288,7 +1304,8 @@ The design is complete and the plan is rewritten. Every open question up to 91 i
    - Walkable cave floors (#214, 2026-12-03 "Walkable cave floors" entry).
    - Fixes after the movement playtest: jumping on slopes, stones and branches lying on slopes, and the cause of the lost mouse movement in Firefox on Wayland (2026-12-03 entry).
    - Mouse look spikes on Windows: raw mouse movement and a filter for single implausible moves (2026-12-04 entry).
-   Next, Task 7 (map, minimap, explored area, settings) and Task 8 (verification). The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93); open question 94 (teachers reaching students) until Stage 3 Task 10.
+   - Task 7a: map, minimap, explored area and markers (2026-12-04 entry).
+   Next, Task 7b (settings) and Task 8 (verification). The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93); open question 94 (teachers reaching students) until Stage 3 Task 10.
 4. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details wait there for confirmation.
 5. **Still open from Stage 1**, not blocking Stage 2. Two hardening notes from the Stage 1 review: a cap on queued lobby requests per session in the world server's `Host.ts`, and `maxPayload` on the proxy's upstream socket (`GameHandler.ts`). Proposed and awaiting confirmation: how the proxy answers a failing access check (2026-12-02 Task 4 entry), the world server's wire details (2026-12-02 Task 5 entry), the lobby's wire details (2026-12-03 Task 6 entry), the frontend's details (2026-12-03 Task 7 entry: reconnecting, client codes, position conventions, presence, dialog defaults, a retrying tab taking over, the lab sheet's advice for fast mice) and the details of CI, images and compose (2026-12-03 Task 8 entry). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
 

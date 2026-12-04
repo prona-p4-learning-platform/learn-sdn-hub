@@ -44,7 +44,19 @@ everyone sees only display names.
 | Look around                            | mouse                    |
 | Move                                   | W, A, S, D               |
 | Sprint                                 | hold Shift               |
+| Jump                                   | Space                    |
+| Crouch                                 | hold C                   |
+| Open or close the map                  | M                        |
 | Release the mouse, show the world menu | Esc                      |
+
+## Map
+
+The map (M, or **Map** in the world menu) shows the area you have explored:
+everything within about 160 m of where you have been. Drag to move it and scroll
+to zoom. Click on the map to place a marker with an optional label; the list
+next to the map removes markers. Each player has up to 100 markers per world,
+and only they see them. The minimap in the top right corner shows the area
+around you; the world menu hides or shows it.
 
 ## Browser
 

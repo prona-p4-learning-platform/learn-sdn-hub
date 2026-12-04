@@ -134,7 +134,8 @@ export class ChunkManager {
       }
     }
 
-    this.pool.retain((key) => keep.has(key));
+    // map tiles (map:…) share the pool; their owner drops its own
+    this.pool.retain((key) => keep.has(key) || key.startsWith("map:"));
     for (const key of this.wanted) if (!keep.has(key)) this.wanted.delete(key);
 
     // unload what is far away

@@ -152,11 +152,16 @@ export class WorldWorker {
       }
       // generates the world's plan and spawn; throws for a generator
       // version this server does not know (B5)
-      runtime = new WorldRuntime(record, (sessionIds, frame) =>
-        this.post(
-          { op: "send", worldId, sessionIds, frame },
-          [frame.buffer], // encodeMessage's own buffer, not shared
-        ),
+      runtime = new WorldRuntime(
+        record,
+        (sessionIds, frame) =>
+          this.post(
+            { op: "send", worldId, sessionIds, frame },
+            [frame.buffer], // encodeMessage's own buffer, not shared
+          ),
+        Date.now,
+        // a changed record of a player still in the world, every 30 s
+        (player) => this.savePlayer(player),
       );
     } catch (err) {
       console.error(
@@ -225,7 +230,7 @@ export class WorldWorker {
   }
 
   // in-world frames arrive undecoded: a client's Move or in-world control
-  // (ReturnToSpawn); anything else breaks the protocol
+  // (ReturnToSpawn, the map markers); anything else breaks the protocol
   private frame(worldId: string, sessionId: number, frame: Uint8Array): void {
     const runtime = this.runtimes.get(worldId);
     if (!runtime) return;
@@ -238,6 +243,10 @@ export class WorldWorker {
       if (message.type === "Move") runtime.move(sessionId, message);
       else if (message.type === "ReturnToSpawn") {
         runtime.returnToSpawn(sessionId, message);
+      } else if (message.type === "AddMapMarker") {
+        runtime.addMarker(sessionId, message);
+      } else if (message.type === "RemoveMapMarker") {
+        runtime.removeMarker(sessionId, message);
       } else {
         throw new ProtocolError(
           `${message.type} is no in-world client message`,

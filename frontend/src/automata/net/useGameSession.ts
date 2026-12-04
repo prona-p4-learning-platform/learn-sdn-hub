@@ -1,13 +1,15 @@
 // The game view's session: one GameConnection for the assignment, its state
-// and phase for React, the lobby client, and the presence model fed from the
-// first Welcome on (so nothing is missed before the world view mounts).
+// and phase for React, the lobby client, and the presence model and the map
+// state (Task 7a) fed from the first Welcome on (so nothing is missed
+// before the world view mounts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReasonCode, Welcome } from "@learn-sdn-hub/automata-core";
 
 import createWebSocket from "../../api/WebSocket";
 import { useAuthStore } from "../../stores/authStore";
-import { Presence } from "../world/presence";
+import { MapState } from "../world/mapState";
+import { Presence, yawFromWire } from "../world/presence";
 import {
   type AnswerCode,
   type ConnectionState,
@@ -27,6 +29,7 @@ export interface GameSession {
   connection: GameConnection;
   lobby: LobbyClient;
   presence: Presence;
+  map: MapState | null; // the explored area and markers of this stay
   state: ConnectionState;
   phase: Phase;
   worldId: string | null; // the world of the last Welcome, while in it
@@ -57,6 +60,9 @@ export function useGameSession(assignment: string): GameSession {
   const [phase, setPhase] = useState(connection.phase);
   const [worldId, setWorldId] = useState<string | null>(null);
   const [welcome, setWelcome] = useState<Welcome | null>(null);
+  const [map, setMap] = useState<MapState | null>(null);
+  // the current stay's map, for the messages that follow its Welcome
+  const mapRef = useRef<MapState | null>(null);
   const [notice, setNotice] = useState<AnswerCode | null>(null);
   const [displayNameRequired, setDisplayNameRequired] = useState(false);
   const enterAfterName = useRef<string | null>(null);
@@ -68,6 +74,8 @@ export function useGameSession(assignment: string): GameSession {
         setPhase(next);
         if (next === "lobby") {
           presence.clear();
+          mapRef.current = null;
+          setMap(null);
           setWorldId(null);
           setWelcome(null);
         }
@@ -77,8 +85,19 @@ export function useGameSession(assignment: string): GameSession {
         else if (REMOVALS.has(code)) setNotice(code);
       }),
       connection.onWorldMessage((message) => {
+        if (message.type === "MapMarkers" || message.type === "ExploredTiles") {
+          mapRef.current?.receive(message);
+          return;
+        }
         presence.receive(message, performance.now());
         if (message.type === "Welcome") {
+          // the map starts over with each stay, like the welcome
+          mapRef.current = new MapState({
+            x: message.x / 256,
+            z: message.z / 256,
+            yaw: yawFromWire(message.yaw),
+          });
+          setMap(mapRef.current);
           setWorldId(message.worldId);
           setWelcome(message);
         }
@@ -128,6 +147,7 @@ export function useGameSession(assignment: string): GameSession {
     connection,
     lobby,
     presence,
+    map,
     state,
     phase,
     worldId,

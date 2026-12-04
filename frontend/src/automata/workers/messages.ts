@@ -1,6 +1,7 @@
 // Messages between the main thread and the terrain workers (spec section
 // 10). Meshes travel as transferable buffers (no SharedArrayBuffer).
 
+import type { MapScale } from "../render/map/mapTiles";
 import type {
   Deposit,
   Ruin,
@@ -11,7 +12,9 @@ import type {
 export type TerrainRequest =
   | { op: "column"; cx: number; cz: number }
   | { op: "chunk"; cx: number; cy: number; cz: number }
-  | { op: "region"; rx: number; rz: number };
+  | { op: "region"; rx: number; rz: number }
+  // a map tile (Task 7a); scale in metres per pixel: 2, 8 or 32
+  | { op: "mapTile"; tx: number; tz: number; scale: MapScale };
 
 export type ToTerrainWorker =
   | {
@@ -59,10 +62,19 @@ export interface RegionData {
   deposits: Deposit[];
 }
 
+// MAP_TILE_PIXELS² RGBA pixels, north-west first
+export interface MapTileData {
+  tx: number;
+  tz: number;
+  scale: MapScale;
+  pixels: Uint8ClampedArray;
+}
+
 export type TerrainResult =
   | { op: "column"; info: ColumnInfo }
   | { op: "chunk"; chunk: ChunkData }
-  | { op: "region"; region: RegionData };
+  | { op: "region"; region: RegionData }
+  | { op: "mapTile"; tile: MapTileData };
 
 export type FromTerrainWorker =
   | { op: "ready"; selfTest: string[] }

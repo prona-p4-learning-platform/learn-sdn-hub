@@ -70,6 +70,9 @@ const reasons: ReasonTexts = {
     "Ownership can only go to a world admin. Make them an admin first.",
   "reason.move.cancelled":
     "You moved, so you were not returned to the spawn. Stand still for 10 seconds.",
+  "reason.marker.limit":
+    "You already have 100 markers in this world. Remove one to add another.",
+  "reason.marker.notFound": "This marker no longer exists.",
   "reason.invite.limit":
     "This world already has 50 active invite codes. Revoke one first.",
 };
@@ -266,9 +269,26 @@ const ui = {
     "Returning to the spawn in {seconds} s. Stand still: moving cancels it.",
   "world.loadingTerrain": "Loading the world…",
   "world.clickToPlay":
-    "Click to look around. W A S D moves, Shift sprints, Space jumps, C crouches, Esc frees the mouse.",
+    "Click to look around. W A S D moves, Shift sprints, Space jumps, C crouches, M opens the map, Esc frees the mouse.",
   "world.clickToPlayFly":
-    "Click to look around. W A S D moves, Shift sprints, Space jumps, C crouches, F flies (Space up, C down), Esc frees the mouse.",
+    "Click to look around. W A S D moves, Shift sprints, Space jumps, C crouches, F flies (Space up, C down), M opens the map, Esc frees the mouse.",
+
+  "world.map.title": "Map",
+  "world.map.open": "Map (M)",
+  "world.map.close": "Close map",
+  "world.map.help":
+    "Drag to move the map, scroll to zoom. Click to place a marker. M or Esc closes the map.",
+  "world.map.centre": "Centre on me",
+  "world.map.zoomIn": "Zoom in",
+  "world.map.zoomOut": "Zoom out",
+  "world.map.markerLabel": "Marker label (optional)",
+  "world.map.addMarker": "Add marker",
+  "world.map.removeMarker": "Remove marker",
+  "world.map.cancel": "Cancel",
+  "world.map.markers": "{count} of {max} markers",
+  "world.map.unnamedMarker": "Marker",
+  "world.minimap.label": "Minimap",
+  "world.minimap.show": "Show the minimap",
 
   "labSheet.title": "Lab sheet",
   "labSheet.loadFailed": "The lab sheet could not be loaded.",

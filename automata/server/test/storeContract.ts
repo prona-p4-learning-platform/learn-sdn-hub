@@ -238,6 +238,26 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
       expect(await store.getPlayer("w2", "bob")).toBeNull();
     });
 
+    it("keeps the explored area and the map markers (Task 7a)", async () => {
+      const explored = Uint8Array.from([1, 0, 0, 0, 0xff, 0xff, 2, 0, 9]);
+      const markers = [
+        { id: 1, x: 0, z: 0, label: "" },
+        { id: 4, x: -5376, z: 13_312, label: "Höhle 2" },
+      ];
+      await store.putPlayer({ ...alice, explored, markers });
+      const stored = await store.getPlayer("w1", "alice");
+      expect(stored?.markers).toEqual(markers);
+      expect(stored?.explored).toBeInstanceOf(Uint8Array);
+      expect(Array.from(stored?.explored ?? [])).toEqual(Array.from(explored));
+    });
+
+    it("reads a record from before Task 7a without them", async () => {
+      await store.putPlayer(alice);
+      const stored = await store.getPlayer("w1", "alice");
+      expect(stored?.explored).toBeUndefined();
+      expect(stored?.markers).toBeUndefined();
+    });
+
     it("removes a world's players with the world", async () => {
       await store.insertWorld(world);
       await store.putPlayer(alice);

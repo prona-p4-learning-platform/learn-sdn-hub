@@ -54,6 +54,8 @@ const fromClient: ReadonlySet<MessageType> = new Set<MessageType>([
   "QuitWorld",
   "GetWorld",
   "ReturnToSpawn",
+  "AddMapMarker",
+  "RemoveMapMarker",
   "Move",
 ]);
 
@@ -67,6 +69,8 @@ const fromServer: ReadonlySet<MessageType> = new Set<MessageType>([
   "PlayerJoined",
   "PlayerLeft",
   "PositionCorrection",
+  "MapMarkers",
+  "ExploredTiles",
 ]);
 
 export function isClientMessage(message: Message): boolean {

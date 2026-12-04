@@ -48,6 +48,9 @@ export const Tag = {
   // in world, control (0x30-0x3F): the backend and the world server's host
   // hand these to the session's world worker undecoded, like binary frames
   ReturnToSpawn: 0x30,
+  AddMapMarker: 0x31,
+  RemoveMapMarker: 0x32,
+  MapMarkers: 0x33, // server → client, written by the world worker
 
   // in world, binary
   Welcome: 0x40,
@@ -56,6 +59,7 @@ export const Tag = {
   PlayerJoined: 0x43,
   PlayerLeft: 0x44,
   PositionCorrection: 0x45,
+  ExploredTiles: 0x46,
 } as const;
 
 // in-world control tags, for routing

@@ -18,6 +18,7 @@ import LabSheetDrawer from "../automata/ui/LabSheetDrawer";
 import MainMenu from "../automata/ui/MainMenu";
 import NoWebGpu from "../automata/ui/NoWebGpu";
 import WorldView from "../automata/ui/WorldView";
+import type { MapState } from "../automata/world/mapState";
 import { useAuthStore } from "../stores/authStore";
 
 // route /game/:assignment: the Automata game view. One connection per view
@@ -36,7 +37,11 @@ function Game(): JSX.Element {
   const { state, phase } = session;
   const ready = state.status === "ready";
   const inWorld =
-    ready && phase === "world" && gpuAvailable && session.welcome !== null;
+    ready &&
+    phase === "world" &&
+    gpuAvailable &&
+    session.welcome !== null &&
+    session.map !== null;
 
   return (
     <Box
@@ -52,6 +57,7 @@ function Game(): JSX.Element {
           presence={session.presence}
           lobby={session.lobby}
           welcome={session.welcome as Welcome}
+          map={session.map as MapState}
           isPlatformAdmin={isPlatformAdmin}
           onLeave={session.leave}
         />

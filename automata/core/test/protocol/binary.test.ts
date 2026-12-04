@@ -1,10 +1,17 @@
 import {
   type BinaryMessage,
+  type ExploredTiles,
+  MAX_FRAME_BYTES,
   ProtocolError,
   Tag,
   decodeMessage,
   encodeMessage,
+  splitExploredTiles,
 } from "../../src/protocol";
+import {
+  EXPLORED_TILE_BYTES,
+  type ExploredTile,
+} from "../../src/world/explored";
 import { encodeUtf8 } from "../../src/util/utf8";
 
 const welcome = {
@@ -341,5 +348,63 @@ describe("binary messages", () => {
     ["a time of day past the cycle", { ...welcome, dayTimeMs: 1_800_000 }],
   ])("refuses to encode %s", (_name, message) => {
     expect(() => encodeMessage(message)).toThrow(ProtocolError);
+  });
+});
+
+describe("ExploredTiles (Task 7a)", () => {
+  function tile(tx: number, tz: number, fill: number): ExploredTile {
+    return { tx, tz, bits: new Uint8Array(EXPLORED_TILE_BYTES).fill(fill) };
+  }
+
+  it("round-trips tiles with negative indices", () => {
+    const message: BinaryMessage = {
+      type: "ExploredTiles",
+      tiles: [tile(-16, 16, 0xff), tile(0, -1, 0x5a)],
+    };
+    expect(decodeMessage(encodeMessage(message))).toEqual(message);
+    expect(
+      decodeMessage(encodeMessage({ type: "ExploredTiles", tiles: [] })),
+    ).toEqual({ type: "ExploredTiles", tiles: [] });
+  });
+
+  it("splits a fully explored large world into frames under 64 KiB", () => {
+    // 16 384 m radius: tiles -16..16 on both axes
+    const tiles: ExploredTile[] = [];
+    for (let tz = -16; tz <= 16; tz++) {
+      for (let tx = -16; tx <= 16; tx++) tiles.push(tile(tx, tz, 0xff));
+    }
+    const messages = splitExploredTiles(tiles);
+    expect(messages.length).toBeGreaterThan(1);
+    let count = 0;
+    for (const message of messages) {
+      const bytes = encodeMessage(message);
+      expect(bytes.length).toBeLessThanOrEqual(MAX_FRAME_BYTES);
+      count += (decodeMessage(bytes) as ExploredTiles).tiles.length;
+    }
+    expect(count).toBe(33 * 33);
+    expect(splitExploredTiles([])).toEqual([]);
+  });
+
+  it("copies the bits it splits off", () => {
+    const own = tile(0, 0, 0);
+    const [message] = splitExploredTiles([own]);
+    own.bits[0] = 1;
+    expect(message.tiles[0].bits[0]).toBe(0);
+  });
+
+  it("refuses tiles of the wrong size and truncated frames", () => {
+    expect(() =>
+      encodeMessage({
+        type: "ExploredTiles",
+        tiles: [{ tx: 0, tz: 0, bits: new Uint8Array(3) }],
+      }),
+    ).toThrow(ProtocolError);
+    const bytes = encodeMessage({
+      type: "ExploredTiles",
+      tiles: [tile(0, 0, 1)],
+    });
+    expect(() => decodeMessage(bytes.subarray(0, bytes.length - 1))).toThrow(
+      ProtocolError,
+    );
   });
 });

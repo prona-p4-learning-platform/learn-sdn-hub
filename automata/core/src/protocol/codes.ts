@@ -33,6 +33,8 @@ export const REASON_CODES = [
 
   // in world
   "move.cancelled", // ReturnToSpawn: the player moved while waiting (#210)
+  "marker.limit", // AddMapMarker: the player already has 100 markers in this world
+  "marker.notFound", // RemoveMapMarker: the player has no marker with this id
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

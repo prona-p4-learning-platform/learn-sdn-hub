@@ -1,4 +1,4 @@
-import { type Collection, MongoClient } from "mongodb";
+import { Binary, type Collection, MongoClient } from "mongodb";
 
 import {
   type PlayerRecord,
@@ -15,8 +15,9 @@ import {
 
 type WorldDocument = Omit<WorldRecord, "worldId"> & { _id: string };
 type ProfileDocument = Omit<ProfileRecord, "userId"> & { _id: string };
-// keyed by (worldId, userId), with a unique index; _id is the driver's
-type PlayerDocument = PlayerRecord;
+// keyed by (worldId, userId), with a unique index; _id is the driver's.
+// The explored area is written as bytes and read back as a BSON Binary.
+type PlayerDocument = Omit<PlayerRecord, "explored"> & { explored?: Binary };
 
 function toWorld({ _id, ...rest }: WorldDocument): WorldRecord {
   return { worldId: _id, ...rest };
@@ -131,13 +132,20 @@ export class MongoStore implements Store {
       { worldId, userId },
       { projection: { _id: 0 } },
     );
-    return document;
+    if (document === null) return null;
+    const { explored, ...rest } = document;
+    // the driver hands bytes back as a BSON Binary
+    return explored === undefined
+      ? rest
+      : { ...rest, explored: new Uint8Array(explored.value()) };
   }
 
-  async putPlayer(player: PlayerRecord): Promise<void> {
+  async putPlayer({ explored, ...rest }: PlayerRecord): Promise<void> {
     await this.players.replaceOne(
-      { worldId: player.worldId, userId: player.userId },
-      player,
+      { worldId: rest.worldId, userId: rest.userId },
+      explored === undefined
+        ? rest
+        : { ...rest, explored: new Binary(explored) },
       { upsert: true },
     );
   }

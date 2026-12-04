@@ -14,6 +14,7 @@ import {
   terrainSelfTest,
 } from "@learn-sdn-hub/automata-core";
 
+import { renderMapTile } from "../render/map/mapTiles";
 import type {
   ChunkData,
   PlacedObject,
@@ -72,6 +73,14 @@ export class TerrainHandler {
       }
       case "chunk":
         return this.chunk(terrain, request.cx, request.cy, request.cz);
+      case "mapTile": {
+        const { tx, tz, scale } = request;
+        const pixels = renderMapTile(terrain, tx, tz, scale);
+        return {
+          reply: { op: "mapTile", tile: { tx, tz, scale, pixels } },
+          transfer: [pixels.buffer],
+        };
+      }
       case "region": {
         const { rx, rz } = request;
         return {

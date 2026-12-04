@@ -352,7 +352,29 @@ Between Task 6 and Task 7, after Task 6's browser check: planned cave systems be
 - [x] Generator and movement changes until every leg is walked; core golden files rewritten (version 1 is still open).
 - [x] Gates (core, server incl. integration, frontend). **Commit** `fix(automata): walkable cave floors and paths`
 
-### Task 7: Map, minimap, explored area and settings
+### Task 7a: Map, minimap, explored area and markers
+
+Split from Task 7 on 2026-12-04 so the map lands before the settings. Until Task 7b, the minimap switch is a per-device flag (`localStorage`, toggled in the in-world menu), and the protocol stays version 2 (global constraints).
+
+**Files:**
+
+- Create: `automata/core/src/world/{explored.ts,markers.ts}` (the explored area and the marker rules of Task 7 below).
+- Modify: `automata/core/src/protocol/{control.ts,binary.ts,framing.ts,index.ts,codes.ts}`: `AddMapMarker` (0x31) → `{markerId}`, `RemoveMapMarker` (0x32), the server's `MapMarkers` (0x33) after `Welcome` and after each change, `ExploredTiles` (binary 0x46) split to fit 64 KiB; reason codes `marker.limit`, `marker.notFound`.
+- Modify: `automata/server/src/store/*` (the player record's explored tiles and markers), `automata/server/src/world/WorldRuntime.ts` (reveal on accepted moves, markers, the record written on leave, every 30 s while changed and on unload), `automata/server/src/worker/worldWorker.ts`, `automata/server/src/Host.ts`.
+- Create: `frontend/src/automata/render/map/{mapTiles.ts,MapCanvas.ts}`, `frontend/src/automata/ui/{MapOverlay.tsx,Minimap.tsx}`; the terrain worker renders the tiles (as in Task 7 below).
+- Modify: `frontend/src/automata/workers/{messages.ts,handler.ts}`, `frontend/src/automata/net/GameConnection.ts`, `frontend/src/automata/ui/{WorldView.tsx,WorldMenu.tsx}`, `frontend/src/automata/i18n/en.ts`, `backend/src/assignments/automata.md`.
+
+- [x] **Step 1:** Failing core tests: reveal, the radius at cell and tile borders, negative coordinates, encode/decode round trip and malformed input; marker limit and labels; guards of the new messages; `ExploredTiles` splitting under 64 KiB for a fully explored large world.
+- [x] **Step 2:** Failing server tests: the explored area grows with accepted moves and survives leave, re-entry and unload; markers per player, at most 100, `marker.notFound`; the 30 s save; the store contract for the new record fields, including an old record without them.
+- [x] **Step 3:** Failing frontend tests: map tiles from the terrain worker; M opens the map, markers show, adding one sends `AddMapMarker`; the minimap is hidden when switched off; the connection passes the new messages on only in a world.
+- [x] **Step 4:** Implement.
+- [x] **Step 5:** Browser check: walk, open the map, see the explored area grow; add and remove a marker; hide the minimap; leave and re-enter, the explored area, markers and position are kept. Done in the desktop app's browser pane (WebGPU), on own ports 3100–3102: the minimap shows the 160 m circle (56 % of its square explored) with terrain tiles; M opens the map, Esc closes it; a marker added by click shows on the map and in the list; walking about 86 m (keys sent to the page, since the pane grants no pointer lock) grew the explored area with no corrections; after leaving and re-entering, the position, the explored area and the marker were kept, and the tiles arrived after the chunks; removing the marker and hiding the minimap (stored per device) work.
+- [x] **Step 6:** Record the explored-area, marker and tile details in the decision log.
+- [x] **Step 7:** Gates (core, server incl. integration, frontend, backend for the lab sheet). **Commit** `feat(automata): map, minimap, explored area and markers`
+
+### Task 7b: Settings
+
+The rest of the original Task 7: the synced settings, `GetProfile`/`SaveSettings`, the settings dialog, the per-device settings and the minimap switch moving into the synced settings. The file list below still names the map files; Task 7a created them.
 
 **Files:**
 

@@ -1,12 +1,19 @@
 // The menu inside a world, shown while the mouse is free (after Esc): leave
 // the world, return to the spawn after 10 s of standing still (#210), and
 // by role the same settings, members and invite code dialogs as the main
-// menu (#195), so owners and admins moderate without leaving.
+// menu (#195), so owners and admins moderate without leaving. It also
+// opens the map and shows or hides the minimap (Task 7a).
 // The world server answers lobby requests during a stay; a kick, ban or
 // deletion from here sends the affected sessions to the menu (#187).
 
 import { useCallback, useEffect, useState } from "react";
-import { Button, Stack, Typography } from "@mui/material";
+import {
+  Button,
+  FormControlLabel,
+  Stack,
+  Switch,
+  Typography,
+} from "@mui/material";
 import type { WorldDetails } from "@learn-sdn-hub/automata-core";
 
 import type { AnswerCode } from "../net/GameConnection";
@@ -26,6 +33,9 @@ interface WorldMenuProps {
   onLeave: () => void;
   // ReturnToSpawn; resolves with the server's answer (ok after 10 s still)
   onReturnToSpawn: () => Promise<AnswerCode>;
+  onOpenMap: () => void;
+  minimapShown: boolean;
+  onMinimapShown: (shown: boolean) => void;
 }
 
 export const RETURN_WAIT_MS = 10_000; // the server's (#210)
@@ -39,6 +49,9 @@ export default function WorldMenu({
   shown,
   onLeave,
   onReturnToSpawn,
+  onOpenMap,
+  minimapShown,
+  onMinimapShown,
 }: WorldMenuProps): JSX.Element {
   const [details, setDetails] = useState<WorldDetails | null>(null);
   const [open, setOpen] = useState<InWorldAction | null>(null);
@@ -116,6 +129,9 @@ export default function WorldMenu({
         >
           {t("world.returnToSpawn")}
         </Button>
+        <Button variant="contained" color="inherit" onClick={onOpenMap}>
+          {t("world.map.open")}
+        </Button>
         {actions.map((action) => (
           <Button
             key={action}
@@ -127,6 +143,23 @@ export default function WorldMenu({
           </Button>
         ))}
       </Stack>
+      <FormControlLabel
+        sx={{
+          mt: 1,
+          mx: 0,
+          px: 1,
+          bgcolor: "background.paper",
+          borderRadius: 1,
+        }}
+        control={
+          <Switch
+            size="small"
+            checked={minimapShown}
+            onChange={(event) => onMinimapShown(event.target.checked)}
+          />
+        }
+        label={t("world.minimap.show")}
+      />
       {(returnAt !== null || returnNote !== null) && (
         <Typography
           role="status"

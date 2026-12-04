@@ -124,6 +124,21 @@ const examples: ControlMessage[] = [
   { type: "QuitWorld", requestId: 23, worldId: "w1" },
   { type: "GetWorld", requestId: 24, worldId: "w1" },
   { type: "ReturnToSpawn", requestId: 25 },
+  {
+    type: "AddMapMarker",
+    requestId: 26,
+    x: -5376,
+    z: 13_312,
+    label: "Höhle 2",
+  },
+  { type: "RemoveMapMarker", requestId: 27, markerId: 3 },
+  {
+    type: "MapMarkers",
+    markers: [
+      { id: 1, x: 0, z: 0, label: "" },
+      { id: 3, x: -5376, z: 13_312, label: "Höhle 2" },
+    ],
+  },
 ];
 
 // optional top-level fields; every other field is required
@@ -528,5 +543,44 @@ describe("control messages", () => {
         expect(sides).toContain(true);
       }
     });
+  });
+});
+
+describe("map marker messages (Task 7a)", () => {
+  const marker = { id: 1, x: 0, z: 0, label: "" };
+
+  it("allows an empty label but applies the name rules otherwise", () => {
+    const add = { requestId: 1, x: 0, z: 0 };
+    expect(check("AddMapMarker", { ...add, label: "" })).not.toBeNull();
+    expect(check("AddMapMarker", { ...add, label: " Base" })).toBeNull();
+    expect(check("AddMapMarker", { ...add, label: "x".repeat(33) })).toBeNull();
+  });
+
+  it("takes positions as i32 in 1/256 m", () => {
+    const add = { requestId: 1, z: 0, label: "" };
+    expect(check("AddMapMarker", { ...add, x: -(2 ** 31) })).not.toBeNull();
+    expect(check("AddMapMarker", { ...add, x: 2 ** 31 })).toBeNull();
+    expect(check("AddMapMarker", { ...add, x: 0.5 })).toBeNull();
+  });
+
+  it("sends at most 100 valid markers", () => {
+    const many = Array.from({ length: 100 }, (_, id) => ({ ...marker, id }));
+    expect(check("MapMarkers", { markers: many })).not.toBeNull();
+    expect(
+      check("MapMarkers", { markers: [...many, { ...marker, id: 100 }] }),
+    ).toBeNull();
+    expect(
+      check("MapMarkers", { markers: [{ ...marker, label: 3 }] }),
+    ).toBeNull();
+    expect(check("MapMarkers", { markers: [] })).toEqual({
+      type: "MapMarkers",
+      markers: [],
+    });
+  });
+
+  it("drops unknown fields of markers", () => {
+    expect(
+      check("MapMarkers", { markers: [{ ...marker, colour: "red" }] }),
+    ).toEqual({ type: "MapMarkers", markers: [marker] });
   });
 });

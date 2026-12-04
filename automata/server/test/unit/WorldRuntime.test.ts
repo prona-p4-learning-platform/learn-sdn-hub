@@ -1,15 +1,18 @@
 import {
   AUTOMATA_PROTOCOL_VERSION,
+  ExploredArea,
   type Message,
   type Move,
   createTerrain,
   dayTimeAt,
+  decodeExplored,
   decodeMessage,
+  encodeExplored,
 } from "@learn-sdn-hub/automata-core";
 
 import type { PlayerRecord } from "../../src/store/players";
 import { RETURN_STILL_MS } from "../../src/world/MovementCheck";
-import { WorldRuntime } from "../../src/world/WorldRuntime";
+import { SAVE_INTERVAL_MS, WorldRuntime } from "../../src/world/WorldRuntime";
 import { CREATED_AT, worldRecord } from "../fixtures";
 
 // one loaded world (spec section 8.1): players, the 20 Hz tick and
@@ -117,6 +120,14 @@ describe("joining", () => {
           ...spawn,
         },
       },
+      // no markers yet, and the area around the spawn explored
+      { to: [11], message: { type: "MapMarkers", markers: [] } },
+      {
+        to: [11],
+        message: expect.objectContaining({
+          type: "ExploredTiles",
+        }) as Message,
+      },
     ]);
     // the world's terrain, from its stored settings (B5): at the spawn
     expect(spawn.y).toBeGreaterThan(0);
@@ -154,6 +165,8 @@ describe("joining", () => {
 
     expect(sentTo(12)).toEqual([
       expect.objectContaining({ type: "Welcome", playerId: 2 }),
+      { type: "MapMarkers", markers: [] },
+      expect.objectContaining({ type: "ExploredTiles" }),
       { type: "PlayerJoined", playerId: 1, displayName: "Alice" },
     ]);
     expect(sentTo(11)).toEqual([
@@ -408,6 +421,8 @@ describe("leaving", () => {
       worldId: "w1",
       userId: "alice",
       ...spawn,
+      explored: expect.any(Uint8Array) as Uint8Array,
+      markers: [],
       updatedAt: new Date(clock),
     });
     expect(runtime.playerRecords()).toEqual([
@@ -445,5 +460,175 @@ describe("lastActiveAt", () => {
     runtime.join(11, alice, null);
     clock = Date.parse("2026-12-02T11:00:00Z");
     expect(runtime.lastActiveAt()).toEqual(new Date("2026-12-02T11:00:00Z"));
+  });
+});
+
+describe("the explored area and map markers (Task 7a)", () => {
+  const CELL = 32 * M;
+
+  function exploredOf(record: PlayerRecord | null): ExploredArea {
+    const area = decodeExplored(record?.explored ?? new Uint8Array(0));
+    if (area === null) throw new Error("unreadable explored area");
+    return area;
+  }
+
+  function cell(at: { x: number; z: number }): [number, number] {
+    return [Math.floor(at.x / CELL), Math.floor(at.z / CELL)];
+  }
+
+  it("sends the explored area after Welcome and grows it with accepted moves", () => {
+    runtime.join(11, alice, null);
+    const [explored] = ofType("ExploredTiles");
+    const area = new ExploredArea();
+    for (const tile of explored.message.tiles) area.addTile(tile);
+    expect(area.isExplored(...cell(spawn))).toBe(true);
+
+    const step = groundAt(spawn.x + M, spawn.z);
+    clock += 250;
+    runtime.move(11, move(1, step));
+    const record = runtime.leave(11);
+    expect(exploredOf(record).isExplored(...cell(step))).toBe(true);
+  });
+
+  it("keeps the explored area across leave and re-entry", () => {
+    const far = new ExploredArea();
+    far.reveal(spawn.x + 2000 * M, spawn.z);
+    runtime.join(11, alice, {
+      ...record(spawn),
+      explored: encodeExplored(far),
+    });
+    const record2 = runtime.leave(11);
+    const area = exploredOf(record2);
+    expect(
+      area.isExplored(...cell({ x: spawn.x + 2000 * M, z: spawn.z })),
+    ).toBe(true);
+    expect(area.isExplored(...cell(spawn))).toBe(true);
+  });
+
+  it("starts over from an unreadable explored area", () => {
+    runtime.join(11, alice, {
+      ...record(spawn),
+      explored: new Uint8Array([1, 2, 3]),
+    });
+    expect(exploredOf(runtime.leave(11)).isExplored(...cell(spawn))).toBe(true);
+  });
+
+  it("adds and removes markers per player and sends them back", () => {
+    runtime.join(11, alice, null);
+    runtime.join(12, bob, null);
+    sent = [];
+    runtime.addMarker(11, {
+      type: "AddMapMarker",
+      requestId: 1,
+      x: 5 * M,
+      z: -3 * M,
+      label: "Base",
+    });
+
+    expect(sentTo(11)).toEqual([
+      { type: "Result", requestId: 1, code: "ok", data: { markerId: 1 } },
+      {
+        type: "MapMarkers",
+        markers: [{ id: 1, x: 5 * M, z: -3 * M, label: "Base" }],
+      },
+    ]);
+    expect(sentTo(12)).toEqual([]);
+
+    sent = [];
+    runtime.removeMarker(12, {
+      type: "RemoveMapMarker",
+      requestId: 2,
+      markerId: 1,
+    });
+    expect(sentTo(12)).toEqual([
+      { type: "Result", requestId: 2, code: "marker.notFound" },
+    ]);
+
+    sent = [];
+    runtime.removeMarker(11, {
+      type: "RemoveMapMarker",
+      requestId: 3,
+      markerId: 1,
+    });
+    expect(sentTo(11)).toEqual([
+      { type: "Result", requestId: 3, code: "ok" },
+      { type: "MapMarkers", markers: [] },
+    ]);
+  });
+
+  it("refuses the 101st marker and continues ids after stored ones", () => {
+    const markers = Array.from({ length: 100 }, (_, i) => ({
+      id: i + 5,
+      x: 0,
+      z: 0,
+      label: "",
+    }));
+    runtime.join(11, alice, { ...record(spawn), markers });
+    expect(ofType("MapMarkers")[0].message.markers).toHaveLength(100);
+    sent = [];
+    runtime.addMarker(11, {
+      type: "AddMapMarker",
+      requestId: 1,
+      x: 0,
+      z: 0,
+      label: "",
+    });
+    expect(sentTo(11)).toEqual([
+      { type: "Result", requestId: 1, code: "marker.limit" },
+    ]);
+
+    runtime.removeMarker(11, {
+      type: "RemoveMapMarker",
+      requestId: 2,
+      markerId: 5,
+    });
+    sent = [];
+    runtime.addMarker(11, {
+      type: "AddMapMarker",
+      requestId: 3,
+      x: 0,
+      z: 0,
+      label: "",
+    });
+    expect(sentTo(11)[0]).toEqual({
+      type: "Result",
+      requestId: 3,
+      code: "ok",
+      data: { markerId: 105 },
+    });
+  });
+
+  it("writes a changed record every 30 s while the player is in the world", () => {
+    const saved: PlayerRecord[] = [];
+    runtime = new WorldRuntime(
+      world,
+      () => {},
+      () => clock,
+      (r) => saved.push(r),
+    );
+    runtime.join(11, alice, null);
+    clock += SAVE_INTERVAL_MS - 1;
+    runtime.step();
+    expect(saved).toEqual([]);
+
+    clock += 1;
+    runtime.step();
+    expect(saved).toEqual([expect.objectContaining({ userId: "alice" })]);
+
+    // unchanged since: nothing more
+    clock += SAVE_INTERVAL_MS;
+    runtime.step();
+    expect(saved).toHaveLength(1);
+
+    runtime.addMarker(11, {
+      type: "AddMapMarker",
+      requestId: 1,
+      x: 0,
+      z: 0,
+      label: "",
+    });
+    runtime.step();
+    expect(saved).toHaveLength(2);
+    expect(saved[1].markers).toEqual([{ id: 1, x: 0, z: 0, label: "" }]);
   });
 });

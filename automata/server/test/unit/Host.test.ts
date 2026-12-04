@@ -363,7 +363,11 @@ describe("worlds", () => {
     for (let i = 0; i < 3; i++) await carol.nextOf("PlayerStates");
     await statesWhere(alice, (s) => s.entries.length === 2);
 
-    const seen = carol.messages().slice(3); // after Hello, Result, Welcome
+    // after Hello, Result, Welcome, her map markers and explored tiles
+    const [markers, explored] = carol.messages().slice(3, 5);
+    expect(markers).toEqual({ type: "MapMarkers", markers: [] });
+    expect(explored.type).toBe("ExploredTiles");
+    const seen = carol.messages().slice(5);
     expect(seen.length).toBeGreaterThanOrEqual(3);
     for (const message of seen) {
       expect(message).toEqual({

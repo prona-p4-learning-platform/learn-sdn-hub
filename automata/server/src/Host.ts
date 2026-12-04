@@ -427,7 +427,11 @@ export class Host implements PoolSink, LobbySessions {
       return;
     }
     // in-world control outside a world (inside, it went to the worker)
-    if (message.type === "ReturnToSpawn") {
+    if (
+      message.type === "ReturnToSpawn" ||
+      message.type === "AddMapMarker" ||
+      message.type === "RemoveMapMarker"
+    ) {
       this.result(session, message.requestId, "permission.denied");
       return;
     }

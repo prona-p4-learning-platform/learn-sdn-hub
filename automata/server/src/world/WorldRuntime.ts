@@ -1,9 +1,15 @@
 import {
   AUTOMATA_PROTOCOL_VERSION,
+  type AddMapMarker,
+  ExploredArea,
   HEIGHT,
+  MAX_MARKERS,
+  type MapMarker,
   type Move,
   PhysicsWorld,
   type PlayerState,
+  type ReasonCode,
+  type RemoveMapMarker,
   type ReturnToSpawn,
   SWIM_LIMIT,
   type Terrain,
@@ -11,8 +17,11 @@ import {
   bodyBlocked,
   createTerrain,
   dayTimeAt,
+  decodeExplored,
+  encodeExplored,
   encodeMessage,
   isqrt,
+  splitExploredTiles,
 } from "@learn-sdn-hub/automata-core";
 
 import type { PlayerRecord } from "../store/players";
@@ -26,16 +35,23 @@ import { MovementCheck, type Pose } from "./MovementCheck";
 // MovementCheck). Players start where they left (#204), on their first
 // visit at the spawn (#203). Later stages add simulation and the area of
 // interest. Players are addressed by session; playerIds count up per load
-// and are what other players see, with the display name (#108).
+// and are what other players see, with the display name (#108). Each
+// player's explored area grows with their accepted moves, and they keep
+// up to 100 map markers (Task 7a); both are part of their record, written
+// on leave, every 30 s while it changed, and on unload.
 
 export const TICK_MS = 50; // 20 Hz
 const TICKS_PER_STATES = 2; // PlayerStates at 10 Hz
 const DENSITY_BLOCKS = 512; // cached per world (B7)
 const CORRECTION_LOG_MS = 1000; // at most one log line per player and second
 const UNIT = 256; // position units per metre
+export const SAVE_INTERVAL_MS = 30_000; // a changed player record is written this often
 
 // delivers one frame to several sessions of this world
 export type Send = (sessionIds: number[], frame: Uint8Array) => void;
+
+// writes a player's record while they are in the world
+export type Save = (record: PlayerRecord) => void;
 
 interface Player {
   sessionId: number;
@@ -43,6 +59,11 @@ interface Player {
   info: PlayerInfo;
   motion: MovementCheck;
   loggedAt: number; // the last correction logged
+  explored: ExploredArea;
+  markers: MapMarker[];
+  nextMarkerId: number;
+  changed: boolean; // since the record was last written
+  savedAt: number; // when the record was last written, or the join
 }
 
 // what a runtime needs of the world's stored metadata
@@ -69,6 +90,7 @@ export class WorldRuntime {
     private readonly world: RuntimeWorld,
     private readonly send: Send,
     private readonly now: () => number = Date.now,
+    private readonly save: Save = () => {},
   ) {
     this.worldId = world.worldId;
     this.terrain = createTerrain(world.settings, world.generatorVersion);
@@ -108,12 +130,23 @@ export class WorldRuntime {
   join(sessionId: number, info: PlayerInfo, stored: PlayerRecord | null): void {
     const others = [...this.players.values()];
     const pose = this.startPose(stored);
+    // an unreadable explored area starts over; markers came through the
+    // store as written
+    const explored =
+      (stored?.explored && decodeExplored(stored.explored)) ??
+      new ExploredArea();
+    const markers = stored?.markers ?? [];
     const joined: Player = {
       sessionId,
       playerId: this.nextPlayerId++,
       info,
       motion: new MovementCheck(this.physics, this.radius, pose, this.now()),
       loggedAt: -Infinity,
+      explored,
+      markers,
+      nextMarkerId: markers.reduce((max, m) => Math.max(max, m.id), 0) + 1,
+      changed: explored.reveal(pose.x, pose.z),
+      savedAt: this.now(),
     };
     this.players.set(sessionId, joined);
 
@@ -134,6 +167,10 @@ export class WorldRuntime {
         yaw: pose.yaw,
       }),
     );
+    this.sendMarkers(joined);
+    for (const message of splitExploredTiles(explored.tiles())) {
+      this.send([sessionId], encodeMessage(message));
+    }
     for (const other of others) {
       this.send(
         [sessionId],
@@ -187,6 +224,9 @@ export class WorldRuntime {
       player.info.platformAdmin,
     );
     if (outcome.kind === "dropped") return;
+    // the pose the server now holds: the move, or where it was corrected to
+    player.explored.reveal(player.motion.x, player.motion.z);
+    player.changed = true;
     if (outcome.cancelled !== null) {
       this.answer(sessionId, outcome.cancelled, "move.cancelled");
     }
@@ -204,7 +244,51 @@ export class WorldRuntime {
     if (earlier !== null) this.answer(sessionId, earlier, "move.cancelled");
   }
 
-  // one tick: due returns to the spawn, and PlayerStates every second tick.
+  // AddMapMarker (Task 7a): Result data { markerId }, or marker.limit
+  addMarker(sessionId: number, request: AddMapMarker): void {
+    const player = this.players.get(sessionId);
+    if (!player) return;
+    if (player.markers.length >= MAX_MARKERS) {
+      this.answer(sessionId, request.requestId, "marker.limit");
+      return;
+    }
+    const markerId = player.nextMarkerId++;
+    player.markers.push({
+      id: markerId,
+      x: request.x,
+      z: request.z,
+      label: request.label,
+    });
+    player.changed = true;
+    this.send(
+      [sessionId],
+      encodeMessage({
+        type: "Result",
+        requestId: request.requestId,
+        code: "ok",
+        data: { markerId },
+      }),
+    );
+    this.sendMarkers(player);
+  }
+
+  // RemoveMapMarker (Task 7a): ok, or marker.notFound
+  removeMarker(sessionId: number, request: RemoveMapMarker): void {
+    const player = this.players.get(sessionId);
+    if (!player) return;
+    const index = player.markers.findIndex((m) => m.id === request.markerId);
+    if (index < 0) {
+      this.answer(sessionId, request.requestId, "marker.notFound");
+      return;
+    }
+    player.markers.splice(index, 1);
+    player.changed = true;
+    this.answer(sessionId, request.requestId, "ok");
+    this.sendMarkers(player);
+  }
+
+  // one tick: due returns to the spawn, records changed for 30 s, and
+  // PlayerStates every second tick.
   // PlayerStates lists every player, the receiver included, so one encoded
   // frame serves everyone; clients skip their own playerId.
   step(): void {
@@ -216,6 +300,12 @@ export class WorldRuntime {
       if (due === null) continue;
       this.send([player.sessionId], encodeMessage(due.correction));
       this.answer(player.sessionId, due.requestId, "ok");
+    }
+    for (const player of this.players.values()) {
+      if (!player.changed || now - player.savedAt < SAVE_INTERVAL_MS) continue;
+      player.changed = false;
+      player.savedAt = now;
+      this.save(this.recordOf(player));
     }
 
     if (this.ticks % TICKS_PER_STATES !== 0 || this.players.size === 0) return;
@@ -257,12 +347,22 @@ export class WorldRuntime {
   private answer(
     sessionId: number,
     requestId: number,
-    code: "ok" | "move.cancelled",
+    code: Extract<
+      ReasonCode,
+      "ok" | "move.cancelled" | "marker.limit" | "marker.notFound"
+    >,
   ): void {
     this.send([sessionId], encodeMessage({ type: "Result", requestId, code }));
   }
 
-  private recordOf({ info, motion }: Player): PlayerRecord {
+  private sendMarkers(player: Player): void {
+    this.send(
+      [player.sessionId],
+      encodeMessage({ type: "MapMarkers", markers: player.markers }),
+    );
+  }
+
+  private recordOf({ info, motion, explored, markers }: Player): PlayerRecord {
     return {
       worldId: this.worldId,
       userId: info.userId,
@@ -270,6 +370,8 @@ export class WorldRuntime {
       y: motion.y,
       z: motion.z,
       yaw: motion.yaw,
+      explored: encodeExplored(explored),
+      markers: markers.map((marker) => ({ ...marker })),
       updatedAt: new Date(this.now()),
     };
   }
