@@ -274,7 +274,12 @@ export default class FileEditor extends Component<FileEditorProps> {
     _monaco: Monaco,
   ): void {
     this.editor = editor;
-    //editor.focus();
+    // Trigger suggestions immediately on period key without requiring extra input
+    editor.onKeyUp((e) => {
+      if (e.code === "Period") {
+        editor.trigger("keyboard", "editor.action.triggerSuggest", {});
+      }
+    });
   }
 
   componentWillUnmount(): void {
