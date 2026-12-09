@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams, useNavigate, useLocation } from "react-router";
 import createWebSocket from "../api/WebSocket";
 import {
+  Box,
   Button,
   Dialog,
   DialogActions,
@@ -12,6 +13,8 @@ import {
   StepButton,
   Stepper,
   Typography,
+  ToggleButton,
+  ToggleButtonGroup,
 } from "@mui/material";
 import { useSnackbar } from "notistack";
 import mermaid from "mermaid";
@@ -52,7 +55,7 @@ const environmentConfigurationValidator = z.object({
         }),
         z.object({
           type: z.literal("Desktop"),
-          name: z.string(), // TODO: backend sends far more elements but types in frontend do not match?
+          name: z.string(),
         }),
         z.object({
           type: z.literal("DockerShell"),
@@ -64,7 +67,7 @@ const environmentConfigurationValidator = z.object({
   ),
   stepNames: z.array(z.string()),
   stepLabels: z.array(z.string()),
-  rootPath: z.string().default(""), // TODO: setting defaults here as backend might send undefined
+  rootPath: z.string().default(""),
   workspaceFolders: z.array(z.string()).default([]),
   useCollaboration: z.boolean().default(false),
   useLanguageClient: z.boolean().default(false),
@@ -98,7 +101,6 @@ export interface WebApp {
 export interface Desktop {
   type: "Desktop";
   name: string;
-  //websocketUrl: string;
 }
 
 export interface DockerShell {
@@ -124,8 +126,6 @@ type EnvironmentState = {
 
 function Environment(): JSX.Element {
   const { environmentName } = useParams();
-  //const { environment } = useParams<{ environment: string }>();
-  //const environmentName2 = environment ?? "";
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
@@ -140,7 +140,7 @@ function Environment(): JSX.Element {
   const { darkMode } = useOptionsStore();
   const [prevDarkMode, setPrevDarkMode] = useState<boolean>(darkMode);
   const [graphs, setGraphs] = useState<string[]>([]);
-  const [assignment, setAssignment] = useState<string>(""); // TODO Das ist der Content des LabSheet
+  const [assignment, setAssignment] = useState<string>("");
   const [instanceStatus, setInstanceStatus] = useState<string>("");
   const [environmentStatus, setEnvironmentStatus] = useState<string>("running");
   const [state, setState] = useState<EnvironmentState>({
@@ -159,6 +159,30 @@ function Environment(): JSX.Element {
   const [activeStep, setActiveStep] = useState<number>(0);
   const [showRestartDialog, setShowRestartDialog] = useState(false);
   const [showSubmitDialog, setShowSubmitDialog] = useState(false);
+
+  // Layout mode state with localStorage persistence
+  const [layoutMode, setLayoutMode] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem("sdn_hub_layout_mode");
+      if (saved === "sheet-over-terminals" || saved === "terminals-right" || saved === "legacy-tabs") {
+        return saved;
+      }
+    } catch {
+      // ignore
+    }
+    return "sheet-over-terminals";
+  });
+
+  const handleLayoutChange = (_event: React.MouseEvent<HTMLElement>, newMode: string | null) => {
+    if (newMode !== null) {
+      setLayoutMode(newMode);
+      try {
+        localStorage.setItem("sdn_hub_layout_mode", newMode);
+      } catch {
+        // ignore
+      }
+    }
+  };
 
   useEffect(() => {
     if (!isAdmin && urlGroupNumber !== undefined) {
@@ -246,10 +270,8 @@ function Environment(): JSX.Element {
     setShowSubmitDialog(false);
   }
 
-  // Promise-based dialog that waits for user input - using native prompt
   function handleDialogTestOpen(message: string): Promise<string | null> {
     return new Promise((resolve) => {
-      // Use setTimeout to ensure the prompt opens after any pending state updates
       setTimeout(() => {
         const answer = window.prompt(message);
         resolve(answer);
@@ -259,7 +281,6 @@ function Environment(): JSX.Element {
 
   async function checkStepTest(stepIndex?: number) {
     const currentStep = stepIndex !== undefined ? stepIndex : activeStep;
-    // should send terminalState (maybe even editorState) if needed to backend and wait for result of test
     const testSnack = enqueueSnackbar("Testing step result...", {
       variant: "info",
       persist: true,
@@ -279,20 +300,14 @@ function Environment(): JSX.Element {
       );
 
       if (payload.success) {
-        // Check if this is a Dialog test that needs user input
         if (payload.data.status === "dialog") {
           closeSnackbar(testSnack);
-
-          // Show dialog and wait for user's answer
           const userAnswer = await handleDialogTestOpen(payload.data.message);
-
-          // If user cancelled, stop here
           if (userAnswer === null) {
             enqueueSnackbar("Test cancelled", { variant: "info" });
             return;
           }
 
-          // Submit the answer to backend for validation
           const validationSnack = enqueueSnackbar("Validating answer...", {
             variant: "info",
             persist: true,
@@ -342,7 +357,6 @@ function Environment(): JSX.Element {
           }
         } else if (payload.data.status === "passed") {
           enqueueSnackbar("Test passed!", { variant: "success" });
-
           if (currentStep < state.stepLabels.length) {
             setActiveStep(currentStep + 1);
           }
@@ -352,16 +366,13 @@ function Environment(): JSX.Element {
       } else throw payload.error;
     } catch (error) {
       let errorMessage = "Unknown error";
-
       if (error instanceof FetchError) {
         const httpError = await getHttpError(error);
-
         if (httpError.success) errorMessage = httpError.data.message;
         else errorMessage = httpError.error.message;
       } else if (error instanceof Error) {
         errorMessage = error.message;
       }
-
       enqueueSnackbar(`Test failed! (${errorMessage})`, { variant: "error" });
     }
 
@@ -393,16 +404,13 @@ function Environment(): JSX.Element {
       setEnvironmentStatus("running");
     } catch (error) {
       let errorMessage = "Unknown error";
-
       if (error instanceof FetchError) {
         const httpError = await getHttpError(error);
-
         if (httpError.success) errorMessage = httpError.data.message;
         else errorMessage = httpError.error.message;
       } else if (error instanceof Error) {
         errorMessage = error.message;
       }
-
       enqueueSnackbar(`Restart failed! (${errorMessage})`, {
         variant: "error",
       });
@@ -413,7 +421,6 @@ function Environment(): JSX.Element {
   }
 
   async function submitAssignment() {
-    // send state of assignment to backend and store/persist result of assignment (for user) there
     const submitSnack = enqueueSnackbar("Submitting result...", {
       variant: "info",
       persist: true,
@@ -439,16 +446,13 @@ function Environment(): JSX.Element {
       } else throw payload.error;
     } catch (error) {
       let errorMessage = "Unknown error";
-
       if (error instanceof FetchError) {
         const httpError = await getHttpError(error);
-
         if (httpError.success) errorMessage = httpError.data.message;
         else errorMessage = httpError.error.message;
       } else if (error instanceof Error) {
         errorMessage = error.message;
       }
-
       enqueueSnackbar(`Submission failed! (${errorMessage})`, {
         variant: "error",
       });
@@ -482,13 +486,11 @@ function Environment(): JSX.Element {
   }
 
   useEffect(() => {
-    // TODO: offload into router loader
     loadEnvironmentConfig();
     loadAssignment();
     loadProviderInstanceStatus();
   }, [loadEnvironmentConfig, loadAssignment, loadProviderInstanceStatus]);
 
-  // Websocket Connection to update LabSheet Content in real time
   useEffect(() => {
     const websocket = createWebSocket(`/environment/${environmentName}/labsheet`);
     const unmounted = false;
@@ -536,15 +538,12 @@ function Environment(): JSX.Element {
   }, [enqueueSnackbar, environmentName, groupNumber]);
 
   useEffect(() => {
-    // initialize mermaid with every color mode change
     mermaid.initialize({
       theme: darkMode ? "dark" : "default",
     });
   }, [darkMode]);
 
   useEffect(() => {
-    // save mermaid graphs from markdown as code blocks are removed from the DOM...
-    // -> we do this every time the assignment changes (best case scenario: only once)
     const elements = document.querySelectorAll("code.language-mermaid");
     const newGraphs: string[] = [];
 
@@ -556,13 +555,11 @@ function Environment(): JSX.Element {
   }, [assignment]);
 
   useEffect(() => {
-    // replace mermaid graphs in markdown with saved graphs when dark mode changes
     if (darkMode !== prevDarkMode) {
       const elements = document.querySelectorAll<HTMLElement>(
         "code.language-mermaid",
       );
 
-      // remove processed data attribute and replace content with saved graph code
       for (let i = 0; i < elements.length; i++) {
         const currentElement = elements[i];
         const isTagged = currentElement.hasAttribute("data-processed");
@@ -578,8 +575,6 @@ function Environment(): JSX.Element {
   }, [darkMode, prevDarkMode, graphs]);
 
   useEffect(() => {
-    // render mermaid graphs in every render call
-    // already processed code blocks are tagged so it should be quite fast
     mermaid
       .run({
         nodes: document.querySelectorAll<HTMLElement>("code.language-mermaid"),
@@ -589,179 +584,245 @@ function Environment(): JSX.Element {
       });
   });
 
-  return (
-    <>
-      <Grid container spacing={0}>
-        <Grid item xs={6}>
-          <TabControl
-            tabNames={["Assignment", "Terminals"]}
-            handleRestart={handleRestartDialogOpen}
-            environmentStatus={environmentStatus}
-            timerComponent={
-              state.isExam ? (
-                <BackendTimer environmentName={environmentName ?? ""} groupNumber={groupNumber} />
-              ) : undefined
-          }
-          >
-            <Grid
-              container
-              direction="row"
-              spacing={1}
-              sx={{
-                justifyContent: "flex-start",
-                alignItems: "center"
-              }}>
-              <Grid item xs={12}>
-                <ReactMarkdown className="myMarkdownContainer">
-                  {assignment}
-                </ReactMarkdown>
-              </Grid>
-              <Grid item xs={12}>
-                <Grid
-                  container
-                  direction="row"
-                  spacing={1}
-                  sx={{
-                    justifyContent: "flex-start",
-                    alignItems: "center"
-                  }}>
-                  {state.stepLabels.length > 0 && (
-                    <Grid item>
-                      <Stepper nonLinear activeStep={activeStep}>
-                        {Array.isArray(state.stepLabels) &&
-                          state.stepLabels.length > 0 &&
-                          state.stepLabels.map((stepLabel, index) => (
-                            <Step key={index}>
-                              <StepButton
-                                key={index}
-                                onClick={() => {
-                                  setActiveStep(index);
-                                  void checkStepTest(index);
-                                }}
-                              >
-                                {stepLabel}
-                              </StepButton>
-                            </Step>
-                          ))}
-                      </Stepper>
-                    </Grid>
-                  )}
-                  <Grid item>
-                    <Typography variant="body2">{instanceStatus}</Typography>
-                    <Button
-                      variant="contained"
-                      color="primary"
-                      onClick={handleSubmitDialogOpen}
-                    >
-                      Finish & Submit
-                    </Button>
-                  </Grid>
-                </Grid>
-              </Grid>
+  // Render components
+  const assignmentPanel = (
+    <Grid
+      container
+      direction="row"
+      spacing={1}
+      sx={{
+        justifyContent: "flex-start",
+        alignItems: "center",
+        height: "100%",
+        overflowY: "auto",
+        p: 1,
+      }}>
+      <Grid item xs={12}>
+        <ReactMarkdown className="myMarkdownContainer">
+          {assignment}
+        </ReactMarkdown>
+      </Grid>
+      <Grid item xs={12}>
+        <Grid
+          container
+          direction="row"
+          spacing={1}
+          sx={{
+            justifyContent: "flex-start",
+            alignItems: "center"
+          }}>
+          {state.stepLabels.length > 0 && (
+            <Grid item>
+              <Stepper nonLinear activeStep={activeStep}>
+                {Array.isArray(state.stepLabels) &&
+                  state.stepLabels.length > 0 &&
+                  state.stepLabels.map((stepLabel, index) => (
+                    <Step key={index}>
+                      <StepButton
+                        key={index}
+                        onClick={() => {
+                          setActiveStep(index);
+                          void checkStepTest(index);
+                        }}
+                      >
+                        {stepLabel}
+                      </StepButton>
+                    </Step>
+                  ))}
+              </Stepper>
             </Grid>
-            <Grid
-              container
-              direction="row"
-              spacing={1}
-              sx={{
-                justifyContent: "flex-start",
-                alignItems: "center"
-              }}>
-              <Grid item>
-                {(() => {
-                  if (environmentStatus === "running" && environmentName) {
-                    const terminalTabNames = new Array<string>();
-                    const terminals = state.terminals.map(
-                      (subterminals: TerminalType[]) =>
-                        subterminals.map((subterminal, index) => {
-                          terminalTabNames.push(subterminal.name);
-
-                          if (subterminal.type === "Shell") {
-                            return (
-                              <Terminal
-                                key={subterminal.name}
-                                wsEndpoint={`/environment/${environmentName}/type/${subterminal.name}`}
-                                terminalState={getTerminalState(
-                                  `/environment/${environmentName}/type/${subterminal.name}`,
-                                )}
-                                onTerminalUnmount={storeTerminalState}
-                                role={isAdmin ? "admin" : undefined}
-                                groupNumber={groupNumber}
-                              />
-                            );
-                          }
-
-                          if (subterminal.type === "DockerShell") {
-                            return (
-                              <Terminal
-                                key={subterminal.name}
-                                wsEndpoint={`/environment/${environmentName}/type/${subterminal.name}`}
-                                terminalState={getTerminalState(
-                                  `/environment/${environmentName}/type/${subterminal.name}`,
-                                )}
-                                onTerminalUnmount={storeTerminalState}
-                                role={isAdmin ? "admin" : undefined}
-                                groupNumber={groupNumber}
-                              />
-                            );
-                          }
-
-                          if (subterminal.type === "Desktop") {
-                            return (
-                              <GuacamoleClient
-                                key={subterminal.name}
-                                alias={subterminal.name}
-                                environment={environmentName}
-                                wsEndpoint={`/environment/${environmentName}/desktop/${subterminal.name}`}
-                              />
-                            );
-                          }
-
-                          if (subterminal.type === "WebApp") {
-                            return (
-                              <WebFrame
-                                key={subterminal.name}
-                                url={subterminal.url}
-                              />
-                            );
-                          } else {
-                            return (
-                              <Typography key={index}>
-                                unknown terminal type
-                              </Typography>
-                            );
-                          }
-                        }),
-                    );
-
-                    return (
-                      <TerminalTabs tabNames={terminalTabNames}>
-                        {terminals.flat()}
-                      </TerminalTabs>
-                    );
-                  } else return null;
-                })()}
-              </Grid>
-            </Grid>
-          </TabControl>
-        </Grid>
-        <Grid item xs={6}>
-          {state.files.length > 0 && environmentName ? (
-            <FileEditor
-              files={state.files}
-              filePaths={state.filePaths}
-              environment={environmentName}
-              rootPath={state.rootPath}
-              workspaceFolders={state.workspaceFolders}
-              useCollaboration={state.useCollaboration}
-              useLanguageClient={state.useLanguageClient}
-              groupNumber={groupNumber}
-            />
-          ) : (
-            <Typography>Fetching files to initialize editor...</Typography>
           )}
+          <Grid item>
+            <Typography variant="body2">{instanceStatus}</Typography>
+            <Button
+              variant="contained"
+              color="primary"
+              onClick={handleSubmitDialogOpen}
+            >
+              Finish & Submit
+            </Button>
+          </Grid>
         </Grid>
       </Grid>
+    </Grid>
+  );
+
+  const terminalsPanel = (() => {
+    if (environmentStatus === "running" && environmentName) {
+      const terminalTabNames = new Array<string>();
+      const terminals = state.terminals.map(
+        (subterminals: TerminalType[]) =>
+          subterminals.map((subterminal, index) => {
+            terminalTabNames.push(subterminal.name);
+
+            if (subterminal.type === "Shell" || subterminal.type === "DockerShell") {
+              return (
+                <Terminal
+                  key={subterminal.name}
+                  wsEndpoint={`/environment/${environmentName}/type/${subterminal.name}`}
+                  terminalState={getTerminalState(
+                    `/environment/${environmentName}/type/${subterminal.name}`,
+                  )}
+                  onTerminalUnmount={storeTerminalState}
+                  role={isAdmin ? "admin" : undefined}
+                  groupNumber={groupNumber}
+                />
+              );
+            }
+
+            if (subterminal.type === "Desktop") {
+              return (
+                <GuacamoleClient
+                  key={subterminal.name}
+                  alias={subterminal.name}
+                  environment={environmentName}
+                  wsEndpoint={`/environment/${environmentName}/desktop/${subterminal.name}`}
+                />
+              );
+            }
+
+            if (subterminal.type === "WebApp") {
+              return (
+                <WebFrame
+                  key={subterminal.name}
+                  url={subterminal.url}
+                />
+              );
+            } else {
+              return (
+                <Typography key={index}>
+                  unknown terminal type
+                </Typography>
+              );
+            }
+          }),
+      );
+
+      return (
+        <TerminalTabs tabNames={terminalTabNames}>
+          {terminals.flat()}
+        </TerminalTabs>
+      );
+    } else return null;
+  })();
+
+  const editorPanel = state.files.length > 0 && environmentName ? (
+    <FileEditor
+      files={state.files}
+      filePaths={state.filePaths}
+      environment={environmentName}
+      rootPath={state.rootPath}
+      workspaceFolders={state.workspaceFolders}
+      useCollaboration={state.useCollaboration}
+      useLanguageClient={state.useLanguageClient}
+      groupNumber={groupNumber}
+    />
+  ) : (
+    <Typography>Fetching files to initialize editor...</Typography>
+  );
+
+  const layoutSelector = (
+    <Box sx={{ display: "flex", alignItems: "center", gap: 1, px: 1 }}>
+      <Typography variant="body2">Layout:</Typography>
+      <ToggleButtonGroup
+        value={layoutMode}
+        exclusive
+        onChange={handleLayoutChange}
+        size="small"
+        aria-label="layout mode"
+      >
+        <ToggleButton value="sheet-over-terminals" title="Sheet over Terminals (Left) & Editor (Right)">
+          Sheet / Terms
+        </ToggleButton>
+        <ToggleButton value="terminals-right" title="Assignment (Left) & Terminals over Editor (Right)">
+          Terms Right
+        </ToggleButton>
+        <ToggleButton value="legacy-tabs" title="Legacy Tabbed View">
+          Tabs
+        </ToggleButton>
+      </ToggleButtonGroup>
+    </Box>
+  );
+
+  return (
+    <>
+      <Box sx={{ p: 1, display: "flex", justifyContent: "flex-end", alignItems: "center", bgcolor: "background.default" }}>
+        {layoutSelector}
+        <Box sx={{ flexGrow: 1 }} />
+        {state.isExam && (
+          <BackendTimer environmentName={environmentName ?? ""} groupNumber={groupNumber} />
+        )}
+        <Typography variant="body2" sx={{ mx: 2 }}>
+          Status: {environmentStatus}
+        </Typography>
+        <Button
+          variant="outlined"
+          color="primary"
+          size="small"
+          onClick={handleRestartDialogOpen}
+        >
+          Restart
+        </Button>
+      </Box>
+
+      {layoutMode === "legacy-tabs" && (
+        <Grid container spacing={0}>
+          <Grid item xs={6}>
+            <TabControl
+              tabNames={["Assignment", "Terminals"]}
+              handleRestart={handleRestartDialogOpen}
+              environmentStatus={environmentStatus}
+            >
+              {assignmentPanel}
+              <Box sx={{ p: 1 }}>{terminalsPanel}</Box>
+            </TabControl>
+          </Grid>
+          <Grid item xs={6}>
+            {editorPanel}
+          </Grid>
+        </Grid>
+      )}
+
+      {layoutMode === "sheet-over-terminals" && (
+        <Grid container spacing={1} sx={{ p: 1, height: "calc(100vh - 100px)" }}>
+          <Grid item xs={6} sx={{ display: "flex", flexDirection: "column", height: "100%", gap: 1 }}>
+            <Box sx={{ flex: 1, border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "auto", p: 1 }}>
+              <Typography variant="subtitle2" color="textSecondary">Lab Sheet</Typography>
+              {assignmentPanel}
+            </Box>
+            <Box sx={{ flex: 1, border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "auto", p: 1 }}>
+              <Typography variant="subtitle2" color="textSecondary">Terminals</Typography>
+              {terminalsPanel}
+            </Box>
+          </Grid>
+          <Grid item xs={6} sx={{ height: "100%" }}>
+            <Box sx={{ height: "100%", border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "hidden" }}>
+              {editorPanel}
+            </Box>
+          </Grid>
+        </Grid>
+      )}
+
+      {layoutMode === "terminals-right" && (
+        <Grid container spacing={1} sx={{ p: 1, height: "calc(100vh - 100px)" }}>
+          <Grid item xs={6} sx={{ height: "100%" }}>
+            <Box sx={{ height: "100%", border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "auto", p: 1 }}>
+              <Typography variant="subtitle2" color="textSecondary">Lab Sheet</Typography>
+              {assignmentPanel}
+            </Box>
+          </Grid>
+          <Grid item xs={6} sx={{ display: "flex", flexDirection: "column", height: "100%", gap: 1 }}>
+            <Box sx={{ flex: 1, border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "auto", p: 1 }}>
+              <Typography variant="subtitle2" color="textSecondary">Terminals</Typography>
+              {terminalsPanel}
+            </Box>
+            <Box sx={{ flex: 1, border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "hidden" }}>
+              {editorPanel}
+            </Box>
+          </Grid>
+        </Grid>
+      )}
+
       <Dialog
         open={showRestartDialog}
         onClose={handleRestartDialogClose}
