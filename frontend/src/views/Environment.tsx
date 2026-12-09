@@ -55,7 +55,7 @@ const environmentConfigurationValidator = z.object({
         }),
         z.object({
           type: z.literal("Desktop"),
-          name: z.string(),
+          name: z.string(), // TODO: backend sends far more elements but types in frontend do not match?
         }),
         z.object({
           type: z.literal("DockerShell"),
@@ -67,7 +67,7 @@ const environmentConfigurationValidator = z.object({
   ),
   stepNames: z.array(z.string()),
   stepLabels: z.array(z.string()),
-  rootPath: z.string().default(""),
+  rootPath: z.string().default(""), // TODO: setting defaults here as backend might send undefined
   workspaceFolders: z.array(z.string()).default([]),
   useCollaboration: z.boolean().default(false),
   useLanguageClient: z.boolean().default(false),
@@ -140,7 +140,7 @@ function Environment(): JSX.Element {
   const { darkMode } = useOptionsStore();
   const [prevDarkMode, setPrevDarkMode] = useState<boolean>(darkMode);
   const [graphs, setGraphs] = useState<string[]>([]);
-  const [assignment, setAssignment] = useState<string>("");
+  const [assignment, setAssignment] = useState<string>(""); // TODO Das ist der Content des LabSheet
   const [instanceStatus, setInstanceStatus] = useState<string>("");
   const [environmentStatus, setEnvironmentStatus] = useState<string>("running");
   const [state, setState] = useState<EnvironmentState>({
@@ -486,6 +486,7 @@ function Environment(): JSX.Element {
   }
 
   useEffect(() => {
+    // TODO: offload into router loader
     loadEnvironmentConfig();
     loadAssignment();
     loadProviderInstanceStatus();
