@@ -1,7 +1,7 @@
 // The player's settings menu (Task 7b, #138, #211), opened from the main
 // menu and from the in-world menu. Synced settings: key bindings, hold or
-// toggle for sprint and crouch, mouse sensitivity, field of view, always day
-// and the minimap. Per device: view distance and graphics quality, which
+// toggle for sprint and crouch, mouse sensitivity, field of view, always day,
+// the minimap and its corner. Per device: view distance and graphics quality, which
 // apply the next time a world is entered.
 //
 // Rebinding: "Change" waits for the next key; Esc cancels, and a key that
@@ -30,6 +30,8 @@ import {
   FIELD_OF_VIEW_RANGE,
   KEY_ACTIONS,
   type KeyAction,
+  MINIMAP_CORNERS,
+  type MinimapCorner,
   MOUSE_SENSITIVITY_RANGE,
   type UserSettings,
   sameKey,
@@ -236,6 +238,26 @@ export default function SettingsDialog({
           {slider("fieldOfView", FIELD_OF_VIEW_RANGE)}
           {flag("alwaysDay")}
           {flag("minimap")}
+          <TextField
+            id="settings-minimap-corner"
+            select
+            label={t("settings.minimapCorner")}
+            value={draft.minimapCorner}
+            disabled={!draft.minimap}
+            onChange={(event) =>
+              setDraft({
+                ...draft,
+                minimapCorner: event.target.value as MinimapCorner,
+              })
+            }
+            slotProps={{ select: { native: true } }}
+          >
+            {MINIMAP_CORNERS.map((corner) => (
+              <option key={corner} value={corner}>
+                {t(`settings.corner.${corner}`)}
+              </option>
+            ))}
+          </TextField>
 
           <Divider />
           <Typography variant="subtitle2">{t("settings.device")}</Typography>

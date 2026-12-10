@@ -1321,6 +1321,7 @@ The settings menu of #138 with #211's hold or toggle. The GDD and spec name the 
 - **Store:** `updateProfile(userId, changes)` sets only the fields given (MongoDB `$set` with upsert), so saving the display name and saving the settings never overwrite each other. A profile may hold settings without a name: entering a world still asks for a name, and member lists show none for it.
 - **Dialog:** opens from **Settings** in the main menu and in the world menu. "Change" waits for the next key, Esc cancels; Reset restores every default, the device's included. The texts that name keys (click to play, the map button and help) show the bound keys.
 - **Lab sheet inside a world** (the author's choice, after the commit above): a **Lab sheet** button in the world menu instead of the corner button, so nothing covers the view while playing; the main menu keeps the corner button. The minimap moves up into the top-right corner it frees.
+- **Minimap corner** (the author's choice): a synced setting `minimapCorner`, one of the four corners, top right by default; a stored record without it reads as top right. Picked in the settings dialog (disabled while the minimap is off), 12 px from both edges. The world menu stops short of a top-right minimap; a top-left one moves below the menu while the menu shows (the menu's height is measured) and returns to the corner while playing. A world server older than this change drops the field when saving, so the corner comes back as top right until it is restarted.
 
 ## Where things stand (end of 2026-12-10)
 

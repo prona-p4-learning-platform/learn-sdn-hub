@@ -1,9 +1,9 @@
 // The settings a player keeps across devices (#138, Stage 2 Task 7b), stored
 // in their profile and sent with GetProfile and SaveSettings: key bindings,
 // hold or toggle for sprint and crouch (#211), mouse sensitivity, field of
-// view, always day (#102) and the minimap (#106). View distance and graphics
-// quality depend on the GPU and stay on the device (the frontend's
-// settings/settings.ts).
+// view, always day (#102), the minimap (#106) and the corner it sits in.
+// View distance and graphics quality depend on the GPU and stay on the
+// device (the frontend's settings/settings.ts).
 //
 // One key per action, a KeyboardEvent.code, so the keyboard layout does not
 // matter; the two sides of Shift and Control count as one key. The field of
@@ -28,6 +28,15 @@ export const KEY_ACTIONS = [
 export type KeyAction = (typeof KEY_ACTIONS)[number];
 export type HoldMode = "hold" | "toggle";
 
+export const MINIMAP_CORNERS = [
+  "top-left",
+  "top-right",
+  "bottom-left",
+  "bottom-right",
+] as const;
+
+export type MinimapCorner = (typeof MINIMAP_CORNERS)[number];
+
 export interface UserSettings {
   keys: Record<KeyAction, string>;
   sprint: HoldMode;
@@ -36,6 +45,7 @@ export interface UserSettings {
   fieldOfView: number; // horizontal, degrees
   alwaysDay: boolean;
   minimap: boolean;
+  minimapCorner: MinimapCorner;
 }
 
 export const MOUSE_SENSITIVITY_RANGE = { min: 1, max: 100 } as const;
@@ -59,6 +69,7 @@ export const DEFAULT_USER_SETTINGS: Readonly<UserSettings> = Object.freeze({
   fieldOfView: 90,
   alwaysDay: false,
   minimap: true,
+  minimapCorner: "top-right",
 });
 
 const KEY_CODE = /^[A-Za-z0-9]{1,32}$/;
@@ -97,8 +108,15 @@ export function userSettings(value: unknown): UserSettings | null {
   if (!keys) return null;
   const settings: UserSettings = { ...DEFAULT_USER_SETTINGS, keys };
 
-  const { sprint, crouch, mouseSensitivity, fieldOfView, alwaysDay, minimap } =
-    value;
+  const {
+    sprint,
+    crouch,
+    mouseSensitivity,
+    fieldOfView,
+    alwaysDay,
+    minimap,
+    minimapCorner,
+  } = value;
   if (sprint !== undefined) {
     if (!isHoldMode(sprint)) return null;
     settings.sprint = sprint;
@@ -124,6 +142,11 @@ export function userSettings(value: unknown): UserSettings | null {
   if (minimap !== undefined) {
     if (typeof minimap !== "boolean") return null;
     settings.minimap = minimap;
+  }
+  if (minimapCorner !== undefined) {
+    const corner = MINIMAP_CORNERS.find((c) => c === minimapCorner);
+    if (!corner) return null;
+    settings.minimapCorner = corner;
   }
   return settings;
 }

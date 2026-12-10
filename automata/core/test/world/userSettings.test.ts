@@ -2,6 +2,7 @@ import {
   DEFAULT_USER_SETTINGS,
   FIELD_OF_VIEW_RANGE,
   KEY_ACTIONS,
+  MINIMAP_CORNERS,
   MOUSE_SENSITIVITY_RANGE,
   sameKey,
   userSettings,
@@ -34,7 +35,22 @@ describe("user settings (#138, #211)", () => {
       fieldOfView: 90,
       alwaysDay: false,
       minimap: true,
+      minimapCorner: "top-right",
     });
+  });
+
+  it("puts the minimap in any of the four corners", () => {
+    expect(MINIMAP_CORNERS).toEqual([
+      "top-left",
+      "top-right",
+      "bottom-left",
+      "bottom-right",
+    ]);
+    for (const corner of MINIMAP_CORNERS) {
+      expect(userSettings({ minimapCorner: corner })?.minimapCorner).toBe(
+        corner,
+      );
+    }
   });
 
   it("accepts the defaults and gives a fresh copy", () => {
@@ -93,6 +109,7 @@ describe("user settings (#138, #211)", () => {
     ["an unknown hold mode", { sprint: "press" }],
     ["always day not a boolean", { alwaysDay: "yes" }],
     ["minimap not a boolean", { minimap: 1 }],
+    ["an unknown minimap corner", { minimapCorner: "centre" }],
   ])("refuses %s", (_name, value) => {
     expect(userSettings(value)).toBeNull();
   });

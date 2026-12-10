@@ -312,6 +312,11 @@ const ui = {
   "settings.fieldOfView": "Field of view (degrees across)",
   "settings.alwaysDay": "Always day",
   "settings.minimap": "Show the minimap",
+  "settings.minimapCorner": "Minimap corner",
+  "settings.corner.top-left": "Top left",
+  "settings.corner.top-right": "Top right",
+  "settings.corner.bottom-left": "Bottom left",
+  "settings.corner.bottom-right": "Bottom right",
   "settings.device": "On this device",
   "settings.deviceNote":
     "View distance and graphics quality are kept on this device and apply the next time you enter a world.",

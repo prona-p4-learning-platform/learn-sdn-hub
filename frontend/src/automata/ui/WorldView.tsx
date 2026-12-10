@@ -51,7 +51,7 @@ import { t } from "../i18n/t";
 import type { LobbyClient } from "../net/lobby";
 import type { MapState } from "../world/mapState";
 import MapOverlay from "./MapOverlay";
-import Minimap from "./Minimap";
+import Minimap, { MINIMAP_PIXELS } from "./Minimap";
 import { type DeviceSettings, keyName, qualityOf } from "../settings/settings";
 import NoWebGpu from "./NoWebGpu";
 import WorldMenu from "./WorldMenu";
@@ -147,6 +147,10 @@ export default function WorldView({
   const [loading, setLoading] = useState(true);
   const [tiles, setTiles] = useState<MapTiles | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
+  // the world menu's height while it shows (0 while hidden), which a
+  // top-left minimap moves below
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuHeight, setMenuHeight] = useState(0);
   // the device settings as they were on entering (they apply per entry)
   const [entryDevice] = useState(device);
   const settingsRef = useRef(settings);
@@ -156,6 +160,14 @@ export default function WorldView({
     settingsRef.current = settings;
     controlsRef.current?.configure(settings);
   }, [settings]);
+
+  useEffect(() => {
+    const menu = menuRef.current;
+    if (!menu || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setMenuHeight(menu.offsetHeight));
+    observer.observe(menu);
+    return () => observer.disconnect();
+  }, []);
 
   const openMap = useCallback(() => {
     if (document.pointerLockElement) document.exitPointerLock();
@@ -518,6 +530,8 @@ export default function WorldView({
           state={map}
           tiles={tiles}
           shown={settings.minimap && !mapOpen}
+          corner={settings.minimapCorner}
+          menuHeight={locked || mapOpen ? 0 : menuHeight}
         />
       )}
       {loading && !gpuError && (
@@ -559,11 +573,17 @@ export default function WorldView({
           shown while the mouse is free (#195), when it reads the caller's
           role again (#201) */}
       <Box
+        ref={menuRef}
         sx={{
           position: "absolute",
           top: 12,
           left: 12,
-          right: 12,
+          // clear of a minimap in the top-right corner; a top-left one moves
+          // below the menu instead
+          right:
+            settings.minimap && settings.minimapCorner === "top-right"
+              ? MINIMAP_PIXELS + 24
+              : 12,
           display: locked || mapOpen ? "none" : "block",
         }}
       >

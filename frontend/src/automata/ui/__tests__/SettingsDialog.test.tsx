@@ -150,8 +150,28 @@ describe("SettingsDialog", () => {
     expect(device).toEqual({ viewDistance: 768, quality: "low" });
   });
 
+  it("sends the minimap corner, which needs the minimap on", () => {
+    const { onSave } = renderDialog();
+    const corner = screen.getByLabelText(t("settings.minimapCorner"));
+    fireEvent.change(corner, { target: { value: "bottom-left" } });
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: t("settings.minimap") }),
+    );
+    expect((corner as HTMLSelectElement).disabled).toBe(true);
+    save();
+    expect(onSave.mock.calls[0][0]).toMatchObject({
+      minimap: false,
+      minimapCorner: "bottom-left",
+    });
+  });
+
   it("resets to the defaults", () => {
-    const changed = { ...defaults(), fieldOfView: 100, alwaysDay: true };
+    const changed = {
+      ...defaults(),
+      fieldOfView: 100,
+      alwaysDay: true,
+      minimapCorner: "bottom-left" as const,
+    };
     const { onSave } = renderDialog({ settings: changed });
     fireEvent.click(screen.getByRole("button", { name: t("settings.reset") }));
     save();
