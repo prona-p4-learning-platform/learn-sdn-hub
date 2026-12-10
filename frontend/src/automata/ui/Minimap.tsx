@@ -49,7 +49,7 @@ export default function Minimap({
       aria-label={t("world.minimap.label")}
       sx={{
         position: "absolute",
-        top: 60, // below the lab sheet button
+        top: 12,
         right: 12,
         width: MINIMAP_PIXELS,
         height: MINIMAP_PIXELS,

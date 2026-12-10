@@ -66,8 +66,9 @@ function Game(): JSX.Element {
           isPlatformAdmin={isPlatformAdmin}
           settings={settings.synced}
           device={settings.device}
-          paused={settingsOpen}
+          paused={settingsOpen || labSheetOpen}
           onOpenSettings={() => setSettingsOpen(true)}
+          onOpenLabSheet={() => setLabSheetOpen(true)}
           onMinimapShown={(minimap) =>
             void settings.save({ ...settings.synced, minimap }, settings.device)
           }
@@ -115,14 +116,18 @@ function Game(): JSX.Element {
         </Stack>
       )}
 
-      <Button
-        variant="contained"
-        color="inherit"
-        onClick={() => setLabSheetOpen(true)}
-        sx={{ position: "absolute", top: 12, right: 12 }}
-      >
-        {t("menu.labSheet")}
-      </Button>
+      {/* inside a world the lab sheet opens from the world menu (after Esc),
+          so no button shows while playing */}
+      {!inWorld && (
+        <Button
+          variant="contained"
+          color="inherit"
+          onClick={() => setLabSheetOpen(true)}
+          sx={{ position: "absolute", top: 12, right: 12 }}
+        >
+          {t("menu.labSheet")}
+        </Button>
+      )}
 
       <DisplayNameDialog
         open={ready && (nameDialogOpen || session.displayNameRequired)}

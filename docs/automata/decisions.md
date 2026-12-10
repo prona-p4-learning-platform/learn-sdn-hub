@@ -1320,6 +1320,7 @@ The settings menu of #138 with #211's hold or toggle. The GDD and spec name the 
 - **Wire** (protocol version 2, still open in Stage 2): lobby requests `GetProfile` (0x25), answered with `{displayName?, settings}` (the defaults if nothing is stored), and `SaveSettings` (0x26) with the complete settings. The client reads the profile on every connect; the display-name dialog now suggests the stored name. A refused save keeps the previous settings and shows the reason.
 - **Store:** `updateProfile(userId, changes)` sets only the fields given (MongoDB `$set` with upsert), so saving the display name and saving the settings never overwrite each other. A profile may hold settings without a name: entering a world still asks for a name, and member lists show none for it.
 - **Dialog:** opens from **Settings** in the main menu and in the world menu. "Change" waits for the next key, Esc cancels; Reset restores every default, the device's included. The texts that name keys (click to play, the map button and help) show the bound keys.
+- **Lab sheet inside a world** (the author's choice, after the commit above): a **Lab sheet** button in the world menu instead of the corner button, so nothing covers the view while playing; the main menu keeps the corner button. The minimap moves up into the top-right corner it frees.
 
 ## Where things stand (end of 2026-12-10)
 

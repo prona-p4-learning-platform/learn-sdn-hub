@@ -110,9 +110,11 @@ interface WorldViewProps {
   isPlatformAdmin: boolean;
   settings: UserSettings;
   device: DeviceSettings;
-  // true while a dialog over the world (the settings) takes the keys
+  // true while a dialog over the world (the settings or the lab sheet)
+  // takes the keys
   paused: boolean;
   onOpenSettings: () => void;
+  onOpenLabSheet: () => void;
   onMinimapShown: (shown: boolean) => void;
   onLeave: () => void;
 }
@@ -133,6 +135,7 @@ export default function WorldView({
   device,
   paused,
   onOpenSettings,
+  onOpenLabSheet,
   onMinimapShown,
   onLeave,
 }: WorldViewProps): JSX.Element {
@@ -560,7 +563,7 @@ export default function WorldView({
           position: "absolute",
           top: 12,
           left: 12,
-          right: 160, // the lab sheet button
+          right: 12,
           display: locked || mapOpen ? "none" : "block",
         }}
       >
@@ -576,6 +579,7 @@ export default function WorldView({
           minimapShown={settings.minimap}
           onMinimapShown={onMinimapShown}
           onOpenSettings={onOpenSettings}
+          onOpenLabSheet={onOpenLabSheet}
         />
       </Box>
       {mapOpen && !gpuError && (

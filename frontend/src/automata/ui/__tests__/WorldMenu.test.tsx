@@ -28,6 +28,7 @@ function renderMenu(
   const onOpenMap = vi.fn();
   const onMinimapShown = vi.fn();
   const onOpenSettings = vi.fn();
+  const onOpenLabSheet = vi.fn();
   const menu = (shown: boolean) => (
     <WorldMenu
       lobby={lobby}
@@ -41,16 +42,25 @@ function renderMenu(
       minimapShown
       onMinimapShown={onMinimapShown}
       onOpenSettings={onOpenSettings}
+      onOpenLabSheet={onOpenLabSheet}
     />
   );
   const { rerender } = render(menu(true));
   // capturing (false) and freeing (true) the mouse
   const show = (shown: boolean) => rerender(menu(shown));
-  return { onLeave, show, onOpenMap, onMinimapShown, onOpenSettings };
+  return {
+    onLeave,
+    show,
+    onOpenMap,
+    onMinimapShown,
+    onOpenSettings,
+    onOpenLabSheet,
+  };
 }
 
 // the moderation buttons once the caller's role is known (Return to spawn,
-// the map and the settings are always there, and have their own tests)
+// the map, the settings and the lab sheet are always there, and have their
+// own tests)
 function moderation(): string[] {
   return screen
     .getAllByRole("button")
@@ -59,7 +69,8 @@ function moderation(): string[] {
       (name) =>
         name !== t("world.returnToSpawn") &&
         name !== MAP &&
-        name !== t("world.settings"),
+        name !== t("world.settings") &&
+        name !== t("menu.labSheet"),
     );
 }
 
@@ -155,6 +166,7 @@ describe("WorldMenu: moderation inside a world (#195)", () => {
       t("world.returnToSpawn"),
       MAP,
       t("world.settings"),
+      t("menu.labSheet"),
     ]);
   });
 });
@@ -211,6 +223,14 @@ describe("WorldMenu: settings (Task 7b)", () => {
     const { onOpenSettings } = renderMenu(lobbyAs("player"));
     fireEvent.click(screen.getByRole("button", { name: t("world.settings") }));
     expect(onOpenSettings).toHaveBeenCalled();
+  });
+});
+
+describe("WorldMenu: lab sheet", () => {
+  it("opens the lab sheet, which has no button while playing", () => {
+    const { onOpenLabSheet } = renderMenu(lobbyAs("player"));
+    fireEvent.click(screen.getByRole("button", { name: t("menu.labSheet") }));
+    expect(onOpenLabSheet).toHaveBeenCalled();
   });
 });
 

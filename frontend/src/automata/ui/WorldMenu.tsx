@@ -3,7 +3,8 @@
 // by role the same settings, members and invite code dialogs as the main
 // menu (#195), so owners and admins moderate without leaving. It also
 // opens the map, shows or hides the minimap (Task 7a; a synced setting since
-// Task 7b) and opens the player's settings (Task 7b).
+// Task 7b), opens the player's settings (Task 7b) and the lab sheet, which
+// has no button of its own inside a world, so none shows while playing.
 // The world server answers lobby requests during a stay; a kick, ban or
 // deletion from here sends the affected sessions to the menu (#187).
 
@@ -39,6 +40,7 @@ interface WorldMenuProps {
   minimapShown: boolean;
   onMinimapShown: (shown: boolean) => void;
   onOpenSettings: () => void;
+  onOpenLabSheet: () => void;
 }
 
 export const RETURN_WAIT_MS = 10_000; // the server's (#210)
@@ -57,6 +59,7 @@ export default function WorldMenu({
   minimapShown,
   onMinimapShown,
   onOpenSettings,
+  onOpenLabSheet,
 }: WorldMenuProps): JSX.Element {
   const [details, setDetails] = useState<WorldDetails | null>(null);
   const [open, setOpen] = useState<InWorldAction | null>(null);
@@ -139,6 +142,9 @@ export default function WorldMenu({
         </Button>
         <Button variant="contained" color="inherit" onClick={onOpenSettings}>
           {t("world.settings")}
+        </Button>
+        <Button variant="contained" color="inherit" onClick={onOpenLabSheet}>
+          {t("menu.labSheet")}
         </Button>
         {actions.map((action) => (
           <Button

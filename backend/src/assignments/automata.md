@@ -49,7 +49,8 @@ everyone sees only display names.
 | Open or close the map                  | M                        |
 | Release the mouse, show the world menu | Esc                      |
 
-These are the default keys; the settings change them (see below).
+These are the default keys; the settings change them (see below). Inside a
+world, this lab sheet opens from **Lab sheet** in the world menu.
 
 ## Map
 
