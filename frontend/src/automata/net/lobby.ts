@@ -8,6 +8,8 @@ import {
   type InviteEntry,
   type InvitesData,
   type MembersData,
+  type ProfileData,
+  type UserSettings,
   type Visibility,
   type WorldDetails,
   type WorldIdData,
@@ -18,6 +20,7 @@ import {
   inviteEntry,
   invitesData,
   membersData,
+  profileData,
   worldDetails,
   worldIdData,
 } from "@learn-sdn-hub/automata-core";
@@ -67,6 +70,9 @@ export interface LobbyClient {
   restoreWorld(worldId: string): Promise<Answer>;
   quitWorld(worldId: string): Promise<Answer>;
   setDisplayName(name: string): Promise<Answer>;
+  // the stored display name, if any, and the synced settings (Task 7b)
+  getProfile(): Promise<Answer<ProfileData>>;
+  saveSettings(settings: UserSettings): Promise<Answer>;
 }
 
 export interface Requester {
@@ -152,5 +158,7 @@ export function createLobbyClient(connection: Requester): LobbyClient {
     restoreWorld: (worldId) => send({ type: "RestoreWorld", worldId }),
     quitWorld: (worldId) => send({ type: "QuitWorld", worldId }),
     setDisplayName: (name) => send({ type: "SetDisplayName", name }),
+    getProfile: () => withData({ type: "GetProfile" }, profileData),
+    saveSettings: (settings) => send({ type: "SaveSettings", settings }),
   };
 }

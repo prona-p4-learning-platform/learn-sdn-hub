@@ -11,6 +11,15 @@ import {
 } from "./math";
 
 export const EYE_HEIGHT = 1.6; // metres above the player's feet
+const MAX_FOV_Y = (120 * Math.PI) / 180;
+
+// the vertical field of view, radians, for a horizontal one in degrees (the
+// player's setting, Task 7b) at the view's aspect ratio; capped for very
+// tall views
+export function fovFromHorizontal(degrees: number, aspect: number): number {
+  const half = (degrees * Math.PI) / 360;
+  return Math.min(MAX_FOV_Y, 2 * Math.atan(Math.tan(half) / aspect));
+}
 
 export class Camera {
   x = 0;
@@ -20,7 +29,7 @@ export class Camera {
   pitch = 0;
 
   constructor(
-    readonly fovY = (70 * Math.PI) / 180,
+    public fovY = (70 * Math.PI) / 180, // vertical; see fovFromHorizontal
     readonly near = 0.1,
     readonly far = 2000,
   ) {}

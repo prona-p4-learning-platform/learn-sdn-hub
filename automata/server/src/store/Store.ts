@@ -1,6 +1,7 @@
 import type {
   BuildingLimits,
   ItemsOnDeath,
+  UserSettings,
   Visibility,
   WorldRole,
   WorldSettings,
@@ -73,11 +74,17 @@ export type WorldChanges = Partial<
   Omit<WorldRecord, "worldId" | "createdAt" | "settings" | "generatorVersion">
 >;
 
-// per user (#108)
+// per user: the display name (#108) and the synced settings (#138, Task
+// 7b). Either may be missing: a user can save settings before choosing a
+// name. Readers check both (isName, userSettings).
 export interface ProfileRecord {
   userId: string;
-  displayName: string;
+  displayName?: string;
+  settings?: UserSettings;
 }
+
+// the fields updateProfile sets; the others stay
+export type ProfileChanges = Partial<Omit<ProfileRecord, "userId">>;
 
 export interface Store {
   getWorld(worldId: string): Promise<WorldRecord | null>;
@@ -103,6 +110,9 @@ export interface Store {
   getProfiles(userIds: readonly string[]): Promise<ProfileRecord[]>;
   // inserts or replaces
   putProfile(profile: ProfileRecord): Promise<void>;
+  // sets the fields given, creating the profile if it is missing, so the
+  // display name and the settings never overwrite each other
+  updateProfile(userId: string, changes: ProfileChanges): Promise<void>;
 
   // a player in a world (#204); null before their first visit ends
   getPlayer(worldId: string, userId: string): Promise<PlayerRecord | null>;

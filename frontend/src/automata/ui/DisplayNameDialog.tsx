@@ -1,8 +1,7 @@
 // The display name (#108, #190): asked for at the first start, with the
 // username suggested, and changeable at any time. Other players only ever
-// see this name. The client cannot read the stored name yet (that comes
-// with the settings sync, #138), so it suggests the name saved in this
-// session or the username.
+// see this name. It suggests the name saved in this session, else the
+// stored one from GetProfile (Task 7b), else the username.
 
 import { useEffect, useState } from "react";
 import {

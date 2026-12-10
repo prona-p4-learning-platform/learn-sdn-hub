@@ -3,15 +3,23 @@
 // the other players as boxes with their display names, first-person
 // controls with movement predicted by core's physics and Move at 20 Hz
 // (spec section 11), and the map and minimap (Task 7a): M opens the map and
-// frees the mouse, M or Esc closes it. The renderer lives behind the canvas
-// ref and is never created in tests (jsdom has no WebGPU).
+// frees the mouse, M or Esc closes it. The player's settings (Task 7b) apply
+// at once through a ref read every frame (keys, mouse, field of view,
+// always day, minimap); the device's view distance and graphics quality are
+// read once per entry. The renderer lives behind the canvas ref and is
+// never created in tests (jsdom has no WebGPU).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Paper, Typography } from "@mui/material";
 
-import { type Welcome, createTerrain } from "@learn-sdn-hub/automata-core";
+import {
+  type UserSettings,
+  type Welcome,
+  createTerrain,
+  sameKey,
+} from "@learn-sdn-hub/automata-core";
 
-import { Camera } from "../render/camera";
+import { Camera, fovFromHorizontal } from "../render/camera";
 import { ChunkManager } from "../render/ChunkManager";
 import { FrameUniforms } from "../render/frameUniforms";
 import { frustumPlanes } from "../render/frustum";
@@ -44,13 +52,11 @@ import type { LobbyClient } from "../net/lobby";
 import type { MapState } from "../world/mapState";
 import MapOverlay from "./MapOverlay";
 import Minimap from "./Minimap";
-import { loadMinimapShown, saveMinimapShown } from "./minimapSetting";
+import { type DeviceSettings, keyName, qualityOf } from "../settings/settings";
 import NoWebGpu from "./NoWebGpu";
 import WorldMenu from "./WorldMenu";
 
 const MOVE_INTERVAL_MS = 50; // 20 Hz
-const VIEW_DISTANCE = 384; // metres; Task 7 makes it a setting
-const OBJECT_DISTANCE = 192;
 const LOADED_AROUND = 24; // metres around the player before play starts
 const STREAM_EVERY_FRAMES = 4;
 
@@ -102,6 +108,12 @@ interface WorldViewProps {
   welcome: Welcome;
   map: MapState; // fed by the session since Welcome
   isPlatformAdmin: boolean;
+  settings: UserSettings;
+  device: DeviceSettings;
+  // true while a dialog over the world (the settings) takes the keys
+  paused: boolean;
+  onOpenSettings: () => void;
+  onMinimapShown: (shown: boolean) => void;
   onLeave: () => void;
 }
 
@@ -117,6 +129,11 @@ export default function WorldView({
   welcome,
   map,
   isPlatformAdmin,
+  settings,
+  device,
+  paused,
+  onOpenSettings,
+  onMinimapShown,
   onLeave,
 }: WorldViewProps): JSX.Element {
   const { worldId } = welcome;
@@ -127,23 +144,30 @@ export default function WorldView({
   const [loading, setLoading] = useState(true);
   const [tiles, setTiles] = useState<MapTiles | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
-  const [minimapShown, setMinimapShown] = useState(loadMinimapShown);
+  // the device settings as they were on entering (they apply per entry)
+  const [entryDevice] = useState(device);
+  const settingsRef = useRef(settings);
+  const controlsRef = useRef<FirstPersonControls | null>(null);
+
+  useEffect(() => {
+    settingsRef.current = settings;
+    controlsRef.current?.configure(settings);
+  }, [settings]);
 
   const openMap = useCallback(() => {
     if (document.pointerLockElement) document.exitPointerLock();
     setMapOpen(true);
   }, []);
-  const showMinimap = useCallback((shown: boolean) => {
-    saveMinimapShown(shown);
-    setMinimapShown(shown);
-  }, []);
 
-  // M opens and closes the map, Esc closes it; not while typing
+  // the map key (M by default) opens and closes the map, Esc closes it;
+  // not while typing or while the settings are open
+  const mapKey = settings.keys.map;
   useEffect(() => {
+    if (paused) return;
     const keyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest("input, textarea, [contenteditable]")) return;
-      if (event.code === "KeyM" && !event.repeat) {
+      if (sameKey(event.code, mapKey) && !event.repeat) {
         if (mapOpen) setMapOpen(false);
         else openMap();
       } else if (event.code === "Escape" && mapOpen) {
@@ -152,7 +176,7 @@ export default function WorldView({
     };
     window.addEventListener("keydown", keyDown);
     return () => window.removeEventListener("keydown", keyDown);
-  }, [mapOpen, openMap]);
+  }, [mapOpen, openMap, mapKey, paused]);
 
   const addMarker = useCallback(
     async (x: number, z: number, label: string): Promise<AnswerCode> => {
@@ -207,8 +231,15 @@ export default function WorldView({
         return;
       }
 
-      const camera = new Camera((70 * Math.PI) / 180, 0.1, VIEW_DISTANCE + 256);
+      const viewDistance = entryDevice.viewDistance;
+      const quality = qualityOf(entryDevice.quality);
+      const camera = new Camera(
+        fovFromHorizontal(settingsRef.current.fieldOfView, 16 / 9),
+        0.1,
+        viewDistance + 256,
+      );
       const renderer = new Renderer(gpu);
+      renderer.renderScale = quality.renderScale;
       const frameUniforms = new FrameUniforms(device);
       const pool = new TerrainWorkerPool(
         welcome.settings,
@@ -224,8 +255,8 @@ export default function WorldView({
       const chunks = new ChunkManager(
         device,
         pool,
-        VIEW_DISTANCE,
-        OBJECT_DISTANCE,
+        viewDistance,
+        quality.objectDistance,
       );
       const terrainLayer = new TerrainLayer(
         device,
@@ -257,6 +288,8 @@ export default function WorldView({
         setLocked,
         isPlatformAdmin,
       );
+      controls.configure(settingsRef.current);
+      controlsRef.current = controls;
       controls.face(yawFromWire(welcome.yaw));
 
       // the same terrain as the workers' and the server's (spec section 9):
@@ -349,6 +382,10 @@ export default function WorldView({
         map.moveTo(movement.x, movement.z, controls.yaw);
 
         const aspect = frame.width / frame.height;
+        camera.fovY = fovFromHorizontal(
+          settingsRef.current.fieldOfView,
+          aspect,
+        );
         if (frameCount++ % STREAM_EVERY_FRAMES === 0) {
           chunks.update(
             camera.x,
@@ -367,12 +404,13 @@ export default function WorldView({
 
         const light = lightingAt(
           welcome.dayTimeMs + (performance.now() - welcomedAt) + dayOffsetMs,
+          settingsRef.current.alwaysDay,
         );
         frameUniforms.write(
           camera.viewProjection(aspect),
           light,
           camera,
-          VIEW_DISTANCE,
+          viewDistance,
         );
 
         // Move at 20 Hz, only when something changed
@@ -435,6 +473,7 @@ export default function WorldView({
 
       dispose = () => {
         offWorld();
+        controlsRef.current = null;
         controls.dispose();
         labels.destroy();
         renderer.destroy();
@@ -452,7 +491,14 @@ export default function WorldView({
       disposed = true;
       dispose?.();
     };
-  }, [connection, presence, welcome, map, isPlatformAdmin]);
+  }, [connection, presence, welcome, map, isPlatformAdmin, entryDevice]);
+
+  const keys = Object.fromEntries(
+    Object.entries(settings.keys).map(([action, code]) => [
+      action,
+      keyName(code),
+    ]),
+  );
 
   return (
     <Box sx={{ position: "absolute", inset: 0, overflow: "hidden" }}>
@@ -465,7 +511,11 @@ export default function WorldView({
         sx={{ position: "absolute", inset: 0, pointerEvents: "none" }}
       />
       {!gpuError && !loading && (
-        <Minimap state={map} tiles={tiles} shown={minimapShown && !mapOpen} />
+        <Minimap
+          state={map}
+          tiles={tiles}
+          shown={settings.minimap && !mapOpen}
+        />
       )}
       {loading && !gpuError && (
         <Paper
@@ -495,7 +545,10 @@ export default function WorldView({
           }}
         >
           <Typography>
-            {t(isPlatformAdmin ? "world.clickToPlayFly" : "world.clickToPlay")}
+            {t(
+              isPlatformAdmin ? "world.clickToPlayFly" : "world.clickToPlay",
+              keys,
+            )}
           </Typography>
         </Paper>
       )}
@@ -519,8 +572,10 @@ export default function WorldView({
           onLeave={onLeave}
           onReturnToSpawn={returnToSpawn}
           onOpenMap={openMap}
-          minimapShown={minimapShown}
-          onMinimapShown={showMinimap}
+          mapKey={keyName(mapKey)}
+          minimapShown={settings.minimap}
+          onMinimapShown={onMinimapShown}
+          onOpenSettings={onOpenSettings}
         />
       </Box>
       {mapOpen && !gpuError && (
@@ -530,6 +585,7 @@ export default function WorldView({
           onClose={() => setMapOpen(false)}
           onAddMarker={addMarker}
           onRemoveMarker={removeMarker}
+          mapKey={keyName(mapKey)}
         />
       )}
       {gpuError && (

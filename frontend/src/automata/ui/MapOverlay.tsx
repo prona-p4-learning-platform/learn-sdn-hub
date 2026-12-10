@@ -57,6 +57,7 @@ interface MapOverlayProps {
   // x and z in metres; resolve with the server's answer
   onAddMarker: (x: number, z: number, label: string) => Promise<AnswerCode>;
   onRemoveMarker: (markerId: number) => Promise<AnswerCode>;
+  mapKey?: string; // the bound key's name (Task 7b)
 }
 
 interface Placing {
@@ -70,6 +71,7 @@ export default function MapOverlay({
   onClose,
   onAddMarker,
   onRemoveMarker,
+  mapKey = "M",
 }: MapOverlayProps): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const markers = useSyncExternalStore(
@@ -245,7 +247,7 @@ export default function MapOverlay({
           </IconButton>
         </Stack>
         <Typography variant="body2" sx={{ mb: 1 }}>
-          {t("world.map.help")}
+          {t("world.map.help", { key: mapKey })}
         </Typography>
         <Stack direction="row" spacing={1} sx={{ mb: 1 }}>
           <Button size="small" variant="outlined" onClick={centre}>

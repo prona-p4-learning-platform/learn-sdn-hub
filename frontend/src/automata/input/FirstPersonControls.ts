@@ -4,8 +4,9 @@
 // and F toggles flying for platform admins (#212), where Space rises and C
 // sinks. Esc frees the mouse (the browser's own pointer-lock key). Keys are
 // read by their physical position (KeyboardEvent.code), so the layout does
-// not matter. Sprint and crouch are held until the settings menu adds
-// toggling (Task 7, #211); rebinding comes with it (#138).
+// not matter. The player's settings (Task 7b, #138, #211) rebind the keys,
+// make sprint and crouch toggle instead of hold, and set the mouse
+// sensitivity; configure() applies them at once.
 //
 // Mouse look reads raw movement where the browser offers it
 // (unadjustedMovement). Under pointer lock on Windows, browsers now and then
@@ -14,25 +15,28 @@
 // recent average is dropped, but never two in a row, so a real fast turn
 // after a stall still counts (2026-12-04 entry in docs/automata/decisions.md).
 
+import {
+  DEFAULT_USER_SETTINGS,
+  type HoldMode,
+  type KeyAction,
+  type UserSettings,
+  sameKey,
+} from "@learn-sdn-hub/automata-core";
+
 import type { WantedMove } from "../world/movement";
 
-const MOUSE_SENSITIVITY = 0.0025; // radians per pixel
+// radians per pixel at sensitivity 50, the middle of 1-100
+const BASE_SENSITIVITY = 0.0025;
 const MAX_PITCH = (89 * Math.PI) / 180;
 export const SPIKE_MIN_PX = 150;
 export const SPIKE_FACTOR = 8;
 const RECENT_WEIGHT = 0.2; // of each move in the recent average
 const RECENT_MS = 100; // the average fades over this time while still
 
-export const KEYS = {
-  forward: "KeyW",
-  back: "KeyS",
-  left: "KeyA",
-  right: "KeyD",
-  sprint: ["ShiftLeft", "ShiftRight"],
-  jump: "Space",
-  crouch: "KeyC",
-  fly: "KeyF",
-} as const;
+export type ControlSettings = Pick<
+  UserSettings,
+  "keys" | "sprint" | "crouch" | "mouseSensitivity"
+>;
 
 export class FirstPersonControls {
   yaw = 0; // compass heading
@@ -40,6 +44,13 @@ export class FirstPersonControls {
   flying = false;
 
   private readonly pressed = new Set<string>();
+  private keys: Record<KeyAction, string> = { ...DEFAULT_USER_SETTINGS.keys };
+  private sprintMode: HoldMode = DEFAULT_USER_SETTINGS.sprint;
+  private crouchMode: HoldMode = DEFAULT_USER_SETTINGS.crouch;
+  private sensitivity = BASE_SENSITIVITY;
+  // sprint and crouch switched on in toggle mode
+  private sprintOn = false;
+  private crouchOn = false;
   // the size of recent mouse moves in pixels, and when the last one came
   private recentMove = 0;
   private lastMoveAt = 0;
@@ -62,6 +73,15 @@ export class FirstPersonControls {
     return document.pointerLockElement === this.element;
   }
 
+  configure(settings: ControlSettings): void {
+    this.keys = { ...settings.keys };
+    if (settings.sprint !== this.sprintMode) this.sprintOn = false;
+    if (settings.crouch !== this.crouchMode) this.crouchOn = false;
+    this.sprintMode = settings.sprint;
+    this.crouchMode = settings.crouch;
+    this.sensitivity = (BASE_SENSITIVITY * settings.mouseSensitivity) / 50;
+  }
+
   face(yaw: number): void {
     this.yaw = yaw;
     this.pitch = 0;
@@ -69,17 +89,19 @@ export class FirstPersonControls {
 
   // what the keys held ask for now
   wanted(): WantedMove {
-    const held = (code: string) => this.pressed.has(code);
+    const held = (action: KeyAction) => this.held(action);
+    const crouchKey = held("crouch");
     return {
-      ahead: (held(KEYS.forward) ? 1 : 0) - (held(KEYS.back) ? 1 : 0),
-      right: (held(KEYS.right) ? 1 : 0) - (held(KEYS.left) ? 1 : 0),
+      ahead: (held("forward") ? 1 : 0) - (held("back") ? 1 : 0),
+      right: (held("right") ? 1 : 0) - (held("left") ? 1 : 0),
       yaw: this.yaw,
-      sprint: KEYS.sprint.some(held),
-      crouch: held(KEYS.crouch),
-      jump: held(KEYS.jump),
+      sprint: this.sprintMode === "toggle" ? this.sprintOn : held("sprint"),
+      crouch: this.crouchMode === "toggle" ? this.crouchOn : crouchKey,
+      jump: held("jump"),
       fly: this.flying,
-      rise: this.flying && held(KEYS.jump),
-      sink: this.flying && held(KEYS.crouch),
+      rise: this.flying && held("jump"),
+      // flying sinks while the crouch key is held, toggle or not
+      sink: this.flying && crouchKey,
     };
   }
 
@@ -108,8 +130,18 @@ export class FirstPersonControls {
       .catch(() => {});
   };
 
+  private held(action: KeyAction): boolean {
+    const key = this.keys[action];
+    for (const code of this.pressed) if (sameKey(code, key)) return true;
+    return false;
+  }
+
+  private is(code: string, action: KeyAction): boolean {
+    return sameKey(code, this.keys[action]);
+  }
+
   private readonly lockChanged = (): void => {
-    if (!this.locked) this.pressed.clear();
+    if (!this.locked) this.release();
     this.recentMove = 0;
     this.droppedLast = false;
     this.onLockChange(this.locked);
@@ -134,20 +166,22 @@ export class FirstPersonControls {
 
     const turn = 2 * Math.PI;
     this.yaw =
-      (((this.yaw + event.movementX * MOUSE_SENSITIVITY) % turn) + turn) % turn;
+      (((this.yaw + event.movementX * this.sensitivity) % turn) + turn) % turn;
     this.pitch = Math.max(
       -MAX_PITCH,
-      Math.min(MAX_PITCH, this.pitch - event.movementY * MOUSE_SENSITIVITY),
+      Math.min(MAX_PITCH, this.pitch - event.movementY * this.sensitivity),
     );
   };
 
   private readonly keyDown = (event: KeyboardEvent): void => {
     if (!this.locked) return;
-    if (event.code === KEYS.fly && !event.repeat && this.canFly) {
-      this.flying = !this.flying;
+    if (!event.repeat) {
+      if (this.is(event.code, "fly") && this.canFly) this.flying = !this.flying;
+      if (this.is(event.code, "sprint")) this.sprintOn = !this.sprintOn;
+      if (this.is(event.code, "crouch")) this.crouchOn = !this.crouchOn;
     }
     // Space would scroll the page behind the canvas
-    if (event.code === KEYS.jump) event.preventDefault();
+    if (this.is(event.code, "jump")) event.preventDefault();
     this.pressed.add(event.code);
   };
 
@@ -155,7 +189,10 @@ export class FirstPersonControls {
     this.pressed.delete(event.code);
   };
 
+  // a toggled sprint or crouch ends with the lock, like a held key
   private readonly release = (): void => {
     this.pressed.clear();
+    this.sprintOn = false;
+    this.crouchOn = false;
   };
 }

@@ -11,6 +11,15 @@ import {
   isServerMessage,
 } from "../../src/protocol";
 import { encodeUtf8 } from "../../src/util/utf8";
+import { DEFAULT_USER_SETTINGS } from "../../src/world/userSettings";
+
+const savedSettings = {
+  ...DEFAULT_USER_SETTINGS,
+  keys: { ...DEFAULT_USER_SETTINGS.keys, forward: "KeyI" },
+  sprint: "toggle" as const,
+  fieldOfView: 100,
+  alwaysDay: true,
+};
 
 const examples: ControlMessage[] = [
   { type: "Hello", protocolVersion: 1 },
@@ -132,6 +141,8 @@ const examples: ControlMessage[] = [
     label: "Höhle 2",
   },
   { type: "RemoveMapMarker", requestId: 27, markerId: 3 },
+  { type: "GetProfile", requestId: 28 },
+  { type: "SaveSettings", requestId: 29, settings: savedSettings },
   {
     type: "MapMarkers",
     markers: [
@@ -543,6 +554,31 @@ describe("control messages", () => {
         expect(sides).toContain(true);
       }
     });
+  });
+});
+
+describe("settings messages (Task 7b)", () => {
+  it("fills missing settings with their defaults", () => {
+    expect(check("SaveSettings", { requestId: 1, settings: {} })).toEqual({
+      type: "SaveSettings",
+      requestId: 1,
+      settings: DEFAULT_USER_SETTINGS,
+    });
+  });
+
+  it("refuses settings out of range or with a key used twice", () => {
+    const save = (settings: unknown) =>
+      check("SaveSettings", { requestId: 1, settings });
+    expect(save({ fieldOfView: 120 })).toBeNull();
+    expect(save({ mouseSensitivity: 0 })).toBeNull();
+    expect(save({ keys: { jump: "KeyW" } })).toBeNull();
+  });
+
+  it("are requests from the client", () => {
+    expect(isClientMessage({ type: "GetProfile", requestId: 1 })).toBe(true);
+    expect(isServerMessage({ type: "GetProfile", requestId: 1 })).toBe(false);
+    expect(Tag.GetProfile).toBe(0x25);
+    expect(Tag.SaveSettings).toBe(0x26);
   });
 });
 

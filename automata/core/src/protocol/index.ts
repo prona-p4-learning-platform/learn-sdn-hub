@@ -53,6 +53,8 @@ const fromClient: ReadonlySet<MessageType> = new Set<MessageType>([
   "SetDisplayName",
   "QuitWorld",
   "GetWorld",
+  "GetProfile",
+  "SaveSettings",
   "ReturnToSpawn",
   "AddMapMarker",
   "RemoveMapMarker",

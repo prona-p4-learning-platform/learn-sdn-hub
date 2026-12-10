@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_USER_SETTINGS } from "@learn-sdn-hub/automata-core";
 
 import { FirstPersonControls } from "../FirstPersonControls";
 
@@ -143,6 +144,62 @@ describe("FirstPersonControls", () => {
     expect(fps.yaw).toBe(0);
     move(1000, 0, 32);
     expect(fps.yaw).toBeCloseTo(1000 * 0.0025);
+  });
+
+  describe("the player's settings (Task 7b, #138, #211)", () => {
+    const settings = (changes: Partial<typeof DEFAULT_USER_SETTINGS> = {}) => ({
+      ...DEFAULT_USER_SETTINGS,
+      keys: { ...DEFAULT_USER_SETTINGS.keys },
+      ...changes,
+    });
+
+    it("moves with a rebound key and no longer with the old one", () => {
+      const fps = locked();
+      const rebound = settings();
+      rebound.keys.forward = "KeyI";
+      fps.configure(rebound);
+      hold("KeyW");
+      expect(fps.wanted().ahead).toBe(0);
+      hold("KeyI");
+      expect(fps.wanted().ahead).toBe(1);
+    });
+
+    it("sprints with either Shift", () => {
+      const fps = locked();
+      hold("ShiftRight");
+      expect(fps.wanted().sprint).toBe(true);
+    });
+
+    it("toggles sprint and crouch when set to toggle", () => {
+      const fps = locked();
+      fps.configure(settings({ sprint: "toggle", crouch: "toggle" }));
+      hold("ShiftLeft");
+      release("ShiftLeft");
+      hold("KeyC");
+      release("KeyC");
+      expect(fps.wanted()).toEqual(
+        expect.objectContaining({ sprint: true, crouch: true }),
+      );
+      hold("ShiftLeft"); // a second press turns it off
+      expect(fps.wanted().sprint).toBe(false);
+    });
+
+    it("ignores the key repeat when toggling", () => {
+      const fps = locked();
+      fps.configure(settings({ crouch: "toggle" }));
+      hold("KeyC");
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { code: "KeyC", repeat: true }),
+      );
+      expect(fps.wanted().crouch).toBe(true);
+    });
+
+    it("turns twice as fast at sensitivity 100", () => {
+      const fps = locked();
+      fps.configure(settings({ mouseSensitivity: 100 }));
+      move(100);
+      expect(fps.yaw).toBeCloseTo(100 * 0.005);
+    });
   });
 
   describe("capturing the mouse", () => {

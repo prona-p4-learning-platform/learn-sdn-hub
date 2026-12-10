@@ -2,7 +2,8 @@
 // the world, return to the spawn after 10 s of standing still (#210), and
 // by role the same settings, members and invite code dialogs as the main
 // menu (#195), so owners and admins moderate without leaving. It also
-// opens the map and shows or hides the minimap (Task 7a).
+// opens the map, shows or hides the minimap (Task 7a; a synced setting since
+// Task 7b) and opens the player's settings (Task 7b).
 // The world server answers lobby requests during a stay; a kick, ban or
 // deletion from here sends the affected sessions to the menu (#187).
 
@@ -34,8 +35,10 @@ interface WorldMenuProps {
   // ReturnToSpawn; resolves with the server's answer (ok after 10 s still)
   onReturnToSpawn: () => Promise<AnswerCode>;
   onOpenMap: () => void;
+  mapKey: string; // the bound key's name, for the button
   minimapShown: boolean;
   onMinimapShown: (shown: boolean) => void;
+  onOpenSettings: () => void;
 }
 
 export const RETURN_WAIT_MS = 10_000; // the server's (#210)
@@ -50,8 +53,10 @@ export default function WorldMenu({
   onLeave,
   onReturnToSpawn,
   onOpenMap,
+  mapKey,
   minimapShown,
   onMinimapShown,
+  onOpenSettings,
 }: WorldMenuProps): JSX.Element {
   const [details, setDetails] = useState<WorldDetails | null>(null);
   const [open, setOpen] = useState<InWorldAction | null>(null);
@@ -130,7 +135,10 @@ export default function WorldMenu({
           {t("world.returnToSpawn")}
         </Button>
         <Button variant="contained" color="inherit" onClick={onOpenMap}>
-          {t("world.map.open")}
+          {t("world.map.open", { key: mapKey })}
+        </Button>
+        <Button variant="contained" color="inherit" onClick={onOpenSettings}>
+          {t("world.settings")}
         </Button>
         {actions.map((action) => (
           <Button

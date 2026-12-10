@@ -50,14 +50,18 @@ export function configureCanvas(
   return { device, context, format, canvas };
 }
 
-export function syncCanvasSize(gpu: GpuContext): boolean {
+// scale: canvas pixels per CSS pixel (the graphics quality, Task 7b)
+export function syncCanvasSize(
+  gpu: GpuContext,
+  scale = window.devicePixelRatio,
+): boolean {
   const { canvas, device } = gpu;
   const maxSize = device.limits.maxTextureDimension2D;
   const clamp = (value: number) => Math.max(1, Math.min(value, maxSize));
 
   const rect = canvas.getBoundingClientRect();
-  const width = clamp(Math.round(rect.width * window.devicePixelRatio));
-  const height = clamp(Math.round(rect.height * window.devicePixelRatio));
+  const width = clamp(Math.round(rect.width * scale));
+  const height = clamp(Math.round(rect.height * scale));
 
   if (canvas.width === width && canvas.height === height) return false;
   canvas.width = width;

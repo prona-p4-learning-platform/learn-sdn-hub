@@ -2,6 +2,7 @@ import {
   type WorldDetails,
   type WorldSummary,
   DEFAULT_BUILDING_LIMITS,
+  DEFAULT_USER_SETTINGS,
 } from "@learn-sdn-hub/automata-core";
 import { type Mock, vi } from "vitest";
 
@@ -46,6 +47,16 @@ export function fakeLobby(): FakeLobby {
     restoreWorld: ok(),
     quitWorld: ok(),
     setDisplayName: ok(),
+    getProfile: vi.fn().mockResolvedValue({
+      code: "ok",
+      data: {
+        settings: {
+          ...DEFAULT_USER_SETTINGS,
+          keys: { ...DEFAULT_USER_SETTINGS.keys },
+        },
+      },
+    }),
+    saveSettings: ok(),
   };
 }
 

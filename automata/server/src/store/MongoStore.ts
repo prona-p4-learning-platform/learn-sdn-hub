@@ -2,6 +2,7 @@ import { Binary, type Collection, MongoClient } from "mongodb";
 
 import {
   type PlayerRecord,
+  type ProfileChanges,
   type ProfileRecord,
   type Store,
   type WorldChanges,
@@ -21,6 +22,10 @@ type PlayerDocument = Omit<PlayerRecord, "explored"> & { explored?: Binary };
 
 function toWorld({ _id, ...rest }: WorldDocument): WorldRecord {
   return { worldId: _id, ...rest };
+}
+
+function toProfile({ _id, ...rest }: ProfileDocument): ProfileRecord {
+  return { userId: _id, ...rest };
 }
 
 export class MongoStore implements Store {
@@ -104,9 +109,7 @@ export class MongoStore implements Store {
 
   async getProfile(userId: string): Promise<ProfileRecord | null> {
     const document = await this.profiles.findOne({ _id: userId });
-    return document
-      ? { userId: document._id, displayName: document.displayName }
-      : null;
+    return document ? toProfile(document) : null;
   }
 
   async getProfiles(userIds: readonly string[]): Promise<ProfileRecord[]> {
@@ -114,14 +117,22 @@ export class MongoStore implements Store {
     const documents = await this.profiles
       .find({ _id: { $in: [...new Set(userIds)] } })
       .toArray();
-    return documents.map((document) => ({
-      userId: document._id,
-      displayName: document.displayName,
-    }));
+    return documents.map(toProfile);
   }
 
   async putProfile({ userId, ...rest }: ProfileRecord): Promise<void> {
     await this.profiles.replaceOne({ _id: userId }, rest, { upsert: true });
+  }
+
+  async updateProfile(userId: string, changes: ProfileChanges): Promise<void> {
+    const defined = Object.fromEntries(
+      Object.entries(changes).filter(([, value]) => value !== undefined),
+    );
+    await this.profiles.updateOne(
+      { _id: userId },
+      { $set: defined },
+      { upsert: true },
+    );
   }
 
   async getPlayer(

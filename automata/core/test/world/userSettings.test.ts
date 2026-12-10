@@ -1,0 +1,111 @@
+import {
+  DEFAULT_USER_SETTINGS,
+  FIELD_OF_VIEW_RANGE,
+  KEY_ACTIONS,
+  MOUSE_SENSITIVITY_RANGE,
+  sameKey,
+  userSettings,
+} from "../../src/world/userSettings";
+
+describe("user settings (#138, #211)", () => {
+  it("has a default key for every action, each a different key", () => {
+    const keys = KEY_ACTIONS.map(
+      (action) => DEFAULT_USER_SETTINGS.keys[action],
+    );
+    expect(keys).toEqual([
+      "KeyW",
+      "KeyS",
+      "KeyA",
+      "KeyD",
+      "Space",
+      "ShiftLeft",
+      "KeyC",
+      "KeyF",
+      "KeyM",
+    ]);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("holds sprint and crouch by default, with the minimap on", () => {
+    expect(DEFAULT_USER_SETTINGS).toMatchObject({
+      sprint: "hold",
+      crouch: "hold",
+      mouseSensitivity: 50,
+      fieldOfView: 90,
+      alwaysDay: false,
+      minimap: true,
+    });
+  });
+
+  it("accepts the defaults and gives a fresh copy", () => {
+    const settings = userSettings(DEFAULT_USER_SETTINGS);
+    expect(settings).toEqual(DEFAULT_USER_SETTINGS);
+    expect(settings).not.toBe(DEFAULT_USER_SETTINGS);
+    expect(settings?.keys).not.toBe(DEFAULT_USER_SETTINGS.keys);
+  });
+
+  it("fills missing fields and actions with their defaults", () => {
+    expect(userSettings({})).toEqual(DEFAULT_USER_SETTINGS);
+    expect(
+      userSettings({ fieldOfView: 100, keys: { forward: "KeyI" } }),
+    ).toEqual({
+      ...DEFAULT_USER_SETTINGS,
+      fieldOfView: 100,
+      keys: { ...DEFAULT_USER_SETTINGS.keys, forward: "KeyI" },
+    });
+  });
+
+  it("drops actions it does not know", () => {
+    const settings = userSettings({ keys: { dance: "KeyP" } });
+    expect(settings?.keys).toEqual(DEFAULT_USER_SETTINGS.keys);
+  });
+
+  it("refuses two actions on the same key", () => {
+    expect(userSettings({ keys: { forward: "KeyS" } })).toBeNull();
+    // the two sides of Shift count as one key
+    expect(userSettings({ keys: { jump: "ShiftRight" } })).toBeNull();
+  });
+
+  it.each([
+    ["sensitivity", MOUSE_SENSITIVITY_RANGE, "mouseSensitivity"],
+    ["field of view", FIELD_OF_VIEW_RANGE, "fieldOfView"],
+  ] as const)("keeps the %s within its range", (_name, range, field) => {
+    expect(userSettings({ [field]: range.min })).not.toBeNull();
+    expect(userSettings({ [field]: range.max })).not.toBeNull();
+    expect(userSettings({ [field]: range.min - 1 })).toBeNull();
+    expect(userSettings({ [field]: range.max + 1 })).toBeNull();
+    expect(userSettings({ [field]: range.min + 0.5 })).toBeNull();
+  });
+
+  it("has the ranges of the stage plan", () => {
+    expect(MOUSE_SENSITIVITY_RANGE).toEqual({ min: 1, max: 100 });
+    expect(FIELD_OF_VIEW_RANGE).toEqual({ min: 60, max: 110 });
+  });
+
+  it.each([
+    ["not an object", "x"],
+    ["an array", []],
+    ["keys not an object", { keys: [] }],
+    ["an empty key", { keys: { jump: "" } }],
+    ["a key with a space", { keys: { jump: "Key W" } }],
+    ["a key of 33 characters", { keys: { jump: "K".repeat(33) } }],
+    ["a key that is not text", { keys: { jump: 32 } }],
+    ["an unknown hold mode", { sprint: "press" }],
+    ["always day not a boolean", { alwaysDay: "yes" }],
+    ["minimap not a boolean", { minimap: 1 }],
+  ])("refuses %s", (_name, value) => {
+    expect(userSettings(value)).toBeNull();
+  });
+
+  it("drops fields it does not know", () => {
+    expect(userSettings({ volume: 3 })).toEqual(DEFAULT_USER_SETTINGS);
+  });
+
+  it("treats both sides of Shift and Control as one key", () => {
+    expect(sameKey("ShiftLeft", "ShiftRight")).toBe(true);
+    expect(sameKey("ControlRight", "ControlLeft")).toBe(true);
+    expect(sameKey("KeyW", "KeyW")).toBe(true);
+    expect(sameKey("AltLeft", "AltRight")).toBe(false);
+    expect(sameKey("KeyW", "KeyS")).toBe(false);
+  });
+});

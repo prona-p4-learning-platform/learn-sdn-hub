@@ -14,6 +14,7 @@ import {
 } from "../world/markers";
 import { type PresetLabel, isPresetLabel } from "../world/presets";
 import { type WorldSettingsInput, settingsInput } from "../world/settings";
+import { type UserSettings, userSettings } from "../world/userSettings";
 import { type ReasonCode, isReasonCode } from "./codes";
 import {
   I32_MAX,
@@ -249,6 +250,21 @@ export interface GetWorld {
   worldId: string;
 }
 
+// the caller's display name, if any, and synced settings (#138); Result
+// data is ProfileData (lobbyData.ts), the defaults if nothing is stored
+export interface GetProfile {
+  type: "GetProfile";
+  requestId: number;
+}
+
+// stores the caller's synced settings; the guard fills missing fields with
+// the defaults, so the settings sent are always complete
+export interface SaveSettings {
+  type: "SaveSettings";
+  requestId: number;
+  settings: UserSettings;
+}
+
 // --- in world -----------------------------------------------------------------
 
 // asks to be moved to the spawn (#210); the server answers ok once the
@@ -308,6 +324,8 @@ export type ControlMessage =
   | SetDisplayName
   | QuitWorld
   | GetWorld
+  | GetProfile
+  | SaveSettings
   | ReturnToSpawn
   | AddMapMarker
   | RemoveMapMarker
@@ -623,6 +641,19 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
 
   QuitWorld: worldRequest("QuitWorld"),
   GetWorld: worldRequest("GetWorld"),
+
+  GetProfile: (value) =>
+    isRecord(value) && isRequestId(value.requestId)
+      ? { type: "GetProfile", requestId: value.requestId }
+      : null,
+
+  SaveSettings: (value) => {
+    if (!isRecord(value) || !isRequestId(value.requestId)) return null;
+    const settings = userSettings(value.settings);
+    return settings
+      ? { type: "SaveSettings", requestId: value.requestId, settings }
+      : null;
+  },
 
   ReturnToSpawn: (value) =>
     isRecord(value) && isRequestId(value.requestId)

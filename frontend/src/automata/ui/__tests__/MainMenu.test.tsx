@@ -23,6 +23,7 @@ function renderMenu(
       canEnter={true}
       onEnter={onEnter}
       onOpenDisplayName={() => {}}
+      onOpenSettings={() => {}}
       {...props}
     />,
   );
@@ -44,6 +45,15 @@ async function openActions(name: string): Promise<string[]> {
 }
 
 describe("MainMenu", () => {
+  it("opens the player's settings (Task 7b)", () => {
+    const onOpenSettings = vi.fn();
+    renderMenu(fakeLobby(), { onOpenSettings });
+    fireEvent.click(
+      screen.getByRole("button", { name: t("menu.userSettings") }),
+    );
+    expect(onOpenSettings).toHaveBeenCalled();
+  });
+
   it("shows the four entries (GDD section 4)", async () => {
     renderMenu(fakeLobby());
     expect(screen.getByRole("tab", { name: t("menu.myWorlds") })).toBeTruthy();

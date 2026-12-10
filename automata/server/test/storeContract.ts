@@ -1,3 +1,5 @@
+import { DEFAULT_USER_SETTINGS } from "@learn-sdn-hub/automata-core";
+
 import type { Store, WorldRecord } from "../src/store/Store";
 import { CREATED_AT, member, worldRecord } from "./fixtures";
 
@@ -201,6 +203,44 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
         ],
       );
       expect(await store.getProfiles([])).toEqual([]);
+    });
+
+    // Task 7b: the display name and the settings are written apart, so
+    // neither overwrites the other
+    const settings = { ...DEFAULT_USER_SETTINGS, fieldOfView: 100 };
+
+    it("updates only the fields given, and creates a missing profile", async () => {
+      await store.updateProfile("alice", { settings });
+      expect(await store.getProfile("alice")).toEqual({
+        userId: "alice",
+        settings,
+      });
+
+      await store.updateProfile("alice", { displayName: "Alice" });
+      expect(await store.getProfile("alice")).toEqual({
+        userId: "alice",
+        displayName: "Alice",
+        settings,
+      });
+
+      const changed = { ...settings, alwaysDay: true };
+      await store.updateProfile("alice", { settings: changed });
+      expect(await store.getProfile("alice")).toEqual({
+        userId: "alice",
+        displayName: "Alice",
+        settings: changed,
+      });
+      expect(await store.getProfiles(["alice"])).toEqual([
+        { userId: "alice", displayName: "Alice", settings: changed },
+      ]);
+    });
+
+    it("keeps the settings apart from the caller's copy", async () => {
+      const mine = { ...settings, keys: { ...settings.keys } };
+      await store.updateProfile("alice", { settings: mine });
+      mine.keys.forward = "KeyI";
+      const stored = await store.getProfile("alice");
+      expect(stored?.settings?.keys.forward).toBe("KeyW");
     });
   });
 

@@ -24,6 +24,9 @@ export class Renderer {
 
   // runs before each frame is drawn: input, camera, layer data
   onFrame: ((frame: FrameInfo) => void) | null = null;
+  // canvas pixels per CSS pixel; the device's own ratio unless the
+  // graphics quality sets one (Task 7b)
+  renderScale: number | undefined = undefined;
 
   constructor(
     private readonly gpu: GpuContext,
@@ -63,7 +66,7 @@ export class Renderer {
 
   private render(time: number): void {
     const { device, context, canvas } = this.gpu;
-    syncCanvasSize(this.gpu);
+    syncCanvasSize(this.gpu, this.renderScale);
     const frameInfo: FrameInfo = {
       width: canvas.width,
       height: canvas.height,

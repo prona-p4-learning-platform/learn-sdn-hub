@@ -374,62 +374,51 @@ Split from Task 7 on 2026-12-04 so the map lands before the settings. Until Task
 
 ### Task 7b: Settings
 
-The rest of the original Task 7: the synced settings, `GetProfile`/`SaveSettings`, the settings dialog, the per-device settings and the minimap switch moving into the synced settings. The file list below still names the map files; Task 7a created them.
+The rest of the original Task 7: the synced settings of #138 and #211, `GetProfile`/`SaveSettings`, the settings dialog, and the per-device settings. The minimap switch moves from the device into the synced settings. The map files the original list named were created by Task 7a.
+
+**Choices** (the GDD and spec name the settings, not these details):
+
+- **Keys:** one key per action, a `KeyboardEvent.code`; Shift and Control count on either side.
+- **Field of view:** horizontal, 60–110°, default 90° (the author's choice); the camera converts it to a vertical angle per frame, capped at 120°.
+- **Mouse sensitivity:** 1–100, default 50, which is the 0.0025 rad/px of Task 6.
+- **When changes apply:** the synced settings at once, also in a world; view distance and graphics quality the next time a world is entered.
+- **Stored settings:** a stored value the guard refuses reads as the defaults; missing actions take their default, unknown ones are dropped.
 
 **Files:**
 
-- Create: `automata/core/src/world/explored.ts`: the explored area in 32 m cells, revealed within 160 m of the player. It is stored as sparse tiles of 32 × 32 cells (128 bytes each), with `reveal`, `encode` and `decode`. The server and client run the same rule.
-- Create: `automata/core/src/world/markers.ts`: at most 100 markers per player. A marker is an x and z position and a label of 0–32 code points under the name rules of #190.
-- Create: `automata/core/src/world/userSettings.ts`: the guard for the synced settings (#138); view distance and graphics quality stay per device. The synced settings are:
-  - key bindings by action (forward, back, left, right, jump, sprint, crouch, fly, map); later stages add theirs, and an unknown action is dropped;
+- Create: `automata/core/src/world/userSettings.ts`: the guard for the synced settings (#138). The synced settings are:
+  - key bindings by action (forward, back, left, right, jump, sprint, crouch, fly, map); later stages add theirs;
   - hold or toggle for sprint and for crouch, hold by default (#211);
-  - mouse sensitivity 1–100;
-  - field of view 60–110°;
+  - mouse sensitivity;
+  - field of view;
   - always day;
   - minimap on or off.
-- Modify: `automata/core/src/protocol/{control.ts,binary.ts,framing.ts,index.ts,codes.ts}`.
-  - **Lobby:** `GetProfile` → `{displayName, settings}`; `SaveSettings{settings}`.
-  - **In-world control** (routed to the worker since Task 6): `AddMapMarker{x, z, label}` → `{markerId}`, `RemoveMapMarker{markerId}`, and the server's `MapMarkers{markers}` after `Welcome`.
-  - **Binary:** `ExploredTiles{tiles}` (tag 0x46) after `Welcome`, split to fit 64 KiB.
-  - **Reason codes:** `marker.limit`, `marker.notFound`.
+- Modify: `automata/core/src/protocol/{control.ts,framing.ts,lobbyData.ts,index.ts}`: lobby requests `GetProfile` (0x25) → `{displayName?, settings}` and `SaveSettings{settings}` (0x26).
+- Modify: `automata/server/src/store/*`: profiles gain the settings; `updateProfile` sets only the given fields, so the display name and the settings never overwrite each other.
 - Modify: `automata/server/src/lobby/Lobby.ts`: `GetProfile`, `SaveSettings` in `automata_profiles`.
-- Modify: `automata/server/src/store/*`: profile settings, plus the player record's explored tiles and markers.
-- Modify: `automata/server/src/world/WorldRuntime.ts`: the explored area is updated from accepted moves. The player record is written on leave, every 30 s while changed, and on unload.
-- Create: `frontend/src/automata/render/map/{mapTiles.ts,MapCanvas.ts}`, with the tiles rendered by the terrain worker:
-  - 256 px tiles at 2, 8 and 32 m per pixel;
-  - coloured by biome, with hillshade from the height field and water shaded. Tiles read `Terrain.heights` without the flat discs: the final surface would generate deposits in every region a tile covers, at about 2 ms per sparse sample (found in Task 4);
-  - unexplored cells hidden.
-- Create: `frontend/src/automata/ui/{MapOverlay.tsx,Minimap.tsx,SettingsDialog.tsx}`.
-  - The map opens on M and shows the player and their markers; markers are added and removed there.
-  - The minimap sits top right, north up, showing 384 m, and can be hidden.
-  - The settings dialog opens from the main menu and from the in-world menu.
 - Create: `frontend/src/automata/settings/{settings.ts,useSettings.ts}`.
   - Per device, in `localStorage`: view distance 128 / 256 / 384 / 512 / 768 m (default 384 m, to be confirmed by Task 8's numbers), and graphics quality low / medium / high (render scale 0.75 / 1 / device pixel ratio up to 2; object distance 128 / 192 / 256 m).
   - Synced through the lobby.
-  - Key bindings apply to the controls.
   - The display-name dialog suggests the stored name from `GetProfile` (Stage 1 Task 7 entry).
-- Modify: `frontend/src/automata/i18n/en.ts` (new keys), `frontend/src/automata/ui/{WorldMenu.tsx,MainMenu.tsx,WorldView.tsx}`, `frontend/src/automata/net/{GameConnection.ts,lobby.ts}`.
-- Modify: `backend/src/assignments/automata.md`: the lab sheet's controls (jump, map, settings).
-- Test: core `world/{explored,markers,userSettings}.test.ts`, `protocol/control.test.ts`, `protocol/binary.test.ts`; server `lobby/Lobby.test.ts` (profile and settings), `WorldRuntime.test.ts`, the store contract and integration; frontend `ui/__tests__/{SettingsDialog,MapOverlay,Minimap}.test.tsx`, `settings/__tests__/settings.test.ts`, the string-table test.
+- Create: `frontend/src/automata/ui/SettingsDialog.tsx`: opens from the main menu and from the in-world menu.
+- Modify: `frontend/src/automata/input/FirstPersonControls.ts` (bindings, toggling, sensitivity), `frontend/src/automata/render/{camera.ts,gpu.ts,Renderer.ts}` (field of view, render scale), `frontend/src/automata/i18n/en.ts`, `frontend/src/automata/ui/{WorldMenu.tsx,MainMenu.tsx,WorldView.tsx}`, `frontend/src/automata/net/lobby.ts`, `frontend/src/views/Game.tsx`. Delete `frontend/src/automata/ui/minimapSetting.ts`.
+- Modify: `backend/src/assignments/automata.md`: the lab sheet's settings.
+- Test: core `world/userSettings.test.ts`, `protocol/control.test.ts`, the lobby data tests; server `lobby/Lobby.test.ts` (profile and settings), the store contract and integration; frontend `ui/__tests__/SettingsDialog.test.tsx`, `settings/__tests__/settings.test.ts`, `input/__tests__/FirstPersonControls.test.ts`, the menu tests, the string-table test.
 
-- [ ] **Step 1:** Failing core tests.
-  - **Explored area:** reveal, the radius at cell borders, and an encode/decode round trip.
-  - **Markers:** the limit and labels.
-  - **Settings:** guard bounds; unknown actions are dropped and duplicate keys refused.
-  - **Messages:** guards of the new messages.
-  - **Frames:** `ExploredTiles` splitting stays under 64 KiB for a fully explored large world.
-- [ ] **Step 2:** Failing server tests.
-  - `GetProfile` and `SaveSettings` round trip.
-  - Markers are owned per player and limited to 100.
-  - The explored area grows with moves and survives leave and re-entry and unload.
-- [ ] **Step 3:** Failing frontend tests.
+- [x] **Step 1:** Failing core tests.
+  - **Settings:** guard bounds; missing fields take their default; unknown actions are dropped and duplicate keys refused.
+  - **Messages:** guards of `GetProfile`, `SaveSettings` and the profile data.
+- [x] **Step 2:** Failing server tests.
+  - `GetProfile` and `SaveSettings` round trip; defaults without a profile.
+  - Saving the display name keeps the settings, and the reverse.
+- [x] **Step 3:** Failing frontend tests.
   - **Settings dialog:** rebinding captures a key and refuses one already used; sensitivity and field of view are clamped; per-device values go to `localStorage`, synced ones are sent.
-  - **Map:** M opens it; markers show, and adding one sends `AddMapMarker`.
-  - **Minimap:** hidden when the setting is off.
-- [ ] **Step 4:** Implement.
-- [ ] **Step 5:** Browser check: walk, open the map, see the explored area grow; leave and re-enter; the map and the position are kept; change a key binding and the field of view; reload; they stay.
-- [ ] **Step 6:** Record the explored-area, marker and settings details in the decision log.
-- [ ] **Step 7:** Gates (core, server incl. integration, frontend, backend for the lab sheet). **Commit** `feat(automata): map, minimap, explored area and player settings`
+  - **Controls:** a rebound key moves; toggled sprint; Shift on either side.
+  - **Menus:** both open the settings; the minimap follows the synced setting.
+- [x] **Step 4:** Implement.
+- [x] **Step 5:** Browser check: change a key binding, the field of view, always day and the minimap; enter a world and see them; reload; they stay. A smaller view distance draws fewer chunks after re-entering. The display-name dialog suggests the stored name. Done in the desktop app's browser pane (WebGPU) on own ports 3100–3102: forward rebound to I, and S for jump refused as used by move back; field of view 100, always day on, minimap off, view distance 128; after a reload all of them came back from `GetProfile` and the display-name dialog suggested the stored name. In the world the hint named I A S D, W no longer moved and I did (no corrections), there was no minimap, and it stayed day at night time; switching always day off and the minimap on in the world applied at once. The field of view applied at once (162 chunks drawn at 100°, 104 at 60°); the view distance on re-entering (26 chunks at 128 m, 162 at 384 m). No console errors.
+- [x] **Step 6:** Record the settings details in the decision log.
+- [x] **Step 7:** Gates (core, server incl. integration, frontend, backend for the lab sheet). **Commit** `feat(automata): player settings`
 
 ### Task 8: Verification
 

@@ -1291,7 +1291,37 @@ Task 7 is split (stage 2 plan): 7a brings the map side, 7b the settings (#138). 
 - **Map and minimap:** the map opens with M (also from the in-world menu), frees the mouse and closes with M or Esc; drag pans, the wheel zooms from 0.5 to 64 m per screen pixel (4 at first), a click places a marker, a list removes them. The minimap sits under the lab sheet button, 192 px for 384 m, north up, redrawn at 10 Hz. Unexplored cells are a flat dark grey on both.
 - **Session:** the map state lives in the game session from the first `Welcome` on, like presence, so the messages right after `Welcome` are not lost before the world view mounts.
 
-## Where things stand (end of 2026-12-04)
+## 2026-12-10 — Stage 2 Task 7b: player settings
+
+The settings menu of #138 with #211's hold or toggle. The GDD and spec name the settings; these details are this task's.
+
+### Decided
+
+- **Field of view is horizontal** (the author's choice): 60–110°, default 90°. The camera turns it into a vertical angle each frame for the view's aspect ratio, capped at 120° for very tall windows. The fixed vertical 70° of Task 5 was about 102° across a 16:9 view, so the default view is a little narrower than before.
+
+### Proposed, awaiting confirmation
+
+- **Synced settings** (`automata/core/src/world/userSettings.ts`), stored in `automata_profiles.settings`:
+  - one key per action, a `KeyboardEvent.code`, for forward, back, left, right, jump, sprint, crouch, fly (platform admins only, #212) and map; W S A D, Space, left Shift, C, F and M by default. Both sides of Shift and Control count as one key, so right Shift still sprints. Two actions on one key are refused, by the dialog and by the guard;
+  - hold or toggle for sprint and for crouch, hold by default (#211). A toggled sprint or crouch ends when the mouse is freed, like a held key. While flying, holding the crouch key sinks in either mode;
+  - mouse sensitivity 1–100, default 50, which is Task 6's 0.0025 rad per pixel; it scales linearly;
+  - always day (#102) and the minimap (#106), off and on by default. The minimap switch of Task 7a moves from the device into these settings; the old `automata.minimap` key is ignored.
+- **Reading old records:** the guard fills a missing field or action with its default and drops actions it does not know, so a record stays readable when later stages add actions; a stored value it refuses reads as the defaults.
+- **When changes apply:** the synced settings at once, also inside a world. View distance and graphics quality the next time a world is entered: changing them in place would rebuild the renderer and lose the predicted movement.
+- **Per device** (`frontend/src/automata/settings/settings.ts`, `localStorage` key `automata.device`): view distance 128, 256, 384, 512 or 768 m (384 by default, to be confirmed by Task 8's numbers) and graphics quality:
+
+  | Quality | Canvas pixels per CSS pixel | World objects drawn up to |
+  |---|---|---|
+  | low | 0.75 | 128 m |
+  | medium (default) | 1 | 192 m |
+  | high | the device's ratio, at most 2 | 256 m |
+
+  Before, the canvas always used the device's ratio, so on a high-density screen medium draws fewer pixels than Task 5 did.
+- **Wire** (protocol version 2, still open in Stage 2): lobby requests `GetProfile` (0x25), answered with `{displayName?, settings}` (the defaults if nothing is stored), and `SaveSettings` (0x26) with the complete settings. The client reads the profile on every connect; the display-name dialog now suggests the stored name. A refused save keeps the previous settings and shows the reason.
+- **Store:** `updateProfile(userId, changes)` sets only the fields given (MongoDB `$set` with upsert), so saving the display name and saving the settings never overwrite each other. A profile may hold settings without a name: entering a world still asks for a name, and member lists show none for it.
+- **Dialog:** opens from **Settings** in the main menu and in the world menu. "Change" waits for the next key, Esc cancels; Reset restores every default, the device's included. The texts that name keys (click to play, the map button and help) show the bound keys.
+
+## Where things stand (end of 2026-12-10)
 
 The design is complete and the plan is rewritten. Every open question up to 91 is answered, and 95–106 on assets (#215–#226); #162–#176 record the technical decisions of the rewrite.
 
@@ -1305,7 +1335,8 @@ The design is complete and the plan is rewritten. Every open question up to 91 i
    - Fixes after the movement playtest: jumping on slopes, stones and branches lying on slopes, and the cause of the lost mouse movement in Firefox on Wayland (2026-12-03 entry).
    - Mouse look spikes on Windows: raw mouse movement and a filter for single implausible moves (2026-12-04 entry).
    - Task 7a: map, minimap, explored area and markers (2026-12-04 entry).
-   Next, Task 7b (settings) and Task 8 (verification). The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93); open question 94 (teachers reaching students) until Stage 3 Task 10.
+   - Task 7b: player settings (2026-12-10 entry).
+   Next, Task 8 (verification). The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93); open question 94 (teachers reaching students) until Stage 3 Task 10.
 4. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details wait there for confirmation.
 5. **Still open from Stage 1**, not blocking Stage 2. Two hardening notes from the Stage 1 review: a cap on queued lobby requests per session in the world server's `Host.ts`, and `maxPayload` on the proxy's upstream socket (`GameHandler.ts`). Proposed and awaiting confirmation: how the proxy answers a failing access check (2026-12-02 Task 4 entry), the world server's wire details (2026-12-02 Task 5 entry), the lobby's wire details (2026-12-03 Task 6 entry), the frontend's details (2026-12-03 Task 7 entry: reconnecting, client codes, position conventions, presence, dialog defaults, a retrying tab taking over, the lab sheet's advice for fast mice) and the details of CI, images and compose (2026-12-03 Task 8 entry). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
 

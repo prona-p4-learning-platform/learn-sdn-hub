@@ -5,6 +5,7 @@
 
 import { type PresetLabel, isPresetLabel } from "../world/presets";
 import { type WorldSettings, isWorldSettings } from "../world/settings";
+import { type UserSettings, userSettings } from "../world/userSettings";
 import type { ReasonCode } from "./codes";
 import {
   type BuildingLimits,
@@ -87,8 +88,19 @@ export interface WorldDetails {
   purgeAt?: number;
 }
 
+// GetProfile (Task 7b); displayName missing if the user has none yet
+export interface ProfileData {
+  displayName?: string;
+  settings: UserSettings;
+}
+
 export type LobbyData =
-  WorldIdData | InviteEntry | InvitesData | MembersData | WorldDetails;
+  | WorldIdData
+  | InviteEntry
+  | InvitesData
+  | MembersData
+  | WorldDetails
+  | ProfileData;
 
 // a Result carrying lobby data; the data types are plain JSON by
 // construction, the cast only bridges their optional fields
@@ -178,6 +190,20 @@ export function membersData(value: unknown): MembersData | null {
     members.push(member);
   }
   return { members, total: value.total };
+}
+
+export function profileData(value: unknown): ProfileData | null {
+  if (
+    !isRecord(value) ||
+    (value.displayName !== undefined && !isName(value.displayName))
+  ) {
+    return null;
+  }
+  const settings = userSettings(value.settings);
+  if (!settings) return null;
+  const profile: ProfileData = { settings };
+  if (isName(value.displayName)) profile.displayName = value.displayName;
+  return profile;
 }
 
 export function worldDetails(value: unknown): WorldDetails | null {

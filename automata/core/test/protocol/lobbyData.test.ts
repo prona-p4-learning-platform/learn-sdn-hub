@@ -6,10 +6,12 @@ import {
   encodeMessage,
   invitesData,
   membersData,
+  profileData,
   resultWithData,
   worldDetails,
   worldIdData,
 } from "../../src/protocol";
+import { DEFAULT_USER_SETTINGS } from "../../src/world/userSettings";
 
 // the data of lobby Results, checked by the client per request
 
@@ -98,6 +100,24 @@ describe("lobby result data", () => {
       },
     ]) {
       expect(membersData(broken)).toBeNull();
+    }
+  });
+
+  it("checks a profile (Task 7b)", () => {
+    const profile = { displayName: "Ada", settings: DEFAULT_USER_SETTINGS };
+    expect(profileData(profile)).toEqual(profile);
+    expect(profileData({ settings: DEFAULT_USER_SETTINGS })).toEqual({
+      settings: DEFAULT_USER_SETTINGS,
+    });
+    expect(
+      decodeMessage(encodeMessage(resultWithData(3, "ok", profile))),
+    ).toEqual(resultWithData(3, "ok", profile));
+    for (const broken of [
+      { displayName: "Ada" },
+      { ...profile, displayName: "" },
+      { ...profile, settings: { fieldOfView: 200 } },
+    ]) {
+      expect(profileData(broken)).toBeNull();
     }
   });
 

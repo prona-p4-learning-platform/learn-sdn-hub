@@ -49,6 +49,8 @@ everyone sees only display names.
 | Open or close the map                  | M                        |
 | Release the mouse, show the world menu | Esc                      |
 
+These are the default keys; the settings change them (see below).
+
 ## Map
 
 The map (M, or **Map** in the world menu) shows the area you have explored:
@@ -56,7 +58,21 @@ everything within about 160 m of where you have been. Drag to move it and scroll
 to zoom. Click on the map to place a marker with an optional label; the list
 next to the map removes markers. Each player has up to 100 markers per world,
 and only they see them. The minimap in the top right corner shows the area
-around you; the world menu hides or shows it.
+around you; the world menu or the settings hide or show it.
+
+## Settings
+
+**Settings** in the main menu or in the world menu opens your settings:
+
+- the key for each action: click the key shown, then press the new one (Esc
+  cancels; a key another action already uses is refused);
+- sprint and crouch by holding the key or by pressing it once to start and
+  again to stop;
+- mouse sensitivity, field of view, always day, and the minimap.
+
+These follow you to every device you sign in on. View distance and graphics
+quality depend on your computer, so they are kept on this device only and
+apply the next time you enter a world.
 
 ## Browser
 

@@ -7,6 +7,7 @@ import {
   DEFAULT_ITEMS_ON_DEATH,
   DEFAULT_MAX_PLAYERS,
   type DeleteWorld,
+  DEFAULT_USER_SETTINGS,
   type EnterWorld,
   GENERATOR_VERSION,
   type GetWorld,
@@ -20,11 +21,13 @@ import {
   MEMBERS_PAGE_SIZE,
   type MemberEntry,
   type Message,
+  type ProfileData,
   type QuitWorld,
   type ReasonCode,
   type RestoreWorld,
   type Result,
   type RevokeInvite,
+  type SaveSettings,
   type SetDisplayName,
   type SetWorldRole,
   type TransferOwnership,
@@ -38,6 +41,7 @@ import {
   presetOf,
   resolveSettings,
   resultWithData,
+  userSettings,
   worldRadius,
 } from "@learn-sdn-hub/automata-core";
 
@@ -73,7 +77,8 @@ import { KeyedSerial, userKey, worldKey } from "./serial";
 
 // The main menu's requests (spec sections 7, 8.3 and 16): world lists,
 // creating, invite codes, entering, members and roles, kick and ban,
-// settings, transfer, deletion and restore, display names. Every request on
+// settings, transfer, deletion and restore, display names, and the player's
+// own profile with the synced settings (Task 7b). Every request on
 // a world runs under that world's key (serial.ts) and checks the caller's
 // rank first (permissions.ts). Answers carry reason codes only (#166).
 //
@@ -183,6 +188,10 @@ export class Lobby {
         return this.joinWithCode(caller, request);
       case "SetDisplayName":
         return this.setDisplayName(caller, request);
+      case "GetProfile":
+        return this.getProfile(caller, request.requestId);
+      case "SaveSettings":
+        return this.saveSettings(caller, request);
       case "EnterWorld":
         return this.onWorld(request, (w) =>
           this.enterWorld(caller, request, w),
@@ -663,8 +672,9 @@ export class Lobby {
         since: isBan ? entry.bannedAt.getTime() : entry.joinedAt.getTime(),
       };
       if (isBan || isBanned(world, entry.userId)) memberEntry.banned = true;
+      // a profile may hold settings only (Task 7b)
       const displayName = profiles.get(entry.userId);
-      if (displayName !== undefined) memberEntry.displayName = displayName;
+      if (isName(displayName)) memberEntry.displayName = displayName;
       if (showUsernames) memberEntry.username = entry.userId;
       return memberEntry;
     });
@@ -850,7 +860,35 @@ export class Lobby {
     { requestId, name }: SetDisplayName,
   ): Promise<Message> {
     if (!isValidName(name)) return result(requestId, "name.invalid");
-    await this.store.putProfile({ userId: caller.userId, displayName: name });
+    await this.store.updateProfile(caller.userId, { displayName: name });
+    return result(requestId, "ok");
+  }
+
+  // --- the player's profile and settings (#138, Task 7b) ----------------------
+
+  // stored settings that fail core's guard (an older or damaged record)
+  // read as the defaults
+  private async getProfile(
+    caller: Caller,
+    requestId: number,
+  ): Promise<Message> {
+    const profile = await this.store.getProfile(caller.userId);
+    const data: ProfileData = {
+      settings: userSettings(profile?.settings) ?? {
+        ...DEFAULT_USER_SETTINGS,
+        keys: { ...DEFAULT_USER_SETTINGS.keys },
+      },
+    };
+    if (isName(profile?.displayName)) data.displayName = profile.displayName;
+    return resultWithData(requestId, "ok", data);
+  }
+
+  // the guard has checked and completed the settings
+  private async saveSettings(
+    caller: Caller,
+    { requestId, settings }: SaveSettings,
+  ): Promise<Message> {
+    await this.store.updateProfile(caller.userId, { settings });
     return result(requestId, "ok");
   }
 }

@@ -17,7 +17,9 @@ import DisplayNameDialog from "../automata/ui/DisplayNameDialog";
 import LabSheetDrawer from "../automata/ui/LabSheetDrawer";
 import MainMenu from "../automata/ui/MainMenu";
 import NoWebGpu from "../automata/ui/NoWebGpu";
+import SettingsDialog from "../automata/ui/SettingsDialog";
 import WorldView from "../automata/ui/WorldView";
+import { useSettings } from "../automata/settings/useSettings";
 import type { MapState } from "../automata/world/mapState";
 import { useAuthStore } from "../stores/authStore";
 
@@ -33,9 +35,12 @@ function Game(): JSX.Element {
   const [nameDialogOpen, setNameDialogOpen] = useState(false);
   const [savedName, setSavedName] = useState<string | null>(null);
   const [labSheetOpen, setLabSheetOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const { state, phase } = session;
   const ready = state.status === "ready";
+  // the player's settings (Task 7b), read again on every connect
+  const settings = useSettings(session.lobby, ready);
   const inWorld =
     ready &&
     phase === "world" &&
@@ -59,6 +64,13 @@ function Game(): JSX.Element {
           welcome={session.welcome as Welcome}
           map={session.map as MapState}
           isPlatformAdmin={isPlatformAdmin}
+          settings={settings.synced}
+          device={settings.device}
+          paused={settingsOpen}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onMinimapShown={(minimap) =>
+            void settings.save({ ...settings.synced, minimap }, settings.device)
+          }
           onLeave={session.leave}
         />
       )}
@@ -95,6 +107,7 @@ function Game(): JSX.Element {
               canEnter={gpuAvailable}
               onEnter={session.enter}
               onOpenDisplayName={() => setNameDialogOpen(true)}
+              onOpenSettings={() => setSettingsOpen(true)}
               notice={session.notice}
               onDismissNotice={session.dismissNotice}
             />
@@ -114,7 +127,7 @@ function Game(): JSX.Element {
       <DisplayNameDialog
         open={ready && (nameDialogOpen || session.displayNameRequired)}
         lobby={session.lobby}
-        initialName={savedName ?? username}
+        initialName={savedName ?? settings.storedName ?? username}
         onClose={() => {
           setNameDialogOpen(false);
           session.dismissDisplayName();
@@ -124,6 +137,14 @@ function Game(): JSX.Element {
           setNameDialogOpen(false);
           session.displayNameSaved();
         }}
+      />
+      <SettingsDialog
+        open={ready && settingsOpen}
+        settings={settings.synced}
+        device={settings.device}
+        isPlatformAdmin={isPlatformAdmin}
+        onSave={settings.save}
+        onClose={() => setSettingsOpen(false)}
       />
       <LabSheetDrawer
         open={labSheetOpen}

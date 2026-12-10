@@ -44,6 +44,8 @@ export const Tag = {
   SetDisplayName: 0x22,
   QuitWorld: 0x23,
   GetWorld: 0x24,
+  GetProfile: 0x25,
+  SaveSettings: 0x26,
 
   // in world, control (0x30-0x3F): the backend and the world server's host
   // hand these to the session's world worker undecoded, like binary frames

@@ -1,7 +1,7 @@
 // The minimap (Stage 2 Task 7a): top right, north up, 384 m across around
 // the player, with the explored area, markers and the player's arrow. It
-// can be hidden from the in-world menu; until the synced settings come
-// (Task 7b) that choice is kept per device (minimapSetting.ts).
+// can be hidden from the in-world menu or the settings, a synced setting
+// (Task 7b).
 
 import { useCallback, useRef } from "react";
 import { Box } from "@mui/material";

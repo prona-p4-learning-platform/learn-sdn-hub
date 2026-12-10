@@ -8,6 +8,8 @@ import type { AnswerCode } from "../../net/GameConnection";
 import WorldMenu from "../WorldMenu";
 import { type FakeLobby, details, fakeLobby } from "./fakeLobby";
 
+const MAP = t("world.map.open", { key: "M" });
+
 function lobbyAs(role: WorldRole | undefined): FakeLobby {
   const lobby = fakeLobby();
   lobby.getWorld.mockResolvedValue({
@@ -25,6 +27,7 @@ function renderMenu(
   const onLeave = vi.fn();
   const onOpenMap = vi.fn();
   const onMinimapShown = vi.fn();
+  const onOpenSettings = vi.fn();
   const menu = (shown: boolean) => (
     <WorldMenu
       lobby={lobby}
@@ -34,25 +37,29 @@ function renderMenu(
       onLeave={onLeave}
       onReturnToSpawn={onReturnToSpawn}
       onOpenMap={onOpenMap}
+      mapKey="M"
       minimapShown
       onMinimapShown={onMinimapShown}
+      onOpenSettings={onOpenSettings}
     />
   );
   const { rerender } = render(menu(true));
   // capturing (false) and freeing (true) the mouse
   const show = (shown: boolean) => rerender(menu(shown));
-  return { onLeave, show, onOpenMap, onMinimapShown };
+  return { onLeave, show, onOpenMap, onMinimapShown, onOpenSettings };
 }
 
-// the moderation buttons once the caller's role is known (Return to spawn
-// and the map are always there, and have their own tests)
+// the moderation buttons once the caller's role is known (Return to spawn,
+// the map and the settings are always there, and have their own tests)
 function moderation(): string[] {
   return screen
     .getAllByRole("button")
     .map((b) => b.textContent ?? "")
     .filter(
       (name) =>
-        name !== t("world.returnToSpawn") && name !== t("world.map.open"),
+        name !== t("world.returnToSpawn") &&
+        name !== MAP &&
+        name !== t("world.settings"),
     );
 }
 
@@ -146,7 +153,8 @@ describe("WorldMenu: moderation inside a world (#195)", () => {
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
       t("world.leave"),
       t("world.returnToSpawn"),
-      t("world.map.open"),
+      MAP,
+      t("world.settings"),
     ]);
   });
 });
@@ -198,10 +206,18 @@ describe("WorldMenu: return to spawn (#210)", () => {
   });
 });
 
+describe("WorldMenu: settings (Task 7b)", () => {
+  it("opens the player's settings and names the bound map key", () => {
+    const { onOpenSettings } = renderMenu(lobbyAs("player"));
+    fireEvent.click(screen.getByRole("button", { name: t("world.settings") }));
+    expect(onOpenSettings).toHaveBeenCalled();
+  });
+});
+
 describe("WorldMenu: map and minimap (Task 7a)", () => {
   it("opens the map and switches the minimap", async () => {
     const { onOpenMap, onMinimapShown } = renderMenu(lobbyAs("player"));
-    fireEvent.click(screen.getByRole("button", { name: t("world.map.open") }));
+    fireEvent.click(screen.getByRole("button", { name: MAP }));
     expect(onOpenMap).toHaveBeenCalled();
 
     const toggle = screen.getByRole("checkbox", {

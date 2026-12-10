@@ -2,6 +2,7 @@ import type { MessagePort } from "node:worker_threads";
 
 import type {
   PlayerRecord,
+  ProfileChanges,
   ProfileRecord,
   Store,
   WorldChanges,
@@ -31,6 +32,12 @@ type Call =
   | { id: number; method: "getProfile"; userId: string }
   | { id: number; method: "getProfiles"; userIds: readonly string[] }
   | { id: number; method: "putProfile"; profile: ProfileRecord }
+  | {
+      id: number;
+      method: "updateProfile";
+      userId: string;
+      changes: ProfileChanges;
+    }
   | { id: number; method: "getPlayer"; worldId: string; userId: string }
   | { id: number; method: "putPlayer"; player: PlayerRecord };
 
@@ -64,6 +71,8 @@ function perform(store: Store, call: Call): Promise<unknown> {
       return store.getProfiles(call.userIds);
     case "putProfile":
       return store.putProfile(call.profile);
+    case "updateProfile":
+      return store.updateProfile(call.userId, call.changes);
     case "getPlayer":
       return store.getPlayer(call.worldId, call.userId);
     case "putPlayer":
@@ -166,6 +175,10 @@ export class PortStore implements Store {
 
   async putProfile(profile: ProfileRecord): Promise<void> {
     await this.call({ method: "putProfile", profile });
+  }
+
+  async updateProfile(userId: string, changes: ProfileChanges): Promise<void> {
+    await this.call({ method: "updateProfile", userId, changes });
   }
 
   getPlayer(worldId: string, userId: string): Promise<PlayerRecord | null> {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { Camera } from "../camera";
+import { Camera, fovFromHorizontal } from "../camera";
 import { forward, transform, viewRotation } from "../math";
 
 // the renderer itself needs WebGPU, which jsdom lacks; its math does not
@@ -45,6 +45,15 @@ describe("camera math", () => {
       600,
     );
     expect(behind).toBeNull();
+  });
+
+  it("turns a horizontal field of view into the vertical one (Task 7b)", () => {
+    const degrees = (radians: number) => (radians * 180) / Math.PI;
+    expect(degrees(fovFromHorizontal(90, 1))).toBeCloseTo(90);
+    // 90° across a 16:9 view is about 59° high
+    expect(degrees(fovFromHorizontal(90, 16 / 9))).toBeCloseTo(58.72, 1);
+    // a very tall window is capped
+    expect(degrees(fovFromHorizontal(110, 0.2))).toBeCloseTo(120);
   });
 
   it("shows a point to the left of the heading on the left half", () => {

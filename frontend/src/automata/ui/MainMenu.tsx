@@ -44,6 +44,7 @@ export interface MainMenuProps {
   canEnter: boolean; // false without WebGPU (#193)
   onEnter: (worldId: string) => void;
   onOpenDisplayName: () => void;
+  onOpenSettings: () => void; // the player's settings (Task 7b)
   notice?: AnswerCode | null; // e.g. why the session is back here (#187)
   onDismissNotice?: () => void;
 }
@@ -66,6 +67,7 @@ export default function MainMenu({
   canEnter,
   onEnter,
   onOpenDisplayName,
+  onOpenSettings,
   notice,
   onDismissNotice,
 }: MainMenuProps): JSX.Element {
@@ -146,6 +148,7 @@ export default function MainMenu({
           <Tab value="public" label={t("menu.publicWorlds")} />
         </Tabs>
         <Button onClick={onOpenDisplayName}>{t("menu.displayName")}</Button>
+        <Button onClick={onOpenSettings}>{t("menu.userSettings")}</Button>
         <Button variant="outlined" onClick={() => setDialog({ kind: "join" })}>
           {t("menu.joinWithCode")}
         </Button>

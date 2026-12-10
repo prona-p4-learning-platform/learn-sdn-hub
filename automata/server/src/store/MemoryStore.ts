@@ -1,5 +1,6 @@
 import {
   type PlayerRecord,
+  type ProfileChanges,
   type ProfileRecord,
   type Store,
   type WorldChanges,
@@ -72,20 +73,31 @@ export class MemoryStore implements Store {
 
   getProfile(userId: string): Promise<ProfileRecord | null> {
     const profile = this.profiles.get(userId);
-    return Promise.resolve(profile ? { ...profile } : null);
+    return Promise.resolve(profile ? structuredClone(profile) : null);
   }
 
   getProfiles(userIds: readonly string[]): Promise<ProfileRecord[]> {
     return Promise.resolve(
       [...new Set(userIds)].flatMap((userId) => {
         const profile = this.profiles.get(userId);
-        return profile ? [{ ...profile }] : [];
+        return profile ? [structuredClone(profile)] : [];
       }),
     );
   }
 
   putProfile(profile: ProfileRecord): Promise<void> {
-    this.profiles.set(profile.userId, { ...profile });
+    this.profiles.set(profile.userId, structuredClone(profile));
+    return Promise.resolve();
+  }
+
+  updateProfile(userId: string, changes: ProfileChanges): Promise<void> {
+    const defined = Object.fromEntries(
+      Object.entries(changes).filter(([, value]) => value !== undefined),
+    );
+    this.profiles.set(
+      userId,
+      structuredClone({ ...this.profiles.get(userId), ...defined, userId }),
+    );
     return Promise.resolve();
   }
 

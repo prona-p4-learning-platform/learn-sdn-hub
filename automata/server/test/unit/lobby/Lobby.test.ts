@@ -1,4 +1,5 @@
 import {
+  DEFAULT_USER_SETTINGS,
   type InviteEntry,
   type MembersData,
   type Message,
@@ -1307,6 +1308,83 @@ describe("SetDisplayName (#108, #190)", () => {
       );
     }
     expect(await store.getProfile("dave")).toBeNull();
+  });
+});
+
+// --- Task 7b: profile and settings -------------------------------------------------------
+
+describe("GetProfile and SaveSettings (#138)", () => {
+  const dave = caller("dave");
+  const settings = {
+    ...DEFAULT_USER_SETTINGS,
+    keys: { ...DEFAULT_USER_SETTINGS.keys, forward: "KeyI" },
+    crouch: "toggle" as const,
+    fieldOfView: 100,
+  };
+
+  it("gives the defaults and no name to a user without a profile", async () => {
+    const result = await answer(dave, { type: "GetProfile" });
+    expect(result).toMatchObject({
+      code: "ok",
+      data: { settings: DEFAULT_USER_SETTINGS },
+    });
+    expect(result.data).not.toHaveProperty("displayName");
+  });
+
+  it("returns the saved settings and the display name", async () => {
+    expect(await code(dave, { type: "SaveSettings", settings })).toBe("ok");
+    expect((await answer(dave, { type: "GetProfile" })).data).toEqual({
+      settings,
+    });
+
+    await code(dave, { type: "SetDisplayName", name: "Dave" });
+    expect((await answer(dave, { type: "GetProfile" })).data).toEqual({
+      displayName: "Dave",
+      settings,
+    });
+  });
+
+  it("keeps the settings when the name changes, and the reverse", async () => {
+    await code(dave, { type: "SetDisplayName", name: "Dave" });
+    await code(dave, { type: "SaveSettings", settings });
+    await code(dave, { type: "SetDisplayName", name: "Dávid" });
+    expect(await store.getProfile("dave")).toEqual({
+      userId: "dave",
+      displayName: "Dávid",
+      settings,
+    });
+  });
+
+  it("reads stored settings it cannot check as the defaults", async () => {
+    await store.putProfile({
+      userId: "dave",
+      displayName: "Dave",
+      settings: { fieldOfView: 500 } as unknown as typeof settings,
+    });
+    expect((await answer(dave, { type: "GetProfile" })).data).toEqual({
+      displayName: "Dave",
+      settings: DEFAULT_USER_SETTINGS,
+    });
+  });
+
+  it("lists a member with settings but no name without a name", async () => {
+    await store.updateWorld("w1", {
+      members: [...w1().members, member("dave", "player")],
+    });
+    await code(dave, { type: "SaveSettings", settings });
+    const page = (await answer(owner, { type: "ListMembers", worldId: "w1" }))
+      .data as unknown as MembersData;
+    const entry = page.members.find((m) => m.username === "dave");
+    expect(entry).toBeDefined();
+    expect(entry).not.toHaveProperty("displayName");
+  });
+
+  it("still asks for a display name before entering with settings only", async () => {
+    await store.updateWorld("w1", { visibility: "public" });
+    await code(dave, { type: "SaveSettings", settings });
+    expect(await code(dave, { type: "EnterWorld", worldId: "w1" })).toBe(
+      "displayName.required",
+    );
   });
 });
 
