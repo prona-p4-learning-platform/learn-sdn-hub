@@ -422,18 +422,18 @@ The rest of the original Task 7: the synced settings of #138 and #211, `GetProfi
 
 ### Task 8: Verification
 
-- [ ] **Step 1:** All gates in the four workspaces.
-- [ ] **Step 2:** Numbers for the review comment:
+- [x] **Step 1:** All gates in the four workspaces: core 730 tests, server 353 and 30 integration, frontend 201 and the build, backend 123; lint and type-check clean (the frontend's 7 lint warnings are older, outside Automata).
+- [x] **Step 2:** Numbers for the review comment (decision log, 2026-12-10 Task 8 entry). The fps on a GPU are still open: headless Chromium here offers only SwiftShader, so the author measures on an integrated GPU.
   - chunk generation and meshing per chunk in the worker (mean and 95th percentile) and in Node;
   - fps at the default view distance. Measured on the machine's GPU in Chromium if it offers a hardware adapter; otherwise the author measures it on an integrated GPU, since SwiftShader's numbers say nothing about a GPU;
   - bytes per second per client during the two-user check.
-- [ ] **Step 3:** Two users in headless Chromium against an own stack.
+- [x] **Step 3:** Two users in headless Chromium against an own stack. 29 of 29 checksums equal (20 chunks, 9 regions); a cave walked into 34 m below the surface and the pond swum across with no corrections; the same time of day within 0.2 s; pose and explored area kept across re-entry.
   - **Same world:** at the same coordinates, terrain, deposits, objects and ruins match (screenshots from the same pose, and mesh checksums of 20 chunks from both workers).
   - **Movement:** walking into a cave through its entrance, swimming in a lake, the same time of day.
   - **Corrections:** none, or close to none, in normal play.
   - **Re-entry:** leaving and re-entering keeps the pose and the explored area.
-- [ ] **Step 4:** If a budget is missed, document the gap and a plan (acceptance criteria).
-- [ ] **Step 5:** Update the decision log's "Where things stand", tick this plan's boxes, and draft the review comment for issue 443 (gates, manual check, screenshots, numbers, AI usage; spec section 25) for the author to post. **Commit** `docs(automata): stage 2 verification` (if docs changed)
+- [x] **Step 4:** If a budget is missed, document the gap and a plan (acceptance criteria). The chunk budget is met (p95 under 4.3 ms in the browser); the fps measurement and its fallback plan are the Task 8 entry's open item.
+- [x] **Step 5:** Update the decision log's "Where things stand", tick this plan's boxes, and draft the review comment for issue 443 (gates, manual check, screenshots, numbers, AI usage; spec section 25) for the author to post. **Commit** `docs(automata): stage 2 verification` (if docs changed)
 
 ## Acceptance criteria
 

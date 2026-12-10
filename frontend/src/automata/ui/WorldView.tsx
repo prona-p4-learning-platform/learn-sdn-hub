@@ -30,6 +30,8 @@ import { WaterLayer } from "../render/layers/WaterLayer";
 import { lightingAt } from "../render/lighting";
 import { MapTiles } from "../render/map/MapCanvas";
 import { TerrainWorkerPool } from "../workers/TerrainWorkerPool";
+import { resultChecksum } from "../workers/checksum";
+import type { TerrainRequest } from "../workers/messages";
 import {
   type GpuProblem,
   configureCanvas,
@@ -94,11 +96,18 @@ interface WorldDebug {
   };
   spawn: number[];
   mouths: number[][];
+  // per planned cave, the ends of its entrance tunnels [x, y, z]
+  entrances: number[][][];
   pond: number[];
   deposits: number[][];
   heightAt: (x: number, z: number) => number; // the surface, metres
   objectsNear: (kind: number, radius: number) => number[][]; // [x, z]
   others: () => RemotePlayer[];
+  // a checksum of what this client's terrain workers make for a request,
+  // to compare two clients (Stage 2 Task 8)
+  workerChecksum: (request: TerrainRequest) => Promise<string | null>;
+  dayTimeMs: () => number; // the time of day this client shows
+  explored: () => { tiles: number; cells: number }; // the explored area
 }
 
 interface WorldViewProps {
@@ -351,6 +360,11 @@ export default function WorldView({
           },
           spawn: [terrain.spawn.x / 256, terrain.spawn.z / 256],
           mouths: terrain.caves.planned.map((c) => [c.mouthX, c.mouthZ]),
+          entrances: terrain.caves.planned.map((c) =>
+            c.tunnels
+              .slice(0, c.entranceTunnels)
+              .map((t) => [t.bx, t.by, t.bz]),
+          ),
           pond: [terrain.plan.pondX, terrain.plan.pondZ],
           deposits: terrain.generation
             .spawnDeposits()
@@ -372,6 +386,26 @@ export default function WorldView({
             return found.sort((a, b) => a[2] - b[2]);
           },
           others: () => presence.sample(performance.now()),
+          workerChecksum: async (request: TerrainRequest) => {
+            const result = await pool.request(
+              `debug:${JSON.stringify(request)}`,
+              request,
+              0,
+            );
+            return result === null ? null : resultChecksum(result);
+          },
+          dayTimeMs: () =>
+            welcome.dayTimeMs + (performance.now() - welcomedAt) + dayOffsetMs,
+          explored: () => {
+            const tiles = map.explored.tiles();
+            let cells = 0;
+            for (const tile of tiles) {
+              for (const byte of tile.bits) {
+                for (let b = byte; b > 0; b >>= 1) cells += b & 1;
+              }
+            }
+            return { tiles: tiles.length, cells };
+          },
         };
         void pool.ready.then((selfTest) => (stats.selfTest = selfTest));
       }

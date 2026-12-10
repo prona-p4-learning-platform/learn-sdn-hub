@@ -1323,13 +1323,43 @@ The settings menu of #138 with #211's hold or toggle. The GDD and spec name the 
 - **Lab sheet inside a world** (the author's choice, after the commit above): a **Lab sheet** button in the world menu instead of the corner button, so nothing covers the view while playing; the main menu keeps the corner button. The minimap moves up into the top-right corner it frees.
 - **Minimap corner** (the author's choice): a synced setting `minimapCorner`, one of the four corners, top right by default; a stored record without it reads as top right. Picked in the settings dialog (disabled while the minimap is off), 12 px from both edges. The world menu stops short of a top-right minimap; a top-left one moves below the menu while the menu shows (the menu's height is measured) and returns to the corner while playing. A world server older than this change drops the field when saving, so the corner comes back as top right until it is restarted.
 
-## Where things stand (end of 2026-12-10)
+## 2026-12-10 — Stage 2 Task 8: verification
+
+All gates pass in the four workspaces (counts in the stage's review comment). The two-user check ran in headless Chromium (WebGPU on SwiftShader) against an own stack on ports 3100–3102: alice and bob, each in their own browser context, in a public world with seed 42 and the default settings.
+
+- **Same world:** 20 distinct chunks (8 at the surface around the spawn, 6 down the nearest cave entrance, 6 in the hills 200–400 m out) and the 9 generation regions around the spawn (objects, ruins, deposits) have the same checksum from both clients' terrain workers, 29 of 29. Both drew 150 chunks, 314 394 triangles and 579 objects at the spawn, and the dev self-test found no mismatch. Two screenshots from the same pose match except for the minimap (each player explored other ground) and a few far trees still fading in at the edge of the object distance, which depends on when each client loaded their regions.
+- **Movement:** alice sprinted 168 m to the nearest cave mouth and down its entrance tunnels to 34 m below the surface; bob walked about 245 m east to the pond near the spawn and swam across it. Neither got a correction, here or in 43 s of both sprinting around a square near the spawn. Bob's presence view showed alice at her exact pose in the cave.
+- **Time of day:** after a fresh `Welcome`, both clients' times of day differ by 115–169 ms, the delay between the two reads.
+- **Re-entry:** after walking 134 m and 155 m from the spawn, leaving and entering again kept both poses to the 1/256 m and the explored area cell for cell. From the spawn, the server's record held 2–3 cells more than the client had revealed (the client reveals every 8 m, the server on every accepted move), as Task 7a intends.
+
+**Numbers:**
+
+| Measure | Value |
+|---|---|
+| Chunk generation and meshing, plain Node (5 seeds, every chunk with a surface within 384 m of the spawn, 2 573 chunks) | mean 1.55 ms, p95 2.07 ms, max 11.8 ms (the first chunk fills caches) |
+| The same in the browser's terrain workers, from `automataDebug.stats` (two clients, 520–740 chunks each) | mean 2.7–3.2 ms, p95 3.8–4.2 ms |
+| Game socket per client, two players standing still | in 0.44 KiB/s (10 presence frames/s), out 0 |
+| Game socket per client, both sprinting | in 0.44 KiB/s, out 0.28–0.31 KiB/s (14–15 move frames/s) |
+| fps at the default view distance (384 m) | not measured: see below |
+
+The browser numbers come from a Ryzen 9 7950X3D, while SwiftShader rendered both views on the same CPU, so the workers shared it with the renderer. They meet the 5 ms budget, but a slower laptop CPU may not.
+
+### Open
+
+- **fps on an integrated GPU, and the chunk time on a laptop CPU.** Headless Chromium on this machine offers only SwiftShader (a fallback adapter): with hardware Vulkan its GPU process crashes, and the machine's Radeon 610M is not exposed to the system. SwiftShader's 15–27 fps say nothing about a GPU. As the plan says, the author measures on a laptop with an integrated GPU: a development build, a world at the default settings, and `automataDebug.stats` in the browser console (`fps`, `chunkMeanMs`, `chunkP95Ms`, `chunksDrawn`) after standing at the spawn for 30 s and after sprinting for 30 s. The default view distance of 384 m (Task 7b) stays proposed until then. If the laptop misses 60 fps or 5 ms, the plan is: default view distance 256 m, and the object distance of medium quality down to 128 m; a profile in Chromium's performance panel decides whether the terrain or the objects cost more.
+
+### Proposed, awaiting confirmation
+
+- **Development hooks for the check:** `automataDebug` (development builds only) gains `workerChecksum(request)` (an FNV-1a checksum of what this client's terrain workers make for a chunk or region request, without the timing; `frontend/src/automata/workers/checksum.ts`, with a test), `dayTimeMs()`, `explored()` (tiles and cells) and `entrances` (the ends of each planned cave's entrance tunnels). Production builds have none of them.
+- **A hot reload shifts the time of day** (development only): when Vite reloads the world view, it mounts again with the stored `Welcome` but a new start time, so its time of day lags by the time since `Welcome` (1.3 s in the check). Entering again fixes it. Nothing to change.
+
+## Where things stand (end of 2026-12-10, after Stage 2 Task 8)
 
 The design is complete and the plan is rewritten. Every open question up to 91 is answered, and 95–106 on assets (#215–#226); #162–#176 record the technical decisions of the rewrite.
 
 1. **Review the new spec and plans:** [`docs/superpowers/specs/2026-12-02-automata-design.md`](../superpowers/specs/2026-12-02-automata-design.md) and the six `2026-12-02-automata-stage-*.md` plans. The schedule in spec section 22 is a proposal.
 2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`) is finished and reviewed. Tasks 1–7 built the workspaces, protocol in core, game assignment type with loader validation, access check and WebSocket proxy, world server with worker pool, stores and presence, lobby with worlds, invite codes and moderation, frontend with Vitest, string table, connection, main menu and dialogs, presence view with an in-world moderation menu, and lab sheet drawer (#165's check passed; #177, #179–#195); #171 is raised as [issue 457](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/457). Task 8 brought CI jobs and path filters for `automata/**`, frontend and all-in-one images from the repository root, the `automata-server` image and compose service, AGENTS.md and README (#196–#199); both workflows ran the new jobs on `2446896` and passed. Task 9 verified it end to end: all gates pass in the four workspaces, the manual check passed every item of the plan, the gap it found is fixed (#201), and README documents the local run. Stage 1's review comment (gates, manual check, screenshots, AI usage) is posted on [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), from the comparison of `ba44ee3` to `3b5e643` (#200); later stages are reviewed the same way, on the feature branch (#202).
-3. **Stage 2** (`2026-12-02-automata-stage-2-world.md`, target 2027-01-17) is next. Its plan is refined to step level (#176), with the world centre and spawn, position across visits, object collision and the biome distance bound decided (#203–#206), and movement settled (#207–#213: unlimited sprint, crouching with an edge guard, no climbing, return to spawn, hold or toggle, fly mode for platform admins, snappy feel). It is implemented task by task on the feature branch (#202). Done:
+3. **Stage 2** (`2026-12-02-automata-stage-2-world.md`, target 2027-01-17) is implemented and verified; only the fps measurement on an integrated GPU is left. Its plan is refined to step level (#176), with the world centre and spawn, position across visits, object collision and the biome distance bound decided (#203–#206), and movement settled (#207–#213: unlimited sprint, crouching with an edge guard, no climbing, return to spawn, hold or toggle, fly mode for platform admins, snappy feel). It is implemented task by task on the feature branch (#202). Done:
    - Tasks 1–4: math, terrain, chunks and meshing, deposits, objects and ruins;
    - Task 5: terrain streaming and rendering in the browser;
    - Task 6: movement, swimming, the server's movement check, stored positions and return to spawn.
@@ -1338,7 +1368,8 @@ The design is complete and the plan is rewritten. Every open question up to 91 i
    - Mouse look spikes on Windows: raw mouse movement and a filter for single implausible moves (2026-12-04 entry).
    - Task 7a: map, minimap, explored area and markers (2026-12-04 entry).
    - Task 7b: player settings (2026-12-10 entry).
-   Next, Task 8 (verification). The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93); open question 94 (teachers reaching students) until Stage 3 Task 10.
+   - Task 8: verification (2026-12-10 entry): all gates pass; two clients agree on 20 chunks and 9 regions, walk into a cave and swim without corrections, and keep pose and explored area across re-entry; chunks take 1.55 ms in Node and 2.7–3.2 ms in the browser's workers (p95 under 4.3 ms); a client receives 0.44 KiB/s.
+   Next: the author measures fps and chunk times on a laptop with an integrated GPU (the Task 8 entry's open item; headless Chromium here has no hardware adapter), then posts the stage's review comment on issue 443. After that, Stage 3. The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93); open question 94 (teachers reaching students) until Stage 3 Task 10.
 4. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details wait there for confirmation.
 5. **Still open from Stage 1**, not blocking Stage 2. Two hardening notes from the Stage 1 review: a cap on queued lobby requests per session in the world server's `Host.ts`, and `maxPayload` on the proxy's upstream socket (`GameHandler.ts`). Proposed and awaiting confirmation: how the proxy answers a failing access check (2026-12-02 Task 4 entry), the world server's wire details (2026-12-02 Task 5 entry), the lobby's wire details (2026-12-03 Task 6 entry), the frontend's details (2026-12-03 Task 7 entry: reconnecting, client codes, position conventions, presence, dialog defaults, a retrying tab taking over, the lab sheet's advice for fast mice) and the details of CI, images and compose (2026-12-03 Task 8 entry). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
 
