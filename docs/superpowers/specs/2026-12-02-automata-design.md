@@ -125,7 +125,7 @@ The internal token never reaches the browser or a log line (checked by grep in S
 - **Session phases:** *lobby* (main menu) → `EnterWorld{worldId}` → *in world* → `LeaveWorld` back to the lobby.
 - **Lobby (control):** world lists (mine, public; at most 100 worlds each, #191), create world (settings, #45), join with code, enter world, world details and settings, invite codes, members (paged by 100, #191; kick, ban, unban, roles; addressed by world-scoped member ids, #177), quit a world (#186), transfer ownership, delete and restore (#44), display name (#108, rules #190), user settings sync (#138). A session removed from its world (kick, ban, deletion) gets a Notice and stays in the lobby (#187).
 - **In world (binary):** `Welcome`, `Move`, `PlayerStates` (10 Hz, quantized), `PositionCorrection`, `SubscribeRegions`, `RegionSnapshot`, `EntityAdded/Removed/Updated`, `MachineState`, `NetworkState`, `BeltSnapshot`, `ActionResult{seq, code}`.
-- **In world (control):** build, remove, configure, inventory moves, craft, gather, drop and pick up, team operations, chat and pings (#107), map markers, use item, respawn choice.
+- **In world (control):** build, remove, configure, inventory moves, craft, gather, drop and pick up, team operations, chat and pings (#107), map markers, use item, respawn choice, go to player (platform admins, #228), give items (development flag, #227). From Stage 3 on, one control tag per subject with an `op` field (2026-12-10 Stage 3 refinement entry).
 - **Positions:** `i32` in 1/256 m (fits the 16 384 m radius); yaw `u16`.
 - **Rate limits:** build and interaction actions 10/s per player (counting actions, not entities, #52); chat and pings separately (#107); invite code redemption per user (#22).
 
@@ -248,7 +248,7 @@ On unload a world stores measured per-entity rates over the last 60 s. On load, 
 | `AUTOMATA_DELETE_GRACE_DAYS` | server | `7` | restore window (#44) |
 | `AUTOMATA_WORLD_LIFETIME_DAYS` | server | unset | optional automatic deletion, off by default (#44) |
 | `AUTOMATA_CATCHUP_MAX_DAYS` | server | `14` | catch-up cap |
-| `AUTOMATA_DEV_COMMANDS` | server | unset | `1` enables item grants for manual testing (Stage 5); never set in production |
+| `AUTOMATA_DEV_COMMANDS` | server | unset | `1` lets platform admins give themselves items from the in-world menu, for manual checks from Stage 3 on (#227); never set in production |
 
 ## 18. Deployment and CI
 
@@ -292,7 +292,7 @@ Each stage has its plan in `docs/superpowers/plans/2026-12-02-automata-stage-N-*
 |---|---|---|
 | 1 | `…-stage-1-platform.md` | workspaces, CI and images (A1–A3), game type and loader (A6), proxy (A4, B8), world server, lobby: main menu, world creation, visibility, invite codes, world roles, kick and ban, limits, deletion, display names, string table, presence on a flat plane |
 | 2 | `…-stage-2-world.md` | terrain, biomes, sea and lakes, caves, deposits, world objects, ruins (generation), hazard zones; chunk streaming (B7); movement, swimming and server check; day and night; map and minimap; settings menu |
-| 3 | `…-stage-3-building.md` | inventory, gathering, crafting, tiers and unlocks, teams, protection, building with costs, supports and runs, drag placement, limits, crates, drops and containers, saplings, cosmetic pieces, health, chat and pings, entity persistence, placeholder models and GLB loading |
+| 3 | `…-stage-3-building.md` | inventory, gathering, crafting, tiers and unlocks, teams, protection, building with costs, supports and runs, drag placement, limits, crates, drops and containers, saplings, cosmetic pieces, health, chat and pings, go to player (#228), the development give command (#227), entity persistence, placeholder models and GLB loading; in vertical slices (#229) |
 | 4 | `…-stage-4-solids.md` | catalogue in code, simulation core, belts, machines, extractors, speed and upgrades, status, statistics, engine link and phase 1 deliveries, ruin loot and delivery puzzles, alternative recipes, scanner, onboarding, belt worker, benchmark, first audio |
 | 5 | `…-stage-5-networks.md` | power, fluids, gases, electric machines, tiers 2–6, suits and hazard damage, teleport beacons, power, pressure and routing puzzles, ancient seal, phases 3–6 and the final rate test |
 | 6 | `…-stage-6-ops.md` | catch-up, lifecycle, world overview, platform admin tab, deletion jobs, Helm and compose, performance and accessibility pass, audio completion, optional weather |
