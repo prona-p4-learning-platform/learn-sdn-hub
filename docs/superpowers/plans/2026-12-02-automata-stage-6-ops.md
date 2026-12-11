@@ -45,7 +45,8 @@ Internal routes of spec section 8.5; `backend/src/routes/admin.ts` proxies; `fro
 
 ### Task 5: Performance and accessibility pass
 
-- 60 fps at the default view distance on an integrated GPU with a phase 5 factory in view; chunk meshing ≤ 5 ms; tick ≤ 10 ms at 5 000 entities; network ≤ 50 KB/s per client. Profile and fix; numbers in the review comment.
+- 60 fps at the default view distance on an integrated GPU with a phase 5 factory in view; chunk meshing ≤ 5 ms on average in every browser and at the 95th percentile in Chromium (#235); tick ≤ 10 ms at 5 000 entities; network ≤ 50 KB/s per client. Profile and fix; numbers in the review comment.
+- Firefox's chunk-time tail (#234): first cheaper `biomeWeights` and density sampling, without changing their output (golden vectors); WebAssembly for the whole chunk path only after that, as its own decision under spec section 24. The 2026-12-11 "Chunk time" entries hold the profile and the benchmark method.
 - Optional terrain LOD with skirts if the view distance needs it.
 - Accessibility: status never by colour alone (icons everywhere), readable nights, key rebinding complete, UI scale with the browser zoom.
 

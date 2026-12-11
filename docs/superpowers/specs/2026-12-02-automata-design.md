@@ -280,7 +280,7 @@ On unload a world stores measured per-entity rates over the last 60 s. On load, 
 ## 21. Budgets
 
 - 60 fps at the default view distance on an integrated GPU (GDD section 15).
-- Chunk generation and meshing ≤ 5 ms per chunk in a worker.
+- Chunk generation and meshing ≤ 5 ms per chunk in a worker on average in every supported browser; the 95th percentile ≤ 5 ms in Chromium, best effort in Firefox, whose workers discard their compiled code every 5 s (#235).
 - Tick ≤ 10 ms per world at 5 000 entities; the phase 6 reference factory (catalogue section 9) with its logistics fits under the 20 000 cap and the tick budget (#139), checked by the Stage 4 benchmark and again in Stage 5.
 - Network ≤ 50 KB/s per client in a busy factory.
 
