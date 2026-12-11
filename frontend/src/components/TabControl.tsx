@@ -21,7 +21,7 @@ function TabPanel(props: TabsProps) {
       hidden={value !== index}
       id={`tabpanel-${index}`}
       key={`tabpanel-${index}`}
-      style={{ height: window.innerHeight - 120 + "px" }}
+      style={{ height: window.innerHeight - 168 + "px" }}
       aria-labelledby={`tab-${index}`}
       {...other}
     >

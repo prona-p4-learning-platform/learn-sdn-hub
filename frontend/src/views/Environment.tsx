@@ -783,7 +783,7 @@ function Environment(): JSX.Element {
       )}
 
       {layoutMode === "sheet-over-terminals" && (
-        <Grid container spacing={1} sx={{ p: 1, height: "calc(100vh - 100px)" }}>
+        <Grid container spacing={1} sx={{ p: 1, height: "calc(100vh - 120px)" }}>
           <Grid item xs={6} sx={{ display: "flex", flexDirection: "column", height: "100%", gap: 1 }}>
             <Box sx={{ flex: 1, border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "auto", p: 1 }}>
               <Typography variant="subtitle2" color="textSecondary">Lab Sheet</Typography>
@@ -803,7 +803,7 @@ function Environment(): JSX.Element {
       )}
 
       {layoutMode === "terminals-right" && (
-        <Grid container spacing={1} sx={{ p: 1, height: "calc(100vh - 100px)" }}>
+        <Grid container spacing={1} sx={{ p: 1, height: "calc(100vh - 120px)" }}>
           <Grid item xs={6} sx={{ height: "100%" }}>
             <Box sx={{ height: "100%", border: "1px solid", borderColor: "divider", borderRadius: 1, overflow: "auto", p: 1 }}>
               <Typography variant="subtitle2" color="textSecondary">Lab Sheet</Typography>
