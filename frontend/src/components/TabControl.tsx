@@ -2,14 +2,10 @@ import { useState, ChangeEvent } from "react";
 import {
   Box,
   Grid,
-  IconButton,
   Tab,
   Tabs,
-  Tooltip,
   Typography,
 } from "@mui/material";
-
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
 
 interface TabsProps {
   index: number;
@@ -43,8 +39,6 @@ function TabPanel(props: TabsProps) {
 interface TabControlProps {
   tabNames: string[];
   children?: JSX.Element | JSX.Element[];
-  handleRestart: () => void;
-  environmentStatus: string;
   timerComponent?: JSX.Element;
 }
 
@@ -53,10 +47,6 @@ export default function TabControl(props: TabControlProps): JSX.Element {
 
   const handleChange = (_event: ChangeEvent<unknown>, newValue: number) => {
     setValue(newValue);
-  };
-
-  const handleRestartConfirmation = () => {
-    props.handleRestart();
   };
 
   return (
@@ -76,19 +66,6 @@ export default function TabControl(props: TabControlProps): JSX.Element {
         <Box sx={{ mx: "auto " }} />
         <Grid item sx={{ flexGrow: 1, textAlign: "center" }}>
           {props.timerComponent && props.timerComponent}
-        </Grid>
-        <Box sx={{ mx: "auto " }} />
-        <Grid item>
-          <Typography align="center" variant="body2">
-            Status: {props.environmentStatus}
-          </Typography>
-        </Grid>
-        <Grid item>
-          <Tooltip title="Restart environment" placement="left">
-            <IconButton color="primary" onClick={handleRestartConfirmation}>
-              <RestartAltIcon />
-            </IconButton>
-          </Tooltip>
         </Grid>
       </Grid>
 

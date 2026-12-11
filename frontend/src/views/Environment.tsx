@@ -9,13 +9,16 @@ import {
   DialogContent,
   DialogContentText,
   Grid,
+  IconButton,
   Step,
   StepButton,
   Stepper,
+  Tooltip,
   Typography,
   ToggleButton,
   ToggleButtonGroup,
 } from "@mui/material";
+import RestartAltIcon from "@mui/icons-material/RestartAlt";
 import { useSnackbar } from "notistack";
 import mermaid from "mermaid";
 import ReactMarkdown from "react-markdown";
@@ -733,13 +736,13 @@ function Environment(): JSX.Element {
         aria-label="layout mode"
       >
         <ToggleButton value="sheet-over-terminals" title="Sheet over Terminals (Left) & Editor (Right)">
-          Sheet / Terms
+          Lab Sheet / Terminals
         </ToggleButton>
         <ToggleButton value="terminals-right" title="Assignment (Left) & Terminals over Editor (Right)">
-          Terms Right
+          Terminals Right
         </ToggleButton>
         <ToggleButton value="legacy-tabs" title="Legacy Tabbed View">
-          Tabs
+          Tabbed
         </ToggleButton>
       </ToggleButtonGroup>
     </Box>
@@ -756,14 +759,11 @@ function Environment(): JSX.Element {
         <Typography variant="body2" sx={{ mx: 2 }}>
           Status: {environmentStatus}
         </Typography>
-        <Button
-          variant="outlined"
-          color="primary"
-          size="small"
-          onClick={handleRestartDialogOpen}
-        >
-          Restart
-        </Button>
+        <Tooltip title="Restart environment" placement="left">
+          <IconButton color="primary" onClick={handleRestartDialogOpen} aria-label="Restart environment">
+            <RestartAltIcon />
+          </IconButton>
+        </Tooltip>
       </Box>
 
       {layoutMode === "legacy-tabs" && (
@@ -771,8 +771,6 @@ function Environment(): JSX.Element {
           <Grid item xs={6}>
             <TabControl
               tabNames={["Assignment", "Terminals"]}
-              handleRestart={handleRestartDialogOpen}
-              environmentStatus={environmentStatus}
             >
               {assignmentPanel}
               <Box sx={{ p: 1 }}>{terminalsPanel}</Box>
