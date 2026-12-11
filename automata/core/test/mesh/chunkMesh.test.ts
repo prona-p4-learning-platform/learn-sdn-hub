@@ -270,6 +270,9 @@ describe("chunks", () => {
         checksum(mesh.indices, 1),
         checksum(mesh.attributes, 1),
         mesh.waterIndices.length / 6,
+        // the normals' float bits, so a rewrite of the mesher must keep
+        // them exactly
+        checksum(new Uint32Array(mesh.normals.buffer), 1),
       ];
     });
     expectGolden(1, "mesh", { chunks: rows });

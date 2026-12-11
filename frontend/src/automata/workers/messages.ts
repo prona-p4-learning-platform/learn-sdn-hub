@@ -11,7 +11,9 @@ import type {
 
 export type TerrainRequest =
   | { op: "column"; cx: number; cz: number }
-  | { op: "chunk"; cx: number; cy: number; cz: number }
+  // a chunk; with its column's info, when the main thread has it, the
+  // worker classifies the chunk without summarising the column again
+  | { op: "chunk"; cx: number; cy: number; cz: number; column?: ColumnInfo }
   | { op: "region"; rx: number; rz: number }
   // a map tile (Task 7a); scale in metres per pixel: 2, 8 or 32
   | { op: "mapTile"; tx: number; tz: number; scale: MapScale };

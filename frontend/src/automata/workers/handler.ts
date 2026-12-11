@@ -2,6 +2,7 @@
 // so tests can call it directly (jsdom has no workers).
 
 import {
+  type ColumnSummary,
   ONE,
   ObjectKind,
   type Terrain,
@@ -17,6 +18,7 @@ import {
 import { renderMapTile } from "../render/map/mapTiles";
 import type {
   ChunkData,
+  ColumnInfo,
   PlacedObject,
   TerrainRequest,
   TerrainResult,
@@ -72,7 +74,13 @@ export class TerrainHandler {
         };
       }
       case "chunk":
-        return this.chunk(terrain, request.cx, request.cy, request.cz);
+        return this.chunk(
+          terrain,
+          request.cx,
+          request.cy,
+          request.cz,
+          request.column,
+        );
       case "mapTile": {
         const { tx, tz, scale } = request;
         const pixels = renderMapTile(terrain, tx, tz, scale);
@@ -102,9 +110,17 @@ export class TerrainHandler {
     }
   }
 
-  private chunk(terrain: Terrain, cx: number, cy: number, cz: number): Handled {
+  private chunk(
+    terrain: Terrain,
+    cx: number,
+    cy: number,
+    cz: number,
+    column: ColumnInfo | undefined,
+  ): Handled {
     const start = performance.now();
-    const kind = classifyChunk(columnSummary(terrain, cx, cz), cy);
+    const summary =
+      column === undefined ? columnSummary(terrain, cx, cz) : summaryOf(column);
+    const kind = classifyChunk(summary, cy);
     const empty = {
       positions: new Float32Array(0),
       normals: new Float32Array(0),
@@ -142,4 +158,18 @@ export class TerrainHandler {
       ] as ArrayBuffer[],
     };
   }
+}
+
+// a column's summary back from the info the main thread keeps: the
+// heights went out as Q16.16 / ONE, which a double holds exactly, so they
+// come back unchanged
+export function summaryOf(info: ColumnInfo): ColumnSummary {
+  const minSurfaceQ = info.minSurface * ONE;
+  return {
+    minSurfaceQ,
+    maxSurfaceQ: info.maxSurface * ONE,
+    caveMinY: info.caveMinY,
+    caveMaxY: info.caveMaxY,
+    water: minSurfaceQ < 0,
+  };
 }

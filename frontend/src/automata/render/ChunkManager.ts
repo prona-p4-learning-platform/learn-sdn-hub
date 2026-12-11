@@ -113,7 +113,8 @@ export class ChunkManager {
       const key = chunkKey(cx, cy, cz);
       keep.add(`chunk:${key}`);
       if (!this.chunks.has(key)) {
-        this.ask(`chunk:${key}`, { op: "chunk", cx, cy, cz }, priority);
+        const column = this.columns.get(`${cx},${cz}`);
+        this.ask(`chunk:${key}`, { op: "chunk", cx, cy, cz, column }, priority);
       }
     }
 

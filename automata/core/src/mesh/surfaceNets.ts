@@ -11,6 +11,11 @@
 // neighbouring chunks share no quad and miss none. Vertex positions are
 // rounded to 1/256 m, which float32 holds exactly, so a vertex that two
 // chunks compute from the same samples lands on the same world point.
+//
+// This runs for every chunk a client streams, so it avoids closures,
+// destructuring and growing plain arrays in its loops (the chunk budget,
+// spec section 21). Its output is pinned bit for bit by the golden meshes,
+// the normals included.
 
 export interface NetsMesh {
   positions: Float32Array; // x, y, z per vertex, chunk-local metres
@@ -23,64 +28,118 @@ export interface NetsMesh {
 
 const QUANTUM = 256; // positions in 1/256 m
 
-// the 12 edges of a cell as pairs of corner numbers; corner c is at
-// (c & 1, (c >> 1) & 1, (c >> 2) & 1)
-const EDGES: readonly (readonly [number, number])[] = [
-  [0, 1],
-  [2, 3],
-  [4, 5],
-  [6, 7],
-  [0, 2],
-  [1, 3],
-  [4, 6],
-  [5, 7],
-  [0, 4],
-  [1, 5],
-  [2, 6],
-  [3, 7],
-];
+// The 12 edges of a cell, corner c at (c & 1, (c >> 1) & 1, (c >> 2) & 1).
+// Each edge runs from corner A, whose bit on the edge's axis is 0, to
+// corner B, whose bit is 1, and the crossing t = A / (A - B) lies in
+// [0, 1]. So the crossing's coordinate along the edge's axis is t, and its
+// other two are A's bits. The order is the order the crossings are summed
+// in, which the float sums depend on.
+const EDGE_A = Int8Array.of(0, 2, 4, 6, 0, 1, 4, 5, 0, 1, 2, 3);
+const EDGE_B = Int8Array.of(1, 3, 5, 7, 2, 3, 6, 7, 4, 5, 6, 7);
+const EDGE_AXIS = Int8Array.of(0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2);
+
+// buffers reused from call to call: a worker meshes one chunk at a time,
+// and the results are copied out of them
+let solid = new Uint8Array(0);
+let vertexOf = new Int32Array(0);
+let positions = new Float32Array(0);
+let normals = new Float32Array(0);
+let vertexCells = new Int32Array(0);
+let indices = new Uint32Array(0);
+
+function grownF32(a: Float32Array, need: number): Float32Array {
+  if (need <= a.length) return a;
+  const next = new Float32Array(Math.max(need, a.length * 2));
+  next.set(a);
+  return next;
+}
+
+function grownI32(a: Int32Array, need: number): Int32Array {
+  if (need <= a.length) return a;
+  const next = new Int32Array(Math.max(need, a.length * 2));
+  next.set(a);
+  return next;
+}
+
+function grownU32(a: Uint32Array, need: number): Uint32Array {
+  if (need <= a.length) return a;
+  const next = new Uint32Array(Math.max(need, a.length * 2));
+  next.set(a);
+  return next;
+}
 
 export function surfaceNets(samples: Int32Array, n: number): NetsMesh {
   const cells = n - 1;
-  const at = (x: number, y: number, z: number) => samples[x + n * (y + n * z)];
-  const vertexOf = new Int32Array(cells * cells * cells).fill(-1);
-  const cellIndex = (x: number, y: number, z: number) =>
-    x + cells * (y + cells * z);
+  const nn = n * n;
+  const total = nn * n;
+  const cellCount = cells * cells * cells;
 
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const vertexCells: number[] = [];
+  if (solid.length < total) solid = new Uint8Array(total);
+  for (let s = 0; s < total; s++) solid[s] = samples[s] > 0 ? 1 : 0;
+  if (vertexOf.length < cellCount) vertexOf = new Int32Array(cellCount);
+  vertexOf.fill(-1, 0, cellCount);
+
+  // sample offsets of the corners, and of each edge's two corners
+  const cornerAt = Int32Array.of(
+    0,
+    1,
+    n,
+    n + 1,
+    nn,
+    nn + 1,
+    nn + n,
+    nn + n + 1,
+  );
   const corner = new Float64Array(8);
+  let vertices = 0;
 
   for (let z = 0; z < cells; z++) {
     for (let y = 0; y < cells; y++) {
-      for (let x = 0; x < cells; x++) {
-        let mask = 0;
-        for (let c = 0; c < 8; c++) {
-          const value = at(x + (c & 1), y + ((c >> 1) & 1), z + ((c >> 2) & 1));
-          corner[c] = value;
-          if (value > 0) mask |= 1 << c;
-        }
+      let base = n * (y + n * z);
+      let cell = cells * (y + cells * z);
+      for (let x = 0; x < cells; x++, base++, cell++) {
+        const mask =
+          solid[base] |
+          (solid[base + 1] << 1) |
+          (solid[base + n] << 2) |
+          (solid[base + n + 1] << 3) |
+          (solid[base + nn] << 4) |
+          (solid[base + nn + 1] << 5) |
+          (solid[base + nn + n] << 6) |
+          (solid[base + nn + n + 1] << 7);
         if (mask === 0 || mask === 255) continue;
+
+        for (let c = 0; c < 8; c++) corner[c] = samples[base + cornerAt[c]];
 
         let sx = 0;
         let sy = 0;
         let sz = 0;
         let crossings = 0;
-        for (const [a, b] of EDGES) {
-          const solidA = (mask >> a) & 1;
-          if (solidA === ((mask >> b) & 1)) continue;
+        for (let e = 0; e < 12; e++) {
+          const a = EDGE_A[e];
+          const b = EDGE_B[e];
+          if (((mask >> a) & 1) === ((mask >> b) & 1)) continue;
           const t = corner[a] / (corner[a] - corner[b]);
-          sx += (a & 1) + t * ((b & 1) - (a & 1));
-          sy += ((a >> 1) & 1) + t * (((b >> 1) & 1) - ((a >> 1) & 1));
-          sz += ((a >> 2) & 1) + t * (((b >> 2) & 1) - ((a >> 2) & 1));
+          const axis = EDGE_AXIS[e];
+          sx += axis === 0 ? t : a & 1;
+          sy += axis === 1 ? t : (a >> 1) & 1;
+          sz += axis === 2 ? t : (a >> 2) & 1;
           crossings++;
         }
-        const quantize = (cell: number, offset: number) =>
-          Math.round((cell - 1 + offset / crossings) * QUANTUM) / QUANTUM;
-        vertexOf[cellIndex(x, y, z)] = positions.length / 3;
-        vertexCells.push(x, y, z);
-        positions.push(quantize(x, sx), quantize(y, sy), quantize(z, sz));
+
+        positions = grownF32(positions, (vertices + 1) * 3);
+        normals = grownF32(normals, (vertices + 1) * 3);
+        vertexCells = grownI32(vertexCells, (vertices + 1) * 3);
+        const p = vertices * 3;
+        vertexOf[cell] = vertices++;
+        vertexCells[p] = x;
+        vertexCells[p + 1] = y;
+        vertexCells[p + 2] = z;
+        positions[p] = Math.round((x - 1 + sx / crossings) * QUANTUM) / QUANTUM;
+        positions[p + 1] =
+          Math.round((y - 1 + sy / crossings) * QUANTUM) / QUANTUM;
+        positions[p + 2] =
+          Math.round((z - 1 + sz / crossings) * QUANTUM) / QUANTUM;
 
         // density grows into the solid: the outward normal is its negative
         // gradient, averaged over the cell's four edges per axis
@@ -112,61 +171,69 @@ export function surfaceNets(samples: Int32Array, n: number): NetsMesh {
           corner[7] -
           corner[3];
         const length = Math.sqrt(gx * gx + gy * gy + gz * gz);
-        if (length === 0) normals.push(0, 1, 0);
-        else normals.push(-gx / length, -gy / length, -gz / length);
+        if (length === 0) {
+          normals[p] = 0;
+          normals[p + 1] = 1;
+          normals[p + 2] = 0;
+        } else {
+          normals[p] = -gx / length;
+          normals[p + 1] = -gy / length;
+          normals[p + 2] = -gz / length;
+        }
       }
     }
   }
 
   // one quad per crossed edge starting inside the chunk; the four cells
   // around an edge along axis a are listed counter-clockwise in the plane
-  // of the next two axes (b, c), seen from +a
-  const indices: number[] = [];
-  const quad = (
-    v0: number,
-    v1: number,
-    v2: number,
-    v3: number,
-    flip: boolean,
-  ) => {
-    if (flip) indices.push(v0, v3, v2, v0, v2, v1);
-    else indices.push(v0, v1, v2, v0, v2, v3);
-  };
-  const vertex = (x: number, y: number, z: number) =>
-    vertexOf[cellIndex(x, y, z)];
+  // of the next two axes (b, c), seen from +a. A quad's cells all hold a
+  // vertex: the edge is one of each cell's edges, so each cell is mixed.
+  const cx = 1; // cell index steps
+  const cy = cells;
+  const cz = cells * cells;
+  let count = 0;
   const last = n - 2;
   for (let k = 1; k <= last; k++) {
     for (let j = 1; j <= last; j++) {
-      for (let i = 1; i <= last; i++) {
-        const here = at(i, j, k) > 0;
+      let s = 1 + n * (j + n * k);
+      // the cell whose lowest sample is (i, j, k)
+      let c = 1 + cells * (j + cells * k);
+      for (let i = 1; i <= last; i++, s++, c++) {
+        const here = solid[s];
         // along x: cells in (y, z)
-        if (here !== at(i + 1, j, k) > 0) {
-          quad(
-            vertex(i, j - 1, k - 1),
-            vertex(i, j, k - 1),
-            vertex(i, j, k),
-            vertex(i, j - 1, k),
-            !here,
+        if (here !== solid[s + 1]) {
+          indices = grownU32(indices, count + 6);
+          count = quad(
+            count,
+            vertexOf[c - cy - cz],
+            vertexOf[c - cz],
+            vertexOf[c],
+            vertexOf[c - cy],
+            here === 0,
           );
         }
         // along y: cells in (z, x)
-        if (here !== at(i, j + 1, k) > 0) {
-          quad(
-            vertex(i - 1, j, k - 1),
-            vertex(i - 1, j, k),
-            vertex(i, j, k),
-            vertex(i, j, k - 1),
-            !here,
+        if (here !== solid[s + n]) {
+          indices = grownU32(indices, count + 6);
+          count = quad(
+            count,
+            vertexOf[c - cx - cz],
+            vertexOf[c - cx],
+            vertexOf[c],
+            vertexOf[c - cz],
+            here === 0,
           );
         }
         // along z: cells in (x, y)
-        if (here !== at(i, j, k + 1) > 0) {
-          quad(
-            vertex(i - 1, j - 1, k),
-            vertex(i, j - 1, k),
-            vertex(i, j, k),
-            vertex(i - 1, j, k),
-            !here,
+        if (here !== solid[s + nn]) {
+          indices = grownU32(indices, count + 6);
+          count = quad(
+            count,
+            vertexOf[c - cx - cy],
+            vertexOf[c - cy],
+            vertexOf[c],
+            vertexOf[c - cx],
+            here === 0,
           );
         }
       }
@@ -174,9 +241,36 @@ export function surfaceNets(samples: Int32Array, n: number): NetsMesh {
   }
 
   return {
-    positions: Float32Array.from(positions),
-    normals: Float32Array.from(normals),
-    indices: Uint32Array.from(indices),
-    cells: Int32Array.from(vertexCells),
+    positions: positions.slice(0, vertices * 3),
+    normals: normals.slice(0, vertices * 3),
+    indices: indices.slice(0, count),
+    cells: vertexCells.slice(0, vertices * 3),
   };
+}
+
+// two triangles of a quad into the shared index buffer; the next free slot
+function quad(
+  at: number,
+  v0: number,
+  v1: number,
+  v2: number,
+  v3: number,
+  flip: boolean,
+): number {
+  const out = indices;
+  out[at] = v0;
+  if (flip) {
+    out[at + 1] = v3;
+    out[at + 2] = v2;
+    out[at + 3] = v0;
+    out[at + 4] = v2;
+    out[at + 5] = v1;
+  } else {
+    out[at + 1] = v1;
+    out[at + 2] = v2;
+    out[at + 3] = v0;
+    out[at + 4] = v2;
+    out[at + 5] = v3;
+  }
+  return at + 6;
 }

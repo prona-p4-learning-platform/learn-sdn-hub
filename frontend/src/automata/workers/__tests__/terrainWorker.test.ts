@@ -3,10 +3,11 @@ import {
   DEFAULT_SETTINGS,
   ONE,
   ObjectKind,
+  columnSummary,
   createTerrain,
 } from "@learn-sdn-hub/automata-core";
 
-import { TerrainHandler, placeObject } from "../handler";
+import { TerrainHandler, placeObject, summaryOf } from "../handler";
 import {
   type WorkerLike,
   TerrainWorkerPool,
@@ -53,6 +54,37 @@ describe("terrain worker", () => {
 
     const region = handler.handle({ op: "region", rx: 0, rz: 0 }).reply;
     expect(region.op).toBe("region");
+  });
+
+  it("classifies chunks from the column info the main thread sends", () => {
+    const terrain = createTerrain(settings, 1);
+    // the summary comes back exactly from the info, also with caves and
+    // under the sea
+    for (let cx = -12; cx <= 12; cx += 3) {
+      for (let cz = -12; cz <= 12; cz += 3) {
+        const column = handler.handle({ op: "column", cx, cz }).reply;
+        if (column.op !== "column") throw new Error("no column");
+        expect(summaryOf(column.info)).toEqual(columnSummary(terrain, cx, cz));
+      }
+    }
+
+    // and a chunk meshed with the info is the chunk meshed without it
+    const column = handler.handle({ op: "column", cx: 0, cz: 0 }).reply;
+    if (column.op !== "column") throw new Error("no column");
+    const cy = Math.floor(column.info.minSurface / 32);
+    const plain = handler.handle({ op: "chunk", cx: 0, cy, cz: 0 }).reply;
+    const informed = handler.handle({
+      op: "chunk",
+      cx: 0,
+      cy,
+      cz: 0,
+      column: column.info,
+    }).reply;
+    if (plain.op !== "chunk" || informed.op !== "chunk") {
+      throw new Error("no chunk");
+    }
+    expect(plain.chunk.indices.length).toBeGreaterThan(0);
+    expect({ ...informed.chunk, ms: 0 }).toEqual({ ...plain.chunk, ms: 0 });
   });
 
   it("gives stones and branches the slope under them, so they lie on it", () => {

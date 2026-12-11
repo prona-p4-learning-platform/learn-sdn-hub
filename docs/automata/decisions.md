@@ -1355,7 +1355,7 @@ The laptop numbers (2026-12-11) come from a Ryzen 7 5800H with its integrated Ra
   - **Parked** (the author's choice, 2026-12-10), until after the main plan's next steps: a Node profile puts 85 % of a chunk's time in meshing (1.35 of 1.58 ms), with `surfaceNets` alone at 31 %. It reads each sample up to 8 times through the `at()` closure, loops over the edges with a destructuring `for … of`, makes a closure per surface cell and grows plain arrays with `push`; the fixed-point normals (`nodeQ`, `isqrt`, `mulShift64`, `densityBlockQ`) take most of the rest. Two options, in this order:
     1. Rewrite `surfaceNets` in TypeScript: signs read once into a bitfield, a flat edge table, no closures per cell, preallocated typed arrays. Its output stays bit-identical (golden vectors).
     2. Only if Firefox on the laptop is still over 5 ms after that: the mesher and its normals as a small WebAssembly module (64-bit integers, the same speed in every browser), keeping the rest of core in TypeScript. That needs a new toolchain (Rust or AssemblyScript), so it is a decision under spec section 24 and AGENTS.md; the build and images change with it.
-  - **Laptop measured (2026-12-11):** Firefox misses the budget there too, by about 2× while moving (sprint chunks about 9.4 ms on average, p95 14 ms), so the condition for option 1 is met. It stays parked as decided; WebAssembly is judged only by the laptop's Firefox numbers after option 1.
+  - **Laptop measured (2026-12-11):** Firefox misses the budget there too, by about 2× while moving (sprint chunks about 9.4 ms on average, p95 14 ms), so the condition for option 1 is met. Option 1 is unparked and done (#231–#233, 2026-12-11 "Chunk time" entry); WebAssembly is judged only by the laptop's Firefox numbers after it.
 - **fps on an integrated GPU, and the chunk time on a laptop CPU.** Headless Chromium on this machine offers only SwiftShader (a fallback adapter): with hardware Vulkan its GPU process crashes, and the machine's Radeon 610M is not exposed to the system. SwiftShader's 15–27 fps say nothing about a GPU. As the plan says, the author measures on a laptop with an integrated GPU: a development build, a world at the default settings, and `automataDebug.stats` in the browser console (`fps`, `chunkMeanMs`, `chunkP95Ms`, `chunksDrawn`) after standing at the spawn for 30 s and after sprinting for 30 s. The default view distance of 384 m (Task 7b) stays proposed until then. If the laptop misses 60 fps or 5 ms, the plan is: default view distance 256 m, and the object distance of medium quality down to 128 m; a profile in Chromium's performance panel decides whether the terrain or the objects cost more.
   - **Measured (2026-12-11, numbers above):** 142–144 fps in Firefox and Chromium on the integrated Radeon of a Ryzen 7 5800H, held at the display's 144 Hz, so the GPU has headroom at 384 m and medium quality. The miss is only the chunk time, which delays streaming and is not a cost of the view distance per frame. **Confirmed by the author (2026-12-11):** 384 m stays the default view distance; the 256 m fallback is not used.
 
@@ -1382,7 +1382,54 @@ Refining the Stage 3 plan to step level (#176) against the code after Stage 2 tu
 - **In-world requests by subject:** the in-world control range 0x30–0x3F has 12 free tags, and Stage 3 adds several dozen requests. Each subject takes one tag with an `op` field in its JSON: `Inventory` (moves, splits, drops, give), `Gather`, `Craft`, `Build` (place, remove, configure, drag), `Container`, `Team`, `Chat` (messages and pings), `Player` (use item, respawn, go to player). Results keep the `Result` frame with reason codes (#166).
 - **Starting values of the plan** (tuned in playtests): reach 5 m for picking up, mining, felling and opening, 24 m for building (#52); region subscriptions up to 768 m (the largest view distance) around the player; team invites valid for 5 minutes while both stay in the world; chat messages up to 200 code points, 1 per second with a burst of 5, pings 1 per 2 s; holding the mouse button keeps mining progress only while the target stays the same.
 
-## Where things stand (end of 2026-12-10, Stage 3 refined)
+## 2026-12-11 — Chunk time: the mesher rewrite
+
+The laptop numbers (Task 8 entry) put Firefox's chunk time at about twice the 5 ms budget while moving. A fresh Node profile on the laptop (Ryzen 7 5800H; 1 410 surface chunks around the spawn of 5 seeds) split a chunk in the worker into `surfaceNets` 1.19 ms, density sampling 0.44 ms, the rest of `meshChunk` 0.40 ms, and `columnSummary` about 0.56 ms per call, which the worker repeated for every chunk request although it depends only on the column. The author unparked option 1 of that entry and took all three proposed changes.
+
+### Decided
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 231 | Mesher rewrite (Task 8 entry, option 1) | Unparked now, before Stage 3 Task 1. | WebAssembly stays parked; it is judged by the laptop's Firefox numbers after this change. |
+| 232 | Scope | The `surfaceNets` rewrite, no second column summary per chunk, and a cheaper biome lookup in `meshChunk`. | See below: the third turned out not to pay. |
+| 233 | Normals in the golden meshes | The golden mesh rows gain a checksum of the normals' float bits, written from the code before the rewrite. | A change of the mesher cannot change the normals unnoticed. Adding the column changed no existing value. |
+
+### Done
+
+- **`surfaceNets`** (`automata/core/src/mesh/surfaceNets.ts`): the signs read once into a byte array, the cell's mask from eight byte reads, a flat edge table instead of destructured pairs, no closures in the loops, and typed arrays reused from call to call and copied out at the end. Each edge runs from the corner whose bit on its axis is 0, and its crossing t lies in [0, 1], so the old sum terms are exactly t along the edge's axis and the start corner's bits on the other two; the rewrite adds those in the same edge order, so the floats come out the same. 1.19 → 0.40 ms per chunk in Node.
+- **No second column summary:** the main thread sends the column's `ColumnInfo` with each chunk request, when it has it, and the worker rebuilds the summary from it (`summaryOf` in `frontend/src/automata/workers/handler.ts`): heights go out as Q16.16 / 65 536, which a double holds exactly, so they come back unchanged. Chunks asked for before their column's info arrived (those near the player) still summarise the column. Empty and full chunks now cost next to nothing in the worker.
+- **Not done: the biome lookup.** Measured, the copy, sort and `Map` in `meshChunk` cost about 0.02 ms per chunk; the 0.40 ms are `biomeWeights` itself (about 0.42 ms per chunk's columns) and `surfaceHeightQ` (about 0.11 ms). Caching them per worker would hit rarely, since the pool hands each job to whichever worker is free. A faster `biomeWeights` changes terrain code pinned by golden vectors, so it is a separate step if the numbers ask for it.
+- **Checks:** every output array of `surfaceNets` and `meshChunk` (float bits) and every column summary of the 1 410 chunks and 845 columns is identical before and after; the golden meshes pass with the normals pinned; a frontend test checks that the summary rebuilt from the info equals `columnSummary` and that a chunk meshed with the info equals one meshed without. All gates pass: core 730 tests, lint and type-check; frontend 202 tests, lint (the 7 older warnings outside Automata), type-check and build.
+
+**Numbers in Node on the laptop**, per surface chunk in the worker:
+
+| | Before | After |
+|---|---|---|
+| column summary | 0.56 ms | 0 with the column's info |
+| density sampling | 0.44 ms | 0.45 ms |
+| `surfaceNets` | 1.19 ms | 0.40–0.43 ms |
+| rest of `meshChunk` | 0.40 ms | 0.41 ms |
+| total | about 2.6 ms | about 1.3 ms |
+
+`automataDebug.stats` averages over every chunk the workers answer, empty and full ones included, which are now cheaper too; the 95th percentile is set by the surface chunks.
+
+**Firefox on the laptop after the change** (measured by the author, as in the Task 8 entry, iGPU, fresh profile):
+
+| Firefox, laptop | Before | After |
+|---|---|---|
+| standing at the spawn: chunk mean / p95 | 6.6 / 10 ms (549 chunks) | 2.7 / 4 ms (523 chunks) |
+| after 30 s sprinting: mean of the sprint's chunks alone / p95 | about 9.4 / 14 ms (217 chunks) | about 4.8 / 10 ms (187 chunks) |
+| fps | 142–144 | 142–144 |
+
+Standing now meets the budget, and the moving mean is just under it; the moving p95 still misses it by about 2×. The mean includes the empty and full chunks, which this change made cheaper, so it flatters the surface chunks somewhat; the p95 does not.
+
+### Open
+
+- **The moving p95 in Firefox (10 ms on the laptop).** A mean of about 4.8 ms with a p95 of 10 ms points at a tail rather than at every chunk: possibly garbage collection in the worker, cave chunks with more surface, or the workers competing with the main thread while sprinting. Firefox's worker timer counts whole milliseconds here. Next: a Firefox Profiler recording of the terrain workers while sprinting, to see what the slow chunks spend their time on, before choosing between `biomeWeights`, density sampling and WebAssembly.
+  - **Recorded (2026-12-11, about 27 s of sprinting, 4 terrain workers, 497 jobs of which 154 chunks; the profiler adds overhead, chunk jobs mean 5.4 ms, p95 13.6 ms).** Garbage collection itself costs about 0.2 ms per job. The tail comes from the JIT: every 5.0–5.2 s each worker runs a major collection (reason `DOM_WORKER`) that discards all of its compiled code, Baseline, Ion and the type feedback included (`DiscardJit` markers), so the terrain code runs cold again and warms up anew. The slowest 10 % of chunk jobs (≥ 10.8 ms) show about 34 bailouts and 5 invalidations each, against 8 and 0.9 for the rest, nearly all "first execution" bailouts in code that runs on every chunk (the `surfaceNets` loops among them), which only happens after the feedback is gone. Jobs in the second after a discard have a p90 of 8.9 ms against about 4.3 ms later; they hold half of the jobs of 8 ms or more. Without that second, the p95 of all jobs falls from 9.4 to 7.4 ms, so the discards explain part of the tail, not all of it.
+  - A page cannot turn this collection off. Making the JavaScript cheaper shortens warm and cold chunks alike. WebAssembly code is not discarded by these collections and needs no type feedback, so it would remove this tail, but only for the code that moves; after the rewrite the mesher is about a third of a chunk, and density and biomes are terrain code the server also runs, pinned by golden vectors.
+
+## Where things stand (2026-12-11, Stage 3 refined, chunk time)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.
 
@@ -1399,8 +1446,9 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 7b: player settings (2026-12-10 entry).
    - Task 8: verification (2026-12-10 entry): all gates pass; two clients agree on 20 chunks and 9 regions, walk into a cave and swim without corrections, and keep pose and explored area across re-entry; chunks take 1.55 ms in Node and 2.7–3.2 ms in the browser's workers (p95 under 4.3 ms); a client receives 0.44 KiB/s.
    Firefox on the desktop gives 180 fps, but its chunk time misses the 5 ms budget (p95 7 ms; the Task 8 entry has the plan, parked for now: a TypeScript rewrite of the mesher first, WebAssembly only if that is not enough).
-   The laptop (Ryzen 7 5800H, integrated Radeon) is measured (2026-12-11): 142–144 fps in Firefox and Chromium at 384 m, the display's limit; chunk time p95 5.6 ms in Chromium and 10–14 ms in Firefox, so the parked mesher rewrite is justified when it is picked up. 384 m stays the default view distance (confirmed by the author).
-   Next: the author posts the stage's review comment on issue 443. The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93).
+   The laptop (Ryzen 7 5800H, integrated Radeon) is measured (2026-12-11): 142–144 fps in Firefox and Chromium at 384 m, the display's limit; chunk time p95 5.6 ms in Chromium and 10–14 ms in Firefox, so the mesher rewrite was unparked and done (#231–#233, 2026-12-11 "Chunk time" entry: about 2.6 → 1.3 ms per surface chunk in Node, output bit-identical; Firefox on the laptop standing p95 10 → 4 ms, moving p95 14 → 10 ms). 384 m stays the default view distance (confirmed by the author).
+   Next: a Firefox Profiler recording of the terrain workers while sprinting, for the moving p95 (the "Chunk time" entry's open item); then the stage's review comment on issue 443.
+   The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93).
 4. **Stage 3** (`2026-12-02-automata-stage-3-building.md`, target 2027-02-07) is refined to step level (2026-12-10 "Stage 3 plan refinement" entry): vertical slices with a browser check per task (#229), every tier 0–1 building but the engine link placeable while machines stay inert (#230), a give command for platform admins behind `AUTOMATA_DEV_COMMANDS` (#227), and "go to player" for platform admins (#228, answering open question 94). Its in-world requests by subject and its starting values wait in that entry for confirmation. Next: Task 1 (items, inventory, solo teams and the HUD).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details wait there for confirmation.
 6. **Still open from Stage 1**, not blocking Stage 3. Two hardening notes from the Stage 1 review: a cap on queued lobby requests per session in the world server's `Host.ts`, and `maxPayload` on the proxy's upstream socket (`GameHandler.ts`). Proposed and awaiting confirmation: how the proxy answers a failing access check (2026-12-02 Task 4 entry), the world server's wire details (2026-12-02 Task 5 entry), the lobby's wire details (2026-12-03 Task 6 entry), the frontend's details (2026-12-03 Task 7 entry: reconnecting, client codes, position conventions, presence, dialog defaults, a retrying tab taking over, the lab sheet's advice for fast mice) and the details of CI, images and compose (2026-12-03 Task 8 entry). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
