@@ -6,7 +6,7 @@
   "main": "index.js",
   "scripts": {
     "test": "jest --config test/unit/jest.config.cjs",
-    "test:integration": "jest --config test/integration/jest.config.cjs --runInBand",
+    "test:integration": "NODE_OPTIONS=--experimental-vm-modules jest --config test/integration/jest.config.cjs --runInBand",
     "start": "ts-node src/OpenStackApplication.ts",
     "start:localvm": "ts-node src/LocalVMApplication.ts",
     "start:localmultiuservm": "ts-node src/LocalMultiuserVMApplication.ts",
@@ -26,7 +26,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
-    "@shelf/jest-mongodb": "^4.3.2",
+    "@shelf/jest-mongodb": "^6.0.2",
     "@types/connect-history-api-fallback": "^1.5.4",
     "@types/cors": "^2.8.17",
     "@types/dockerode": "^3.3.45",
@@ -65,7 +65,7 @@
     "js-yaml": "^4.1.1",
     "jsonwebtoken": "^9.0.2",
     "jwks-rsa": "^3.1.0",
-    "mongodb": "^6.12.0",
+    "mongodb": "^7.9.0",
     "netmask": "^2.0.2",
     "oidc-client-ts": "^3.2.0",
     "path-to-regexp": "^8.4.0",
