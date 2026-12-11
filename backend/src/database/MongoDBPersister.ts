@@ -1,4 +1,4 @@
-import { ClientSession, MongoClient, ObjectId, PullOperator } from "mongodb";
+import { ClientSession, MongoClient, ObjectId } from "mongodb";
 import { hash } from "@node-rs/bcrypt";
 import {
   AssignmentData,
@@ -513,14 +513,13 @@ export default class MongoDBPersister implements Persister {
     session: ClientSession,
     client: MongoClient,
   ): Promise<void> {
-    const pullQuery: PullOperator<Document> = { courses: [courseID] };
-
     return client
       .db()
-      .collection("users")
+      .collection<{ courses: ObjectId[] }>("users")
       .updateMany(
         { _id: { $in: userIDs }, courses: courseID },
-        { $pull: pullQuery },
+        // match the id itself: an array here would only match nested arrays
+        { $pull: { courses: courseID } },
         { session },
       )
       .then(() => undefined);
