@@ -423,7 +423,7 @@ The rest of the original Task 7: the synced settings of #138 and #211, `GetProfi
 ### Task 8: Verification
 
 - [x] **Step 1:** All gates in the four workspaces: core 730 tests, server 353 and 30 integration, frontend 201 and the build, backend 123; lint and type-check clean (the frontend's 7 lint warnings are older, outside Automata).
-- [x] **Step 2:** Numbers for the review comment (decision log, 2026-12-10 Task 8 entry). The fps on a GPU are still open: headless Chromium here offers only SwiftShader, so the author measures on an integrated GPU.
+- [x] **Step 2:** Numbers for the review comment (decision log, 2026-12-10 Task 8 entry). Headless Chromium here offers only SwiftShader, so the author measured the fps on a laptop's integrated GPU (2026-12-11, Ryzen 7 5800H with its Radeon): 142–144 fps in Firefox and Chromium at 384 m, the display's 144 Hz; chunk time p95 5.6 ms in Chromium and 10–14 ms in Firefox.
   - chunk generation and meshing per chunk in the worker (mean and 95th percentile) and in Node;
   - fps at the default view distance. Measured on the machine's GPU in Chromium if it offers a hardware adapter; otherwise the author measures it on an integrated GPU, since SwiftShader's numbers say nothing about a GPU;
   - bytes per second per client during the two-user check.
