@@ -49,13 +49,13 @@
 - Create: `frontend/src/automata/ui/{Hud.tsx,Hotbar.tsx,InventoryWindow.tsx,GiveDialog.tsx}`, `frontend/src/automata/world/inventory.ts` (the client's view).
 - Modify: `frontend/src/automata/net/GameConnection.ts`, `frontend/src/automata/ui/{WorldView.tsx,WorldMenu.tsx}`, `frontend/src/automata/input/FirstPersonControls.ts` (Tab, 1–8 and the wheel select the hotbar; synced key bindings gain `inventory`), `frontend/src/automata/i18n/en.ts`.
 
-- [ ] **Step 1:** Failing core tests: stacking per stack size; moves between any two slots, splitting and merging; adding with overflow returns the rest; the suit slot takes suits only; catalogue integrity (every recipe's items exist, every tier 0–1 building has a shape in `shapes.ts` and a cost); guards of `Inventory` and `InventoryView` round trips; team name rules.
-- [ ] **Step 2:** Failing server tests: a first visit creates a solo team named after the display name; inventory moves are checked (unknown slot, more than held → `Result` code); give is refused without the flag (`permission.denied`) and for non-admins, and counts as obtained with it (#227, #74); the record round trip including an old record without the new fields; the batch writes within 2 s.
-- [ ] **Step 3:** Failing frontend tests: the hotbar shows the selected slot and follows 1–8 and the wheel; Tab opens the inventory, dragging moves a stack and sends `Inventory{move}`; the give dialog shows only with the dev flag for platform admins.
-- [ ] **Step 4:** Implement.
-- [ ] **Step 5:** Browser check: as a platform admin with the flag, give stones and wood, move and split stacks, reload and find them again; without the flag the menu has no give entry.
-- [ ] **Step 6:** Record the inventory, wire and team-record details in the decision log.
-- [ ] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): items, inventory and solo teams`
+- [x] **Step 1:** Failing core tests: stacking per stack size; moves between any two slots, splitting and merging; adding with overflow returns the rest; the suit slot takes suits only; catalogue integrity (every recipe's items exist, every tier 0–1 building has a shape in `shapes.ts` and a cost); guards of `Inventory` and `InventoryView` round trips; team name rules.
+- [x] **Step 2:** Failing server tests: a first visit creates a solo team named after the display name; inventory moves are checked (unknown slot, more than held → `Result` code); give is refused without the flag (`permission.denied`) and for non-admins, and counts as obtained with it (#227, #74); the record round trip including an old record without the new fields; the batch writes within 2 s.
+- [x] **Step 3:** Failing frontend tests: the hotbar shows the selected slot and follows 1–8 and the wheel; Tab opens the inventory, dragging moves a stack and sends `Inventory{move}`; the give dialog shows only with the dev flag for platform admins.
+- [x] **Step 4:** Implement.
+- [x] **Step 5:** Browser check: as a platform admin with the flag, give stones and wood, move and split stacks, reload and find them again; without the flag the menu has no give entry.
+- [x] **Step 6:** Record the inventory, wire and team-record details in the decision log.
+- [x] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): items, inventory and solo teams`
 
 ### Task 2: Entities, region replication and the entity layer
 

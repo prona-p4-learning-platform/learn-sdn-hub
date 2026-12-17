@@ -283,7 +283,7 @@ AUTOMATA_INTERNAL_TOKEN="<shared secret>" npm run start   # or npm run dev
 |---|---|---|
 | `AUTOMATA_INTERNAL_TOKEN` | — (required) | the secret shared with the backend |
 | `AUTOMATA_PORT` | `3002` | port of the internal HTTP and WebSocket endpoint |
-| `MONGODB_URL` | unset | MongoDB for worlds and player profiles (collections prefixed `automata_`); unset keeps everything in memory, lost on restart |
+| `MONGODB_URL` | unset | MongoDB for worlds, player profiles, players and teams (collections prefixed `automata_`); unset keeps everything in memory, lost on restart |
 | `AUTOMATA_WORKERS` | CPUs − 1, at least 1 | worker threads that run the loaded worlds; each starts when a world first needs it |
 | `AUTOMATA_IDLE_UNLOAD_MINUTES` | `10` | a world without players is saved and unloaded after this time |
 | `AUTOMATA_MAX_LOADED_WORLDS` | `50` | memory guard: at the limit, the world that has been empty longest is unloaded early; if every loaded world has players, entering another world is refused |
@@ -292,6 +292,7 @@ AUTOMATA_INTERNAL_TOKEN="<shared secret>" npm run start   # or npm run dev
 | `AUTOMATA_MAX_PLAYERS_PER_WORLD` | `64` | cap for a world's maximum players (a new world starts with 32, or this cap if lower) |
 | `AUTOMATA_MAX_BUILDINGS_PER_WORLD` | `20000` | cap for a world's building limits per player, per team and per world |
 | `AUTOMATA_DELETE_GRACE_DAYS` | `7` | a deleted world is kept this many days for its owner to restore, then purged by a daily job |
+| `AUTOMATA_DEV_COMMANDS` | unset | `1` lets platform admins give themselves items from the in-world menu, to check buildings and machines before they can be made; `0` or unset turns it off. For development and manual checks only, never in production |
 
 `GET /internal/health` answers `{"status":"ok"}` with the header `Authorization: Bearer <AUTOMATA_INTERNAL_TOKEN>`.
 

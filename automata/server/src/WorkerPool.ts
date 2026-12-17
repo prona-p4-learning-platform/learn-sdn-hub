@@ -389,11 +389,13 @@ const WORKER_FILE = join(__dirname, "worker", "worldWorker.ts");
 
 // starts real worker threads (#165). With MongoDB each worker opens its own
 // client; without, it reaches the main thread's MemoryStore over a port.
+// devCommands is AUTOMATA_DEV_COMMANDS (#227).
 export function threadSpawner(
   storage: { mongodbUrl: string } | { store: Store },
+  devCommands = false,
 ): () => WorkerLike {
   return () => {
-    const data: WorldWorkerData = { automataWorldWorker: true };
+    const data: WorldWorkerData = { automataWorldWorker: true, devCommands };
     const transferList: MessagePort[] = [];
     let storePort: MessagePort | undefined;
     if ("mongodbUrl" in storage) {

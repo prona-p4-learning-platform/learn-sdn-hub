@@ -35,6 +35,11 @@ export const REASON_CODES = [
   "move.cancelled", // ReturnToSpawn: the player moved while waiting (#210)
   "marker.limit", // AddMapMarker: the player already has 100 markers in this world
   "marker.notFound", // RemoveMapMarker: the player has no marker with this id
+  "inventory.empty", // Inventory: the slot to move from holds nothing
+  "inventory.count", // Inventory: more items than the slot holds
+  "inventory.occupied", // Inventory: another item, or no room, in the slot to split onto
+  "inventory.suitOnly", // Inventory: only a suit goes into the suit slot (#145)
+  "inventory.full", // nothing fits into the inventory (give; Task 3: picking up)
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

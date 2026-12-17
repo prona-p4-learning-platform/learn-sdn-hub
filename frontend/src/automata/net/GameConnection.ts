@@ -19,6 +19,7 @@ import {
   type ControlMessage,
   type ExploredTiles,
   type Hello,
+  type InventoryView,
   type MapMarkers,
   type Message,
   type Move,
@@ -86,7 +87,8 @@ export type WorldMessage =
   | PlayerLeft
   | PositionCorrection
   | MapMarkers
-  | ExploredTiles;
+  | ExploredTiles
+  | InventoryView;
 
 export type ConnectionState =
   | { status: "connecting" }
@@ -396,6 +398,7 @@ export class GameConnection {
       case "PositionCorrection":
       case "MapMarkers":
       case "ExploredTiles":
+      case "InventoryView":
         if (this.phaseValue === "world") this.worldListeners.emit(message);
         return;
       default:

@@ -58,6 +58,7 @@ const fromClient: ReadonlySet<MessageType> = new Set<MessageType>([
   "ReturnToSpawn",
   "AddMapMarker",
   "RemoveMapMarker",
+  "Inventory",
   "Move",
 ]);
 
@@ -73,6 +74,7 @@ const fromServer: ReadonlySet<MessageType> = new Set<MessageType>([
   "PositionCorrection",
   "MapMarkers",
   "ExploredTiles",
+  "InventoryView",
 ]);
 
 export function isClientMessage(message: Message): boolean {

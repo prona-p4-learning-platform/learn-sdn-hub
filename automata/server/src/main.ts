@@ -46,8 +46,14 @@ async function main(): Promise<void> {
       config.mongodbUrl !== undefined
         ? { mongodbUrl: config.mongodbUrl }
         : { store },
+      config.devCommands,
     ),
   });
+  if (config.devCommands) {
+    console.warn(
+      "[automata] AUTOMATA_DEV_COMMANDS is set: platform admins can give themselves items; never in production",
+    );
+  }
   const serial = new KeyedSerial(); // one key per world, for lobby and purge
   const host = new Host({
     internalToken: config.internalToken,

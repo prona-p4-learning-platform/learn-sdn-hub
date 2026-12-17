@@ -6,7 +6,9 @@
 // read by their physical position (KeyboardEvent.code), so the layout does
 // not matter. The player's settings (Task 7b, #138, #211) rebind the keys,
 // make sprint and crouch toggle instead of hold, and set the mouse
-// sensitivity; configure() applies them at once.
+// sensitivity; configure() applies them at once. The keys 1-8 pick a hotbar
+// slot and the wheel steps through the hotbar (Stage 3 Task 1); onHotbar
+// passes those on.
 //
 // Mouse look reads raw movement where the browser offers it
 // (unadjustedMovement). Under pointer lock on Windows, browsers now and then
@@ -38,6 +40,11 @@ export type ControlSettings = Pick<
   "keys" | "sprint" | "crouch" | "mouseSensitivity"
 >;
 
+// a hotbar slot picked with 1-8 (0-7), or a step of the wheel
+export type HotbarChange = { slot: number } | { step: 1 | -1 };
+
+const HOTBAR_KEY = /^Digit([1-8])$/;
+
 export class FirstPersonControls {
   yaw = 0; // compass heading
   pitch = 0;
@@ -60,6 +67,7 @@ export class FirstPersonControls {
     private readonly element: HTMLElement,
     private readonly onLockChange: (locked: boolean) => void = () => {},
     private readonly canFly = false, // platform admins (#212)
+    private readonly onHotbar: (change: HotbarChange) => void = () => {},
   ) {
     element.addEventListener("click", this.lock);
     document.addEventListener("pointerlockchange", this.lockChanged);
@@ -67,6 +75,7 @@ export class FirstPersonControls {
     window.addEventListener("keydown", this.keyDown);
     window.addEventListener("keyup", this.keyUp);
     window.addEventListener("blur", this.release);
+    window.addEventListener("wheel", this.wheel);
   }
 
   get locked(): boolean {
@@ -112,6 +121,7 @@ export class FirstPersonControls {
     window.removeEventListener("keydown", this.keyDown);
     window.removeEventListener("keyup", this.keyUp);
     window.removeEventListener("blur", this.release);
+    window.removeEventListener("wheel", this.wheel);
     if (this.locked) document.exitPointerLock();
   }
 
@@ -179,6 +189,8 @@ export class FirstPersonControls {
       if (this.is(event.code, "fly") && this.canFly) this.flying = !this.flying;
       if (this.is(event.code, "sprint")) this.sprintOn = !this.sprintOn;
       if (this.is(event.code, "crouch")) this.crouchOn = !this.crouchOn;
+      const digit = HOTBAR_KEY.exec(event.code);
+      if (digit) this.onHotbar({ slot: Number(digit[1]) - 1 });
     }
     // Space would scroll the page behind the canvas
     if (this.is(event.code, "jump")) event.preventDefault();
@@ -187,6 +199,11 @@ export class FirstPersonControls {
 
   private readonly keyUp = (event: KeyboardEvent): void => {
     this.pressed.delete(event.code);
+  };
+
+  private readonly wheel = (event: WheelEvent): void => {
+    if (!this.locked || event.deltaY === 0) return;
+    this.onHotbar({ step: event.deltaY > 0 ? 1 : -1 });
   };
 
   // a toggled sprint or crouch ends with the lock, like a held key

@@ -6,13 +6,17 @@
 // frees the mouse, M or Esc closes it. The player's settings (Task 7b) apply
 // at once through a ref read every frame (keys, mouse, field of view,
 // always day, minimap); the device's view distance and graphics quality are
-// read once per entry. The renderer lives behind the canvas ref and is
-// never created in tests (jsdom has no WebGPU).
+// read once per entry. Stage 3 Task 1 adds the HUD with the hotbar (1-8
+// and the wheel pick a slot) and the inventory window on the inventory key
+// (Tab by default), which frees the mouse like the map. The renderer lives
+// behind the canvas ref and is never created in tests (jsdom has no
+// WebGPU).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Paper, Typography } from "@mui/material";
 
 import {
+  type ItemId,
   type UserSettings,
   type Welcome,
   createTerrain,
@@ -40,7 +44,10 @@ import {
 import { NameLabels } from "../render/labels";
 import { PresenceLayer } from "../render/layers/PresenceLayer";
 import { Renderer } from "../render/Renderer";
-import { FirstPersonControls } from "../input/FirstPersonControls";
+import {
+  FirstPersonControls,
+  type HotbarChange,
+} from "../input/FirstPersonControls";
 import type { AnswerCode, GameConnection } from "../net/GameConnection";
 import { PlayerMovement, moveInput } from "../world/movement";
 import {
@@ -51,7 +58,11 @@ import {
 } from "../world/presence";
 import { t } from "../i18n/t";
 import type { LobbyClient } from "../net/lobby";
+import type { InventoryState } from "../world/inventory";
 import type { MapState } from "../world/mapState";
+import type { GiveHandler } from "./GiveDialog";
+import Hud from "./Hud";
+import InventoryWindow, { type MoveRequest } from "./InventoryWindow";
 import MapOverlay from "./MapOverlay";
 import Minimap, { MINIMAP_PIXELS } from "./Minimap";
 import { type DeviceSettings, keyName, qualityOf } from "../settings/settings";
@@ -108,6 +119,11 @@ interface WorldDebug {
   workerChecksum: (request: TerrainRequest) => Promise<string | null>;
   dayTimeMs: () => number; // the time of day this client shows
   explored: () => { tiles: number; cells: number }; // the explored area
+  // the inventory as this client shows it (Stage 3 Task 1)
+  inventory: () => {
+    selected: number;
+    slots: { slot: number; item: string; count: number }[];
+  };
 }
 
 interface WorldViewProps {
@@ -116,6 +132,7 @@ interface WorldViewProps {
   lobby: LobbyClient;
   welcome: Welcome;
   map: MapState; // fed by the session since Welcome
+  inventory: InventoryState; // fed by the session since Welcome
   isPlatformAdmin: boolean;
   settings: UserSettings;
   device: DeviceSettings;
@@ -139,6 +156,7 @@ export default function WorldView({
   lobby,
   welcome,
   map,
+  inventory,
   isPlatformAdmin,
   settings,
   device,
@@ -156,6 +174,7 @@ export default function WorldView({
   const [loading, setLoading] = useState(true);
   const [tiles, setTiles] = useState<MapTiles | null>(null);
   const [mapOpen, setMapOpen] = useState(false);
+  const [inventoryOpen, setInventoryOpen] = useState(false);
   // the world menu's height while it shows (0 while hidden), which a
   // top-left minimap moves below
   const menuRef = useRef<HTMLDivElement>(null);
@@ -180,12 +199,26 @@ export default function WorldView({
 
   const openMap = useCallback(() => {
     if (document.pointerLockElement) document.exitPointerLock();
+    setInventoryOpen(false);
     setMapOpen(true);
   }, []);
 
-  // the map key (M by default) opens and closes the map, Esc closes it;
-  // not while typing or while the settings are open
+  const openInventory = useCallback(() => {
+    if (document.pointerLockElement) document.exitPointerLock();
+    setMapOpen(false);
+    setInventoryOpen(true);
+  }, []);
+
+  // capturing the mouse again closes the inventory window
+  useEffect(() => {
+    if (locked) setInventoryOpen(false);
+  }, [locked]);
+
+  // the map key (M by default) opens and closes the map, the inventory key
+  // (Tab) the inventory window, Esc closes either; not while typing or
+  // while the settings are open
   const mapKey = settings.keys.map;
+  const inventoryKey = settings.keys.inventory;
   useEffect(() => {
     if (paused) return;
     const keyDown = (event: KeyboardEvent) => {
@@ -194,13 +227,58 @@ export default function WorldView({
       if (sameKey(event.code, mapKey) && !event.repeat) {
         if (mapOpen) setMapOpen(false);
         else openMap();
-      } else if (event.code === "Escape" && mapOpen) {
+      } else if (sameKey(event.code, inventoryKey)) {
+        // Tab would move the focus
+        event.preventDefault();
+        if (event.repeat) return;
+        if (inventoryOpen) setInventoryOpen(false);
+        else openInventory();
+      } else if (event.code === "Escape" && (mapOpen || inventoryOpen)) {
         setMapOpen(false);
+        setInventoryOpen(false);
       }
     };
     window.addEventListener("keydown", keyDown);
     return () => window.removeEventListener("keydown", keyDown);
-  }, [mapOpen, openMap, mapKey, paused]);
+  }, [
+    mapOpen,
+    inventoryOpen,
+    openMap,
+    openInventory,
+    mapKey,
+    inventoryKey,
+    paused,
+  ]);
+
+  // Inventory requests (Stage 3 Task 1); the server sends the next view
+  const moveItems = useCallback(
+    async (request: MoveRequest): Promise<AnswerCode> => {
+      const reply = await connection.request({ type: "Inventory", ...request });
+      return reply.type === "WorldList" ? "protocol.malformed" : reply.code;
+    },
+    [connection],
+  );
+  const giveItems: GiveHandler = useCallback(
+    async (item: ItemId, count: number) => {
+      const reply = await connection.request({
+        type: "Inventory",
+        op: "give",
+        item,
+        count,
+      });
+      if (reply.type !== "Result") {
+        return {
+          code: reply.type === "Failed" ? reply.code : "protocol.malformed",
+        };
+      }
+      const added = reply.data?.added;
+      return {
+        code: reply.code,
+        added: typeof added === "number" ? added : undefined,
+      };
+    },
+    [connection],
+  );
 
   const addMarker = useCallback(
     async (x: number, z: number, label: string): Promise<AnswerCode> => {
@@ -307,10 +385,23 @@ export default function WorldView({
         new WaterLayer(device, gpu.format, camera, frameUniforms, chunks),
       );
       const labels = new NameLabels(labelLayer);
+      // 1-8 and the wheel pick the hotbar slot in hand; the server keeps it
+      const onHotbar = (change: HotbarChange) => {
+        const before = inventory.selected;
+        if ("slot" in change) inventory.select(change.slot);
+        else inventory.step(change.step);
+        if (inventory.selected === before) return;
+        void connection.request({
+          type: "Inventory",
+          op: "select",
+          slot: inventory.selected,
+        });
+      };
       const controls = new FirstPersonControls(
         canvas,
         setLocked,
         isPlatformAdmin,
+        onHotbar,
       );
       controls.configure(settingsRef.current);
       controlsRef.current = controls;
@@ -405,6 +496,14 @@ export default function WorldView({
               }
             }
             return { tiles: tiles.length, cells };
+          },
+          inventory: () => {
+            const slots: { slot: number; item: string; count: number }[] = [];
+            for (let slot = 0; slot <= 40; slot++) {
+              const stack = inventory.stackAt(slot);
+              if (stack) slots.push({ slot, ...stack });
+            }
+            return { selected: inventory.selected, slots };
           },
         };
         void pool.ready.then((selfTest) => (stats.selfTest = selfTest));
@@ -540,7 +639,15 @@ export default function WorldView({
       disposed = true;
       dispose?.();
     };
-  }, [connection, presence, welcome, map, isPlatformAdmin, entryDevice]);
+  }, [
+    connection,
+    presence,
+    welcome,
+    map,
+    inventory,
+    isPlatformAdmin,
+    entryDevice,
+  ]);
 
   const keys = Object.fromEntries(
     Object.entries(settings.keys).map(([action, code]) => [
@@ -583,12 +690,16 @@ export default function WorldView({
           <Typography>{t("world.loadingTerrain")}</Typography>
         </Paper>
       )}
-      {!locked && !loading && !gpuError && !mapOpen && (
+      {!loading && !gpuError && !mapOpen && !inventoryOpen && (
+        <Hud inventory={inventory} />
+      )}
+      {!locked && !loading && !gpuError && !mapOpen && !inventoryOpen && (
         <Paper
           sx={{
             position: "absolute",
             left: "50%",
-            bottom: 24,
+            // above the hotbar
+            bottom: 92,
             transform: "translateX(-50%)",
             px: 2,
             py: 1,
@@ -618,7 +729,7 @@ export default function WorldView({
             settings.minimap && settings.minimapCorner === "top-right"
               ? MINIMAP_PIXELS + 24
               : 12,
-          display: locked || mapOpen ? "none" : "block",
+          display: locked || mapOpen || inventoryOpen ? "none" : "block",
         }}
       >
         <WorldMenu
@@ -634,8 +745,18 @@ export default function WorldView({
           onMinimapShown={onMinimapShown}
           onOpenSettings={onOpenSettings}
           onOpenLabSheet={onOpenLabSheet}
+          devCommands={welcome.devCommands}
+          onGive={giveItems}
         />
       </Box>
+      {inventoryOpen && !gpuError && (
+        <InventoryWindow
+          inventory={inventory}
+          inventoryKey={keyName(inventoryKey)}
+          onMove={moveItems}
+          onClose={() => setInventoryOpen(false)}
+        />
+      )}
       {mapOpen && !gpuError && (
         <MapOverlay
           state={map}

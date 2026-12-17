@@ -1,6 +1,7 @@
 import type {
   BuildingLimits,
   ItemsOnDeath,
+  TeamRole,
   UserSettings,
   Visibility,
   WorldRole,
@@ -9,10 +10,11 @@ import type {
 
 import type { PlayerRecord } from "./players";
 
-export type { PlayerRecord } from "./players";
+export type { PlayerRecord, StoredSlot, StoredStack } from "./players";
 
 // Persistence of the world server (spec section 8.4, #169): world metadata
-// (spec section 8.3), profiles, and players per world.
+// (spec section 8.3), profiles, players per world, and from Stage 3 on
+// teams and their progress per world.
 //
 // Write ownership (#175): the main thread writes the metadata of worlds that
 // are not loaded; a loaded world's worker writes everything of that world
@@ -86,14 +88,41 @@ export interface ProfileRecord {
 // the fields updateProfile sets; the others stay
 export type ProfileChanges = Partial<Omit<ProfileRecord, "userId">>;
 
+// a member of a team (#27, #81, #97): the join time decides what leaving
+// takes along (#81)
+export interface TeamMemberRecord {
+  userId: string; // platform user id (#179)
+  role: TeamRole;
+  joinedAt: Date;
+}
+
+// a team of a world (#27, #29, automata_teams); Stage 3 Task 1 creates
+// solo teams, Task 7 the rest
+export interface TeamRecord {
+  worldId: string;
+  teamId: number; // u32, per world
+  name: string; // the rules of world names (#190)
+  solo: boolean;
+  members: TeamMemberRecord[];
+}
+
+// what a team has achieved (automata_team_progress): the items its members
+// obtained (#74), by catalogue id; later stages add completed phases (#81),
+// partial deliveries (#68) and ruin state (#90)
+export interface TeamProgressRecord {
+  worldId: string;
+  teamId: number;
+  obtained: string[];
+}
+
 export interface Store {
   getWorld(worldId: string): Promise<WorldRecord | null>;
   // rejects a worldId that exists
   insertWorld(world: WorldRecord): Promise<void>;
   // fields given as undefined stay; an unknown world is ignored
   updateWorld(worldId: string, changes: WorldChanges): Promise<void>;
-  // deletes the world for good, with its players (the purge, #44); an
-  // unknown world is ignored
+  // deletes the world for good, with its players, teams and their
+  // progress (the purge, #44); an unknown world is ignored
   removeWorld(worldId: string): Promise<void>;
 
   // worlds the user is a member of, deleted ones included
@@ -118,6 +147,13 @@ export interface Store {
   getPlayer(worldId: string, userId: string): Promise<PlayerRecord | null>;
   // inserts or replaces
   putPlayer(player: PlayerRecord): Promise<void>;
+
+  // a world's teams and their progress, read when the world loads; written
+  // by the world's worker (#175), inserted or replaced by world and team id
+  teamsOfWorld(worldId: string): Promise<TeamRecord[]>;
+  putTeam(team: TeamRecord): Promise<void>;
+  progressOfWorld(worldId: string): Promise<TeamProgressRecord[]>;
+  putTeamProgress(progress: TeamProgressRecord): Promise<void>;
 
   close(): Promise<void>;
 }

@@ -1,6 +1,6 @@
 import { DEFAULT_USER_SETTINGS } from "@learn-sdn-hub/automata-core";
 
-import type { Store, WorldRecord } from "../src/store/Store";
+import type { Store, TeamRecord, WorldRecord } from "../src/store/Store";
 import { CREATED_AT, member, worldRecord } from "./fixtures";
 
 // What every Store does, run against the memory store and the port store
@@ -298,6 +298,46 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
       expect(stored?.markers).toBeUndefined();
     });
 
+    it("keeps team, inventory, hotbar, suit and health (Stage 3 Task 1)", async () => {
+      const player = {
+        ...alice,
+        teamId: 3,
+        inventory: [
+          { slot: 0, item: "stonePickaxe", count: 1 },
+          { slot: 17, item: "wood", count: 64 },
+        ],
+        suit: { item: "heatSuit", count: 1 },
+        hotbar: 5,
+        health: 100,
+      };
+      await store.putPlayer(player);
+      expect(await store.getPlayer("w1", "alice")).toEqual(player);
+      await store.putPlayer({ ...player, suit: null });
+      expect((await store.getPlayer("w1", "alice"))?.suit).toBeNull();
+    });
+
+    it("reads a record from before Stage 3 without them", async () => {
+      await store.putPlayer(alice);
+      const stored = await store.getPlayer("w1", "alice");
+      for (const field of ["teamId", "inventory", "suit", "hotbar", "health"]) {
+        expect(stored).not.toHaveProperty(field);
+      }
+    });
+
+    it("removes a world's players, teams and progress with the world", async () => {
+      await store.putTeam(soloTeam("w1", 1, "alice"));
+      await store.putTeamProgress({
+        worldId: "w1",
+        teamId: 1,
+        obtained: ["wood"],
+      });
+      await store.putTeam(soloTeam("w2", 1, "alice"));
+      await store.removeWorld("w1");
+      expect(await store.teamsOfWorld("w1")).toEqual([]);
+      expect(await store.progressOfWorld("w1")).toEqual([]);
+      expect(await store.teamsOfWorld("w2")).toHaveLength(1);
+    });
+
     it("removes a world's players with the world", async () => {
       await store.insertWorld(world);
       await store.putPlayer(alice);
@@ -307,4 +347,68 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
       expect(await store.getPlayer("w2", "alice")).not.toBeNull();
     });
   });
+
+  describe("teams and their progress (Stage 3 Task 1)", () => {
+    it("has no teams or progress in a world it was not given", async () => {
+      expect(await store.teamsOfWorld("w1")).toEqual([]);
+      expect(await store.progressOfWorld("w1")).toEqual([]);
+    });
+
+    it("returns a world's teams, and replaces a team by its id", async () => {
+      const alice = soloTeam("w1", 1, "alice");
+      const bob = soloTeam("w1", 2, "bob");
+      await store.putTeam(alice);
+      await store.putTeam(bob);
+      await store.putTeam(soloTeam("w2", 1, "carol"));
+      expect(byId(await store.teamsOfWorld("w1"))).toEqual([alice, bob]);
+
+      const renamed = { ...alice, name: "Die Schmiede" };
+      await store.putTeam(renamed);
+      expect(byId(await store.teamsOfWorld("w1"))).toEqual([renamed, bob]);
+    });
+
+    it("keeps each team's obtained items, and replaces them", async () => {
+      const progress = {
+        worldId: "w1",
+        teamId: 1,
+        obtained: ["wood", "stone"],
+      };
+      await store.putTeamProgress(progress);
+      await store.putTeamProgress({ worldId: "w2", teamId: 1, obtained: [] });
+      expect(await store.progressOfWorld("w1")).toEqual([progress]);
+
+      const more = { ...progress, obtained: ["wood", "stone", "coal"] };
+      await store.putTeamProgress(more);
+      expect(await store.progressOfWorld("w1")).toEqual([more]);
+    });
+
+    it("hands out copies", async () => {
+      const team = soloTeam("w1", 1, "alice");
+      await store.putTeam(team);
+      team.name = "Changed";
+      const [stored] = await store.teamsOfWorld("w1");
+      stored.members.push({
+        userId: "x",
+        role: "member",
+        joinedAt: CREATED_AT,
+      });
+      expect(await store.teamsOfWorld("w1")).toEqual([
+        soloTeam("w1", 1, "alice"),
+      ]);
+    });
+  });
+}
+
+function soloTeam(worldId: string, teamId: number, userId: string): TeamRecord {
+  return {
+    worldId,
+    teamId,
+    name: userId,
+    solo: true,
+    members: [{ userId, role: "owner", joinedAt: CREATED_AT }],
+  };
+}
+
+function byId(teams: TeamRecord[]): TeamRecord[] {
+  return [...teams].sort((a, b) => a.teamId - b.teamId);
 }

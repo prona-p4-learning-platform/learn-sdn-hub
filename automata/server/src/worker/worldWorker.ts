@@ -12,7 +12,13 @@ import {
 import { MongoClient } from "mongodb";
 
 import { WorldRuntime } from "../world/WorldRuntime";
-import type { PlayerRecord, Store, WorldChanges } from "../store/Store";
+import type {
+  PlayerRecord,
+  Store,
+  TeamProgressRecord,
+  TeamRecord,
+  WorldChanges,
+} from "../store/Store";
 import type { PlayerInfo } from "./messages";
 import { MongoStore } from "../store/MongoStore";
 import { PortStore } from "../store/PortStore";
@@ -27,11 +33,17 @@ export interface WorkerOutput {
 }
 
 // what WorkerPool's threadSpawner passes: a MongoDB URL for the worker's own
-// client, or the port to the main thread's MemoryStore
+// client, or the port to the main thread's MemoryStore, and the
+// development flag
 export interface WorldWorkerData {
   automataWorldWorker: true;
   mongodbUrl?: string;
   storePort?: MessagePort;
+  devCommands?: boolean;
+}
+
+export interface WorldWorkerOptions {
+  devCommands?: boolean; // AUTOMATA_DEV_COMMANDS (#227)
 }
 
 export class WorldWorker {
@@ -39,13 +51,14 @@ export class WorldWorker {
   // joins waiting for the player's record, by session id; a leave before
   // the record arrives cancels the join
   private readonly joining = new Map<number, string>();
-  // the last write of each player's record, by world and user, so a quick
-  // re-entry reads what the last leave wrote
+  // the last write of each record, by world and player or team, so a
+  // quick re-entry reads what the last leave wrote
   private readonly writes = new Map<string, Promise<void>>();
 
   constructor(
     private readonly output: WorkerOutput,
     private readonly store: Store,
+    private readonly options: WorldWorkerOptions = {},
   ) {}
 
   handle(message: ToWorker): void {
@@ -119,15 +132,46 @@ export class WorldWorker {
     if (record) this.savePlayer(record);
   }
 
-  // chained per player, so writes land in order
   private savePlayer(record: PlayerRecord): void {
-    const key = playerKey(record.worldId, record.userId);
+    this.chain(
+      playerKey(record.worldId, record.userId),
+      record.worldId,
+      "a player",
+      () => this.store.putPlayer(record),
+    );
+  }
+
+  private saveTeam(team: TeamRecord): void {
+    this.chain(
+      `${team.worldId}\nteam\n${team.teamId}`,
+      team.worldId,
+      "a team",
+      () => this.store.putTeam(team),
+    );
+  }
+
+  private saveProgress(progress: TeamProgressRecord): void {
+    this.chain(
+      `${progress.worldId}\nprogress\n${progress.teamId}`,
+      progress.worldId,
+      "a team's progress",
+      () => this.store.putTeamProgress(progress),
+    );
+  }
+
+  // chained per record, so writes land in order
+  private chain(
+    key: string,
+    worldId: string,
+    what: string,
+    put: () => Promise<void>,
+  ): void {
     const earlier = this.writes.get(key) ?? Promise.resolve();
     const write = earlier
-      .then(() => this.store.putPlayer(record))
+      .then(put)
       .catch((err: unknown) =>
         console.error(
-          `[automata] world ${record.worldId}: saving a player failed:`,
+          `[automata] world ${worldId}: saving ${what} failed:`,
           err instanceof Error ? err.message : err,
         ),
       )
@@ -150,6 +194,10 @@ export class WorldWorker {
         this.post({ op: "loaded", worldId, outcome: "world.notFound" });
         return;
       }
+      const [teams, progress] = await Promise.all([
+        this.store.teamsOfWorld(worldId),
+        this.store.progressOfWorld(worldId),
+      ]);
       // generates the world's plan and spawn; throws for a generator
       // version this server does not know (B5)
       runtime = new WorldRuntime(
@@ -160,8 +208,16 @@ export class WorldWorker {
             [frame.buffer], // encodeMessage's own buffer, not shared
           ),
         Date.now,
-        // a changed record of a player still in the world, every 30 s
+        // a changed record of a player still in the world: every 30 s, and
+        // within 2 s of an inventory change (the batch)
         (player) => this.savePlayer(player),
+        {
+          devCommands: this.options.devCommands ?? false,
+          teams,
+          progress,
+          saveTeam: (team) => this.saveTeam(team),
+          saveProgress: (entry) => this.saveProgress(entry),
+        },
       );
     } catch (err) {
       console.error(
@@ -187,6 +243,7 @@ export class WorldWorker {
         if (joiningWorld === worldId) this.joining.delete(sessionId);
       }
 
+      runtime.flush(); // the batch: new teams, progress, inventories
       for (const record of runtime.playerRecords()) this.savePlayer(record);
       await Promise.all(
         [...this.writes.entries()]
@@ -230,7 +287,8 @@ export class WorldWorker {
   }
 
   // in-world frames arrive undecoded: a client's Move or in-world control
-  // (ReturnToSpawn, the map markers); anything else breaks the protocol
+  // (ReturnToSpawn, the map markers, Inventory); anything else breaks the
+  // protocol
   private frame(worldId: string, sessionId: number, frame: Uint8Array): void {
     const runtime = this.runtimes.get(worldId);
     if (!runtime) return;
@@ -247,6 +305,8 @@ export class WorldWorker {
         runtime.addMarker(sessionId, message);
       } else if (message.type === "RemoveMapMarker") {
         runtime.removeMarker(sessionId, message);
+      } else if (message.type === "Inventory") {
+        runtime.inventory(sessionId, message);
       } else {
         throw new ProtocolError(
           `${message.type} is no in-world client message`,
@@ -276,13 +336,13 @@ function isWorldWorkerData(data: unknown): data is WorldWorkerData {
 // this module anywhere else starts nothing
 if (!isMainThread && parentPort !== null && isWorldWorkerData(workerData)) {
   const port = parentPort;
-  const { mongodbUrl, storePort } = workerData;
+  const { mongodbUrl, storePort, devCommands } = workerData;
   let store: Store;
   if (mongodbUrl !== undefined)
     store = new MongoStore(new MongoClient(mongodbUrl));
   else if (storePort !== undefined) store = new PortStore(storePort);
   else throw new Error("world worker started without a store");
 
-  const worker = new WorldWorker(port, store);
+  const worker = new WorldWorker(port, store, { devCommands });
   port.on("message", (message: ToWorker) => worker.handle(message));
 }

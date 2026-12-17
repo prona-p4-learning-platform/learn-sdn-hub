@@ -1,5 +1,7 @@
 import {
+  type InventoryOp,
   type Message,
+  Tag,
   createTerrain,
   decodeMessage,
   encodeMessage,
@@ -71,10 +73,17 @@ async function waitFor(done: () => boolean): Promise<void> {
   if (!done()) throw new Error("timed out");
 }
 
-async function loaded(store: MemoryStore): Promise<void> {
+async function loaded(
+  store: MemoryStore,
+  options: { devCommands?: boolean } = {},
+): Promise<void> {
   posted = [];
-  worker = new WorldWorker({ postMessage: (m) => posted.push(m) }, store);
-  await store.insertWorld(world);
+  worker = new WorldWorker(
+    { postMessage: (m) => posted.push(m) },
+    store,
+    options,
+  );
+  if ((await store.getWorld("w1")) === null) await store.insertWorld(world);
   worker.handle({ op: "load", worldId: "w1" });
   await waitFor(() => posted.some((p) => p.op === "loaded"));
 }
@@ -214,5 +223,96 @@ describe("world worker", () => {
     const record = await store.getPlayer("w1", "alice");
     expect(record?.markers).toEqual([{ id: 2, x: 512, z: 0, label: "B" }]);
     expect(record?.explored?.length).toBeGreaterThan(4);
+  });
+
+  describe("Stage 3 Task 1", () => {
+    const teacher = {
+      userId: "t",
+      displayName: "Teacher",
+      platformAdmin: true,
+    };
+    const inventory = (requestId: number, op: InventoryOp) =>
+      encodeMessage({ type: "Inventory", requestId, ...op });
+
+    async function joined(sessionId: number, player: typeof alice) {
+      worker.handle({ op: "join", worldId: "w1", sessionId, player });
+      await waitFor(() =>
+        messages(sessionId).some((m) => m.type === "InventoryView"),
+      );
+    }
+
+    function send(sessionId: number, frame: Uint8Array): void {
+      worker.handle({ op: "frame", worldId: "w1", sessionId, frame });
+    }
+
+    it("stores a new solo team and the player's team on unload, and reads them back", async () => {
+      const store = new MemoryStore();
+      await loaded(store);
+      await joined(1, alice);
+      worker.handle({ op: "unload", worldId: "w1" });
+      await waitFor(() => posted.some((p) => p.op === "unloaded"));
+
+      const [team] = await store.teamsOfWorld("w1");
+      expect(team).toEqual(
+        expect.objectContaining({ teamId: 1, name: "Alice", solo: true }),
+      );
+      expect((await store.getPlayer("w1", "alice"))?.teamId).toBe(1);
+
+      worker.stop();
+      await loaded(store);
+      await joined(2, { ...alice, displayName: "Renamed" });
+      expect(messages(2)[0]).toEqual(expect.objectContaining({ teamId: 1 }));
+      expect(await store.teamsOfWorld("w1")).toHaveLength(1);
+    });
+
+    it("refuses give without the development flag", async () => {
+      await loaded(new MemoryStore());
+      await joined(1, teacher);
+      send(1, inventory(1, { op: "give", item: "wood", count: 5 }));
+      expect(messages(1)).toContainEqual({
+        type: "Result",
+        requestId: 1,
+        code: "permission.denied",
+      });
+    });
+
+    it("gives platform admins items with the flag and stores them on leave", async () => {
+      const store = new MemoryStore();
+      await loaded(store, { devCommands: true });
+      await joined(1, teacher);
+      expect(messages(1)[0]).toEqual(
+        expect.objectContaining({ type: "Welcome", devCommands: true }),
+      );
+      send(1, inventory(1, { op: "give", item: "stoneBrick", count: 30 }));
+      expect(messages(1)).toContainEqual({
+        type: "Result",
+        requestId: 1,
+        code: "ok",
+        data: { added: 30 },
+      });
+
+      worker.handle({ op: "leave", worldId: "w1", sessionId: 1 });
+      await worker.settled();
+      expect((await store.getPlayer("w1", "t"))?.inventory).toEqual([
+        { slot: 0, item: "stoneBrick", count: 30 },
+      ]);
+    });
+
+    it("reports an inventory request for a slot that does not exist as malformed", async () => {
+      await loaded(new MemoryStore());
+      await joined(1, alice);
+      const json = new TextEncoder().encode(
+        JSON.stringify({ requestId: 1, op: "move", from: 0, to: 41 }),
+      );
+      const frame = new Uint8Array(1 + json.length);
+      frame[0] = Tag.Inventory;
+      frame.set(json, 1);
+      send(1, frame);
+      expect(posted).toContainEqual({
+        op: "malformed",
+        worldId: "w1",
+        sessionId: 1,
+      });
+    });
   });
 });

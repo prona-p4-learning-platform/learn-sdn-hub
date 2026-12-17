@@ -21,6 +21,8 @@ beforeEach(async () => {
   await client.db().collection("automata_worlds").deleteMany({});
   await client.db().collection("automata_profiles").deleteMany({});
   await client.db().collection("automata_players").deleteMany({});
+  await client.db().collection("automata_teams").deleteMany({});
+  await client.db().collection("automata_team_progress").deleteMany({});
 });
 
 afterEach(async () => {
@@ -107,6 +109,42 @@ describe("MongoStore", () => {
       ]),
     );
     await expect(players.insertOne({ ...player, x: 9 })).rejects.toThrow();
+  });
+
+  it("keeps teams and their progress unique per world and team (Stage 3)", async () => {
+    const store = await makeStore();
+    const team = {
+      worldId: "w1",
+      teamId: 1,
+      name: "Alice",
+      solo: true,
+      members: [
+        {
+          userId: "alice",
+          role: "owner" as const,
+          joinedAt: new Date("2026-12-18T10:00:00Z"),
+        },
+      ],
+    };
+    await store.putTeam(team);
+    await store.putTeam({ ...team, name: "Renamed" });
+    await store.putTeamProgress({ worldId: "w1", teamId: 1, obtained: [] });
+
+    for (const name of ["automata_teams", "automata_team_progress"]) {
+      const collection = client.db().collection(name);
+      expect(await collection.countDocuments({})).toBe(1);
+      expect(await collection.indexes()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            key: { worldId: 1, teamId: 1 },
+            unique: true,
+          }),
+        ]),
+      );
+      await expect(
+        collection.insertOne({ worldId: "w1", teamId: 1 }),
+      ).rejects.toThrow();
+    }
   });
 
   it("reads what another client wrote (each worker has its own, #175)", async () => {

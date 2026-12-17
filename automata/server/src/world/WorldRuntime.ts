@@ -3,6 +3,8 @@ import {
   type AddMapMarker,
   ExploredArea,
   HEIGHT,
+  type InventoryRequest,
+  MAX_HEALTH,
   MAX_MARKERS,
   type MapMarker,
   type Move,
@@ -20,13 +22,27 @@ import {
   decodeExplored,
   encodeExplored,
   encodeMessage,
+  heldItems,
   isqrt,
   splitExploredTiles,
 } from "@learn-sdn-hub/automata-core";
 
-import type { PlayerRecord } from "../store/players";
+import type {
+  PlayerRecord,
+  TeamProgressRecord,
+  TeamRecord,
+} from "../store/Store";
 import type { PlayerInfo } from "../worker/messages";
+import { Batch } from "./Batch";
+import {
+  type HeldInventory,
+  applyInventoryRequest,
+  inventoryFromRecord,
+  inventoryToRecord,
+  inventoryView,
+} from "./Inventories";
 import { MovementCheck, type Pose } from "./MovementCheck";
+import { Teams } from "./Teams";
 
 // One loaded world (spec section 8.1): who is in the world, where they
 // stand, a 20 Hz tick and PlayerStates at 10 Hz, on the world's terrain,
@@ -39,6 +55,11 @@ import { MovementCheck, type Pose } from "./MovementCheck";
 // player's explored area grows with their accepted moves, and they keep
 // up to 100 map markers (Task 7a); both are part of their record, written
 // on leave, every 30 s while it changed, and on unload.
+// From Stage 3 on, every player is in a team (a solo team from their first
+// visit, #29) and holds an inventory (Task 1). Inventory changes, new teams
+// and newly obtained items (#74) are written through the world's batch, at
+// most 2 s after the change (Batch). Platform admins give themselves items
+// only while the server runs with AUTOMATA_DEV_COMMANDS (#227).
 
 export const TICK_MS = 50; // 20 Hz
 const TICKS_PER_STATES = 2; // PlayerStates at 10 Hz
@@ -53,6 +74,16 @@ export type Send = (sessionIds: number[], frame: Uint8Array) => void;
 // writes a player's record while they are in the world
 export type Save = (record: PlayerRecord) => void;
 
+// what a world brings beyond its metadata: its stored teams and progress,
+// where to write them, and the development flag
+export interface RuntimeOptions {
+  devCommands?: boolean; // AUTOMATA_DEV_COMMANDS (#227)
+  teams?: readonly TeamRecord[];
+  progress?: readonly TeamProgressRecord[];
+  saveTeam?: (team: TeamRecord) => void;
+  saveProgress?: (progress: TeamProgressRecord) => void;
+}
+
 interface Player {
   sessionId: number;
   playerId: number;
@@ -64,6 +95,9 @@ interface Player {
   nextMarkerId: number;
   changed: boolean; // since the record was last written
   savedAt: number; // when the record was last written, or the join
+  teamId: number;
+  held: HeldInventory;
+  health: number;
 }
 
 // what a runtime needs of the world's stored metadata
@@ -84,6 +118,11 @@ export class WorldRuntime {
   readonly terrain: Terrain;
   readonly physics: PhysicsWorld;
   private readonly radius: number; // 1/256 m
+  private readonly teams: Teams;
+  private readonly batch = new Batch();
+  private readonly devCommands: boolean;
+  private readonly saveTeam: (team: TeamRecord) => void;
+  private readonly saveProgress: (progress: TeamProgressRecord) => void;
 
   // throws for a generator version this server does not know
   constructor(
@@ -91,11 +130,20 @@ export class WorldRuntime {
     private readonly send: Send,
     private readonly now: () => number = Date.now,
     private readonly save: Save = () => {},
+    options: RuntimeOptions = {},
   ) {
     this.worldId = world.worldId;
     this.terrain = createTerrain(world.settings, world.generatorVersion);
     this.physics = new PhysicsWorld(this.terrain, DENSITY_BLOCKS);
     this.radius = this.terrain.plan.radius * UNIT;
+    this.devCommands = options.devCommands ?? false;
+    this.teams = new Teams(
+      world.worldId,
+      options.teams ?? [],
+      options.progress ?? [],
+    );
+    this.saveTeam = options.saveTeam ?? (() => {});
+    this.saveProgress = options.saveProgress ?? (() => {});
   }
 
   get tick(): number {
@@ -124,12 +172,21 @@ export class WorldRuntime {
     this.timer = undefined;
   }
 
-  // the joiner gets Welcome and the players already here; they get the
-  // joiner. A stored pose that no longer fits the world falls back to the
-  // spawn.
+  // the joiner gets Welcome, their inventory and the players already here;
+  // they get the joiner. A stored pose that no longer fits the world falls
+  // back to the spawn; a player without a team gets their solo team (#29).
   join(sessionId: number, info: PlayerInfo, stored: PlayerRecord | null): void {
     const others = [...this.players.values()];
+    const now = this.now();
     const pose = this.startPose(stored);
+    const { team, created } = this.teams.ensureTeam(
+      info.userId,
+      info.displayName,
+      new Date(now),
+    );
+    if (created) this.markTeam(team.teamId);
+    const { dropped, ...held } = inventoryFromRecord(stored);
+    const health = stored?.health;
     // an unreadable explored area starts over; markers came through the
     // store as written
     const explored =
@@ -146,9 +203,25 @@ export class WorldRuntime {
       markers,
       nextMarkerId: markers.reduce((max, m) => Math.max(max, m.id), 0) + 1,
       changed: explored.reveal(pose.x, pose.z),
-      savedAt: this.now(),
+      savedAt: now,
+      teamId: team.teamId,
+      held,
+      health:
+        health !== undefined &&
+        Number.isInteger(health) &&
+        health >= 0 &&
+        health <= MAX_HEALTH
+          ? health
+          : MAX_HEALTH,
     };
     this.players.set(sessionId, joined);
+    if (dropped > 0) {
+      // without user names (#108)
+      console.warn(
+        `[automata] world ${this.worldId}: ${dropped} unreadable stack(s) of player ${joined.playerId} dropped`,
+      );
+    }
+    this.recordObtained(joined);
 
     this.send(
       [sessionId],
@@ -165,8 +238,11 @@ export class WorldRuntime {
         y: pose.y,
         z: pose.z,
         yaw: pose.yaw,
+        teamId: team.teamId,
+        devCommands: this.mayUseDevCommands(info),
       }),
     );
+    this.send([sessionId], encodeMessage(inventoryView(held)));
     this.sendMarkers(joined);
     for (const message of splitExploredTiles(explored.tiles())) {
       this.send([sessionId], encodeMessage(message));
@@ -198,6 +274,7 @@ export class WorldRuntime {
     const player = this.players.get(sessionId);
     if (!player) return null;
     this.players.delete(sessionId);
+    this.batch.drop(playerKey(player));
 
     if (this.players.size === 0) {
       this.lastLeftAt = new Date(this.now());
@@ -287,8 +364,44 @@ export class WorldRuntime {
     this.sendMarkers(player);
   }
 
-  // one tick: due returns to the spawn, records changed for 30 s, and
-  // PlayerStates every second tick.
+  // Inventory (Stage 3 Task 1): answered with ok or a reason code; a change
+  // sends the new InventoryView, records newly held items as obtained (#74)
+  // and is written with the batch
+  inventory(sessionId: number, request: InventoryRequest): void {
+    const player = this.players.get(sessionId);
+    if (!player) return;
+    const outcome = applyInventoryRequest(
+      player.held,
+      request,
+      this.mayUseDevCommands(player.info),
+    );
+    this.send(
+      [sessionId],
+      encodeMessage({
+        type: "Result",
+        requestId: request.requestId,
+        code: outcome.code,
+        ...(outcome.added !== undefined
+          ? { data: { added: outcome.added } }
+          : {}),
+      }),
+    );
+    if (outcome.code !== "ok") return;
+    if (outcome.changed) {
+      this.send([sessionId], encodeMessage(inventoryView(player.held)));
+      this.recordObtained(player);
+    }
+    this.markPlayer(player);
+  }
+
+  // writes what the batch still holds (new teams, progress, changed
+  // inventories) at once, as on unload
+  flush(): void {
+    this.batch.flush(this.now(), true);
+  }
+
+  // one tick: due returns to the spawn, records changed for 30 s, the
+  // batch once due, and PlayerStates every second tick.
   // PlayerStates lists every player, the receiver included, so one encoded
   // frame serves everyone; clients skip their own playerId.
   step(): void {
@@ -307,6 +420,7 @@ export class WorldRuntime {
       player.savedAt = now;
       this.save(this.recordOf(player));
     }
+    this.batch.flush(now);
 
     if (this.ticks % TICKS_PER_STATES !== 0 || this.players.size === 0) return;
     const entries: PlayerState[] = [];
@@ -355,6 +469,55 @@ export class WorldRuntime {
     this.send([sessionId], encodeMessage({ type: "Result", requestId, code }));
   }
 
+  private mayUseDevCommands(info: PlayerInfo): boolean {
+    return this.devCommands && info.platformAdmin;
+  }
+
+  // the items the player holds count as obtained by their team (#74)
+  private recordObtained(player: Player): void {
+    if (
+      this.teams.recordObtained(player.teamId, heldItems(player.held.inventory))
+    ) {
+      this.markProgress(player.teamId);
+    }
+  }
+
+  private markPlayer(player: Player): void {
+    this.batch.mark(
+      playerKey(player),
+      () => {
+        if (this.players.get(player.sessionId) !== player) return;
+        player.changed = false;
+        player.savedAt = this.now();
+        this.save(this.recordOf(player));
+      },
+      this.now(),
+    );
+  }
+
+  private markTeam(teamId: number): void {
+    this.batch.mark(
+      `team\n${teamId}`,
+      () => {
+        const team = this.teams.get(teamId);
+        if (!team) return;
+        this.saveTeam({
+          ...team,
+          members: team.members.map((member) => ({ ...member })),
+        });
+      },
+      this.now(),
+    );
+  }
+
+  private markProgress(teamId: number): void {
+    this.batch.mark(
+      `progress\n${teamId}`,
+      () => this.saveProgress(this.teams.progressRecord(teamId)),
+      this.now(),
+    );
+  }
+
   private sendMarkers(player: Player): void {
     this.send(
       [player.sessionId],
@@ -362,7 +525,8 @@ export class WorldRuntime {
     );
   }
 
-  private recordOf({ info, motion, explored, markers }: Player): PlayerRecord {
+  private recordOf(player: Player): PlayerRecord {
+    const { info, motion, explored, markers } = player;
     return {
       worldId: this.worldId,
       userId: info.userId,
@@ -372,6 +536,9 @@ export class WorldRuntime {
       yaw: motion.yaw,
       explored: encodeExplored(explored),
       markers: markers.map((marker) => ({ ...marker })),
+      teamId: player.teamId,
+      ...inventoryToRecord(player.held),
+      health: player.health,
       updatedAt: new Date(this.now()),
     };
   }
@@ -394,4 +561,10 @@ export class WorldRuntime {
     }
     return { x: stored.x, y: stored.y, z: stored.z, yaw: stored.yaw };
   }
+}
+
+// the batch's key for a player's record; user ids never contain a line
+// break, so it cannot meet a team's key
+function playerKey(player: Player): string {
+  return `player\n${player.info.userId}`;
 }

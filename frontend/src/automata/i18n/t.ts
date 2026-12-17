@@ -3,6 +3,7 @@
 // string> and a choice here.
 
 import {
+  type ItemId,
   type OptionSetting,
   type PresetLabel,
   SETTING_OPTIONS,
@@ -31,6 +32,10 @@ export function t(key: StringKey, params?: TextParams): string {
 // the text for a server reason code or one of the client's own codes
 export function codeText(code: AnswerCode): string {
   return isReasonCode(code) ? t(`reason.${code}`) : t(code);
+}
+
+export function itemName(item: ItemId): string {
+  return t(`item.${item}`);
 }
 
 export function presetText(label: PresetLabel): string {

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_USER_SETTINGS } from "@learn-sdn-hub/automata-core";
 
-import { FirstPersonControls } from "../FirstPersonControls";
+import { FirstPersonControls, type HotbarChange } from "../FirstPersonControls";
 
 // keys to the movement wanted (#105, #207-#212); world/movement.ts moves
 
@@ -14,7 +14,10 @@ describe("FirstPersonControls", () => {
   });
 
   // keys count only while the pointer is locked to the canvas
-  function locked(canFly = false): FirstPersonControls {
+  function locked(
+    canFly = false,
+    onHotbar: (change: HotbarChange) => void = () => {},
+  ): FirstPersonControls {
     const canvas = document.createElement("canvas");
     // jsdom has no pointer lock
     Object.defineProperty(document, "pointerLockElement", {
@@ -25,7 +28,7 @@ describe("FirstPersonControls", () => {
       configurable: true,
       value: () => {},
     });
-    controls = new FirstPersonControls(canvas, () => {}, canFly);
+    controls = new FirstPersonControls(canvas, () => {}, canFly, onHotbar);
     return controls;
   }
 
@@ -244,5 +247,40 @@ describe("FirstPersonControls", () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(request).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("picks a hotbar slot with 1-8 and steps with the wheel (Stage 3 Task 1)", () => {
+    const changes: HotbarChange[] = [];
+    locked(false, (change) => changes.push(change));
+    hold("Digit1");
+    hold("Digit8");
+    hold("Digit9"); // no ninth slot
+    window.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
+    window.dispatchEvent(new WheelEvent("wheel", { deltaY: -3 }));
+    window.dispatchEvent(new WheelEvent("wheel", { deltaY: 0 }));
+    expect(changes).toEqual([
+      { slot: 0 },
+      { slot: 7 },
+      { step: 1 },
+      { step: -1 },
+    ]);
+  });
+
+  it("ignores hotbar keys and the wheel while the mouse is free", () => {
+    const changes: HotbarChange[] = [];
+    const canvas = document.createElement("canvas");
+    Object.defineProperty(document, "pointerLockElement", {
+      configurable: true,
+      get: () => null,
+    });
+    controls = new FirstPersonControls(
+      canvas,
+      () => {},
+      false,
+      (change) => changes.push(change),
+    );
+    hold("Digit2");
+    window.dispatchEvent(new WheelEvent("wheel", { deltaY: 100 }));
+    expect(changes).toEqual([]);
   });
 });

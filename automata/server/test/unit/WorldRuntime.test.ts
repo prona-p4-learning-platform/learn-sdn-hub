@@ -118,9 +118,17 @@ describe("joining", () => {
           generatorVersion: world.generatorVersion,
           dayTimeMs: dayTimeAt(CREATED_AT.getTime(), NOW),
           ...spawn,
+          // a new solo team (#29); no development commands (#227)
+          teamId: 1,
+          devCommands: false,
         },
       },
-      // no markers yet, and the area around the spawn explored
+      // an empty inventory (Stage 3 Task 1), no markers yet, and the area
+      // around the spawn explored
+      {
+        to: [11],
+        message: { type: "InventoryView", selected: 0, slots: [] },
+      },
       { to: [11], message: { type: "MapMarkers", markers: [] } },
       {
         to: [11],
@@ -165,6 +173,7 @@ describe("joining", () => {
 
     expect(sentTo(12)).toEqual([
       expect.objectContaining({ type: "Welcome", playerId: 2 }),
+      { type: "InventoryView", selected: 0, slots: [] },
       { type: "MapMarkers", markers: [] },
       expect.objectContaining({ type: "ExploredTiles" }),
       { type: "PlayerJoined", playerId: 1, displayName: "Alice" },
@@ -423,6 +432,11 @@ describe("leaving", () => {
       ...spawn,
       explored: expect.any(Uint8Array) as Uint8Array,
       markers: [],
+      teamId: 1,
+      inventory: [],
+      suit: null,
+      hotbar: 0,
+      health: 100,
       updatedAt: new Date(clock),
     });
     expect(runtime.playerRecords()).toEqual([

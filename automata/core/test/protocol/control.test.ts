@@ -1,6 +1,7 @@
 import {
   type ControlMessage,
   type ControlType,
+  type Message,
   ProtocolError,
   REASON_CODES,
   Tag,
@@ -149,6 +150,16 @@ const examples: ControlMessage[] = [
       { id: 1, x: 0, z: 0, label: "" },
       { id: 3, x: -5376, z: 13_312, label: "Höhle 2" },
     ],
+  },
+  { type: "Inventory", requestId: 30, op: "move", from: 0, to: 40 },
+  { type: "Inventory", requestId: 31, op: "split", from: 39, to: 1, count: 50 },
+  { type: "Inventory", requestId: 32, op: "select", slot: 7 },
+  {
+    type: "Inventory",
+    requestId: 33,
+    op: "give",
+    item: "copperSheet",
+    count: 4000,
   },
 ];
 
@@ -618,5 +629,67 @@ describe("map marker messages (Task 7a)", () => {
     expect(
       check("MapMarkers", { markers: [{ ...marker, colour: "red" }] }),
     ).toEqual({ type: "MapMarkers", markers: [marker] });
+  });
+});
+
+describe("inventory messages (Stage 3 Task 1)", () => {
+  it("takes the slots 0-39 and the suit slot 40 for moves and splits", () => {
+    const move = { requestId: 1, op: "move", from: 0 };
+    expect(check("Inventory", { ...move, to: 40 })).not.toBeNull();
+    expect(check("Inventory", { ...move, to: 41 })).toBeNull();
+    expect(check("Inventory", { ...move, to: -1 })).toBeNull();
+    expect(check("Inventory", { ...move, to: 1.5 })).toBeNull();
+    const split = { requestId: 1, op: "split", from: 0, to: 1 };
+    expect(check("Inventory", { ...split, count: 1 })).not.toBeNull();
+    expect(check("Inventory", { ...split, count: 100 })).not.toBeNull();
+    expect(check("Inventory", { ...split, count: 0 })).toBeNull();
+    expect(check("Inventory", { ...split, count: 101 })).toBeNull();
+  });
+
+  it("selects one of the 8 hotbar slots", () => {
+    const select = { requestId: 1, op: "select" };
+    expect(check("Inventory", { ...select, slot: 0 })).not.toBeNull();
+    expect(check("Inventory", { ...select, slot: 8 })).toBeNull();
+  });
+
+  it("gives known items, up to a full inventory of them", () => {
+    const give = { requestId: 1, op: "give" };
+    expect(check("Inventory", { ...give, item: "wood", count: 1 })).toEqual({
+      type: "Inventory",
+      requestId: 1,
+      op: "give",
+      item: "wood",
+      count: 1,
+    });
+    expect(
+      check("Inventory", { ...give, item: "ironOre", count: 1 }),
+    ).toBeNull();
+    expect(
+      check("Inventory", { ...give, item: "constructor", count: 1 }),
+    ).toBeNull();
+    expect(
+      check("Inventory", { ...give, item: "wood", count: 4001 }),
+    ).toBeNull();
+    expect(check("Inventory", { ...give, item: "wood", count: 0 })).toBeNull();
+  });
+
+  it("knows only its ops, and keeps only each op's fields", () => {
+    expect(
+      check("Inventory", { requestId: 1, op: "drop", slot: 0 }),
+    ).toBeNull();
+    expect(check("Inventory", { requestId: 1, op: "craft" })).toBeNull();
+    expect(
+      check("Inventory", { requestId: 1, op: "select", slot: 2, count: 9 }),
+    ).toEqual({ type: "Inventory", requestId: 1, op: "select", slot: 2 });
+  });
+
+  it("is a client request on tag 0x34; InventoryView comes from the server", () => {
+    const request = { type: "Inventory", requestId: 1, op: "select", slot: 0 };
+    expect(isClientMessage(request as ControlMessage)).toBe(true);
+    expect(isServerMessage(request as ControlMessage)).toBe(false);
+    expect(Tag.Inventory).toBe(0x34);
+    const view: Message = { type: "InventoryView", selected: 0, slots: [] };
+    expect(isServerMessage(view)).toBe(true);
+    expect(isClientMessage(view)).toBe(false);
   });
 });

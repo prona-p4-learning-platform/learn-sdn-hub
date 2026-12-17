@@ -21,6 +21,7 @@ describe("loadConfig", () => {
       workers: 7,
       idleUnloadMinutes: 10,
       maxLoadedWorlds: 50,
+      devCommands: false,
       limits: {
         maxWorldsPerUser: 3,
         maxWorldRadius: 16_384,
@@ -50,6 +51,7 @@ describe("loadConfig", () => {
           AUTOMATA_MAX_PLAYERS_PER_WORLD: "16",
           AUTOMATA_MAX_BUILDINGS_PER_WORLD: "5000",
           AUTOMATA_DELETE_GRACE_DAYS: "0",
+          AUTOMATA_DEV_COMMANDS: "1",
         },
         8,
       ),
@@ -60,6 +62,7 @@ describe("loadConfig", () => {
       workers: 3,
       idleUnloadMinutes: 1,
       maxLoadedWorlds: 5,
+      devCommands: true,
       limits: {
         maxWorldsPerUser: 10,
         maxWorldRadius: 8192,
@@ -98,10 +101,26 @@ describe("loadConfig", () => {
     ["AUTOMATA_MAX_BUILDINGS_PER_WORLD", "0"],
     ["AUTOMATA_DELETE_GRACE_DAYS", "-1"],
     ["AUTOMATA_DELETE_GRACE_DAYS", "366"],
+    ["AUTOMATA_DEV_COMMANDS", "yes"],
+    ["AUTOMATA_DEV_COMMANDS", "2"],
   ])("rejects %s=%s", (name, value) => {
     expect(() => loadConfig({ ...token, [name]: value }, 8)).toThrow(
       new RegExp(name),
     );
+  });
+
+  it("turns the development commands on with 1 or true only (#227)", () => {
+    for (const [value, on] of [
+      ["1", true],
+      ["true", true],
+      ["0", false],
+      ["false", false],
+      ["", false],
+    ] as const) {
+      expect(
+        loadConfig({ ...token, AUTOMATA_DEV_COMMANDS: value }, 8).devCommands,
+      ).toBe(on);
+    }
   });
 
   it("never puts the token into an error message", () => {

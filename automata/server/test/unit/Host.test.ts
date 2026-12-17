@@ -363,11 +363,13 @@ describe("worlds", () => {
     for (let i = 0; i < 3; i++) await carol.nextOf("PlayerStates");
     await statesWhere(alice, (s) => s.entries.length === 2);
 
-    // after Hello, Result, Welcome, her map markers and explored tiles
-    const [markers, explored] = carol.messages().slice(3, 5);
+    // after Hello, Result, Welcome, her inventory, map markers and
+    // explored tiles
+    const [inventory, markers, explored] = carol.messages().slice(3, 6);
+    expect(inventory.type).toBe("InventoryView");
     expect(markers).toEqual({ type: "MapMarkers", markers: [] });
     expect(explored.type).toBe("ExploredTiles");
-    const seen = carol.messages().slice(5);
+    const seen = carol.messages().slice(6);
     expect(seen.length).toBeGreaterThanOrEqual(3);
     for (const message of seen) {
       expect(message).toEqual({
@@ -461,6 +463,21 @@ describe("worlds", () => {
     expect(await alice.nextOf("Result")).toEqual({
       type: "Result",
       requestId,
+      code: "permission.denied",
+    });
+
+    const inventoryId = nextRequestId++;
+    alice.send(
+      encodeMessage({
+        type: "Inventory",
+        requestId: inventoryId,
+        op: "select",
+        slot: 1,
+      }),
+    );
+    expect(await alice.nextOf("Result")).toEqual({
+      type: "Result",
+      requestId: inventoryId,
       code: "permission.denied",
     });
   });

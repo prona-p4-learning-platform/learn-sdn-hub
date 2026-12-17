@@ -51,6 +51,8 @@ function welcome(worldId: string, playerId = 7): Message {
     y: 0,
     z: 0,
     yaw: 0,
+    teamId: 1,
+    devCommands: false,
   };
 }
 
@@ -321,7 +323,7 @@ describe("GameConnection in-world frames", () => {
     expect(seen).toEqual(["Welcome", "PositionCorrection"]);
   });
 
-  it("passes the map's messages on only inside a world (Task 7a)", () => {
+  it("passes the map's messages and the inventory on only inside a world (Task 7a, Stage 3)", () => {
     const game = connection();
     const seen: string[] = [];
     game.onWorldMessage((message) => seen.push(message.type));
@@ -329,13 +331,42 @@ describe("GameConnection in-world frames", () => {
     const socket = greet();
     const markers: Message = { type: "MapMarkers", markers: [] };
     const explored: Message = { type: "ExploredTiles", tiles: [] };
+    const inventory: Message = {
+      type: "InventoryView",
+      selected: 0,
+      slots: [{ slot: 0, item: "wood", count: 3 }],
+    };
     socket.receive(markers);
     socket.receive(explored);
+    socket.receive(inventory);
     void game.request({ type: "EnterWorld", worldId: "w1" });
     socket.receive(welcome("w1"));
+    socket.receive(inventory);
     socket.receive(markers);
     socket.receive(explored);
-    expect(seen).toEqual(["Welcome", "MapMarkers", "ExploredTiles"]);
+    expect(seen).toEqual([
+      "Welcome",
+      "InventoryView",
+      "MapMarkers",
+      "ExploredTiles",
+    ]);
+  });
+
+  it("sends inventory requests with a requestId (Stage 3 Task 1)", () => {
+    const game = connection();
+    game.connect();
+    const socket = greet();
+    void game.request({ type: "Inventory", op: "move", from: 0, to: 12 });
+    void game.request({
+      type: "Inventory",
+      op: "give",
+      item: "wood",
+      count: 5,
+    });
+    expect(socket.messages().slice(1)).toEqual([
+      { type: "Inventory", requestId: 1, op: "move", from: 0, to: 12 },
+      { type: "Inventory", requestId: 2, op: "give", item: "wood", count: 5 },
+    ]);
   });
 
   it("sends marker requests with a requestId", () => {

@@ -5,6 +5,8 @@ import type {
   ProfileChanges,
   ProfileRecord,
   Store,
+  TeamProgressRecord,
+  TeamRecord,
   WorldChanges,
   WorldRecord,
 } from "./Store";
@@ -39,7 +41,11 @@ type Call =
       changes: ProfileChanges;
     }
   | { id: number; method: "getPlayer"; worldId: string; userId: string }
-  | { id: number; method: "putPlayer"; player: PlayerRecord };
+  | { id: number; method: "putPlayer"; player: PlayerRecord }
+  | { id: number; method: "teamsOfWorld"; worldId: string }
+  | { id: number; method: "putTeam"; team: TeamRecord }
+  | { id: number; method: "progressOfWorld"; worldId: string }
+  | { id: number; method: "putTeamProgress"; progress: TeamProgressRecord };
 
 // Omit applied to each member of a union
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
@@ -77,6 +83,14 @@ function perform(store: Store, call: Call): Promise<unknown> {
       return store.getPlayer(call.worldId, call.userId);
     case "putPlayer":
       return store.putPlayer(call.player);
+    case "teamsOfWorld":
+      return store.teamsOfWorld(call.worldId);
+    case "putTeam":
+      return store.putTeam(call.team);
+    case "progressOfWorld":
+      return store.progressOfWorld(call.worldId);
+    case "putTeamProgress":
+      return store.putTeamProgress(call.progress);
   }
 }
 
@@ -191,6 +205,26 @@ export class PortStore implements Store {
 
   async putPlayer(player: PlayerRecord): Promise<void> {
     await this.call({ method: "putPlayer", player });
+  }
+
+  teamsOfWorld(worldId: string): Promise<TeamRecord[]> {
+    return this.call({ method: "teamsOfWorld", worldId }) as Promise<
+      TeamRecord[]
+    >;
+  }
+
+  async putTeam(team: TeamRecord): Promise<void> {
+    await this.call({ method: "putTeam", team });
+  }
+
+  progressOfWorld(worldId: string): Promise<TeamProgressRecord[]> {
+    return this.call({ method: "progressOfWorld", worldId }) as Promise<
+      TeamProgressRecord[]
+    >;
+  }
+
+  async putTeamProgress(progress: TeamProgressRecord): Promise<void> {
+    await this.call({ method: "putTeamProgress", progress });
   }
 
   close(): Promise<void> {

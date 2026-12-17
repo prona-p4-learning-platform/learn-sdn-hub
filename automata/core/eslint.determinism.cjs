@@ -47,6 +47,8 @@ const files = [
   "src/grid/**/*.ts",
   "src/sim/**/*.ts",
   "src/physics/**/*.ts",
+  "src/items/**/*.ts",
+  "src/rules/**/*.ts",
 ];
 
 module.exports = [

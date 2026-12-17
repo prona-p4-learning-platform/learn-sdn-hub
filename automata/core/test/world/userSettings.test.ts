@@ -23,8 +23,17 @@ describe("user settings (#138, #211)", () => {
       "KeyC",
       "KeyF",
       "KeyM",
+      "Tab",
     ]);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("reads settings saved before the inventory key existed (Stage 3 Task 1)", () => {
+    const keys = { ...DEFAULT_USER_SETTINGS.keys } as Record<string, string>;
+    delete keys.inventory;
+    expect(userSettings({ keys })?.keys.inventory).toBe("Tab");
+    // a key bound before to another action keeps that action
+    expect(userSettings({ keys: { ...keys, map: "Tab" } })).toBeNull();
   });
 
   it("holds sprint and crouch by default, with the minimap on", () => {

@@ -1,13 +1,14 @@
 // The game view's session: one GameConnection for the assignment, its state
-// and phase for React, the lobby client, and the presence model and the map
-// state (Task 7a) fed from the first Welcome on (so nothing is missed
-// before the world view mounts).
+// and phase for React, the lobby client, and the presence model, the map
+// state (Task 7a) and the inventory (Stage 3 Task 1) fed from the first
+// Welcome on (so nothing is missed before the world view mounts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReasonCode, Welcome } from "@learn-sdn-hub/automata-core";
 
 import createWebSocket from "../../api/WebSocket";
 import { useAuthStore } from "../../stores/authStore";
+import { InventoryState } from "../world/inventory";
 import { MapState } from "../world/mapState";
 import { Presence, yawFromWire } from "../world/presence";
 import {
@@ -30,6 +31,7 @@ export interface GameSession {
   lobby: LobbyClient;
   presence: Presence;
   map: MapState | null; // the explored area and markers of this stay
+  inventory: InventoryState | null; // the inventory of this stay
   state: ConnectionState;
   phase: Phase;
   worldId: string | null; // the world of the last Welcome, while in it
@@ -63,6 +65,8 @@ export function useGameSession(assignment: string): GameSession {
   const [map, setMap] = useState<MapState | null>(null);
   // the current stay's map, for the messages that follow its Welcome
   const mapRef = useRef<MapState | null>(null);
+  const [inventory, setInventory] = useState<InventoryState | null>(null);
+  const inventoryRef = useRef<InventoryState | null>(null);
   const [notice, setNotice] = useState<AnswerCode | null>(null);
   const [displayNameRequired, setDisplayNameRequired] = useState(false);
   const enterAfterName = useRef<string | null>(null);
@@ -76,6 +80,8 @@ export function useGameSession(assignment: string): GameSession {
           presence.clear();
           mapRef.current = null;
           setMap(null);
+          inventoryRef.current = null;
+          setInventory(null);
           setWorldId(null);
           setWelcome(null);
         }
@@ -89,6 +95,10 @@ export function useGameSession(assignment: string): GameSession {
           mapRef.current?.receive(message);
           return;
         }
+        if (message.type === "InventoryView") {
+          inventoryRef.current?.receive(message);
+          return;
+        }
         presence.receive(message, performance.now());
         if (message.type === "Welcome") {
           // the map starts over with each stay, like the welcome
@@ -98,6 +108,8 @@ export function useGameSession(assignment: string): GameSession {
             yaw: yawFromWire(message.yaw),
           });
           setMap(mapRef.current);
+          inventoryRef.current = new InventoryState();
+          setInventory(inventoryRef.current);
           setWorldId(message.worldId);
           setWelcome(message);
         }
@@ -148,6 +160,7 @@ export function useGameSession(assignment: string): GameSession {
     lobby,
     presence,
     map,
+    inventory,
     state,
     phase,
     worldId,

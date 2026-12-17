@@ -9,6 +9,7 @@ export interface ServerConfig {
   workers: number; // AUTOMATA_WORKERS
   idleUnloadMinutes: number; // AUTOMATA_IDLE_UNLOAD_MINUTES
   maxLoadedWorlds: number; // AUTOMATA_MAX_LOADED_WORLDS
+  devCommands: boolean; // AUTOMATA_DEV_COMMANDS (#227), off by default
   limits: LobbyLimits;
 }
 
@@ -54,6 +55,14 @@ function integer(
   return parsed;
 }
 
+// 1 or true turns a flag on, 0 or false (or unset) leaves it off
+function flag(env: Env, name: string): boolean {
+  const raw = value(env, name);
+  if (raw === undefined || raw === "0" || raw === "false") return false;
+  if (raw === "1" || raw === "true") return true;
+  throw new ConfigError(`${name} must be 1 or 0, got "${raw}"`);
+}
+
 // fails fast: main exits before it listens if anything is wrong; messages
 // name the variable, never the token's value
 export function loadConfig(
@@ -80,6 +89,7 @@ export function loadConfig(
       7 * 24 * 60,
     ),
     maxLoadedWorlds: integer(env, "AUTOMATA_MAX_LOADED_WORLDS", 50, 1, 100_000),
+    devCommands: flag(env, "AUTOMATA_DEV_COMMANDS"),
     limits: {
       maxWorldsPerUser: integer(
         env,

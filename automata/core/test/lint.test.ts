@@ -46,29 +46,32 @@ const restricted = [
 ];
 
 describe("determinism lint", () => {
-  it.each(["math", "terrain", "gen", "grid", "sim", "physics"])(
-    "forbids non-deterministic math in src/%s",
-    async (folder) => {
-      const file = `src/${folder}/example.ts`;
-      for (const call of restricted) {
-        expect(await ruleIds(file, `export const a = ${call};\n`)).toEqual([
-          "no-restricted-properties",
-        ]);
-      }
-      expect(await ruleIds(file, "export const a = 2 ** 3;\n")).toEqual([
-        "no-restricted-syntax",
+  it.each([
+    "math",
+    "terrain",
+    "gen",
+    "grid",
+    "sim",
+    "physics",
+    "items",
+    "rules",
+  ])("forbids non-deterministic math in src/%s", async (folder) => {
+    const file = `src/${folder}/example.ts`;
+    for (const call of restricted) {
+      expect(await ruleIds(file, `export const a = ${call};\n`)).toEqual([
+        "no-restricted-properties",
       ]);
-      expect(
-        await ruleIds(file, "let a = 2;\na **= 3;\nexport { a };\n"),
-      ).toEqual(["no-restricted-syntax"]);
-      expect(
-        await ruleIds(
-          file,
-          "export const a = Math.imul(3, Math.floor(2.5));\n",
-        ),
-      ).toEqual([]);
-    },
-  );
+    }
+    expect(await ruleIds(file, "export const a = 2 ** 3;\n")).toEqual([
+      "no-restricted-syntax",
+    ]);
+    expect(
+      await ruleIds(file, "let a = 2;\na **= 3;\nexport { a };\n"),
+    ).toEqual(["no-restricted-syntax"]);
+    expect(
+      await ruleIds(file, "export const a = Math.imul(3, Math.floor(2.5));\n"),
+    ).toEqual([]);
+  });
 
   it("allows Math.sqrt in src/math/fixed.ts only", async () => {
     expect(

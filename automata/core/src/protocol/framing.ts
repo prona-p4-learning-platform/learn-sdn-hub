@@ -53,6 +53,10 @@ export const Tag = {
   AddMapMarker: 0x31,
   RemoveMapMarker: 0x32,
   MapMarkers: 0x33, // server → client, written by the world worker
+  // from Stage 3 on, one tag per subject with an op field (2026-12-10
+  // refinement entry): Gather 0x35, Craft 0x36, Build 0x37, Container
+  // 0x38, Team 0x39, Chat 0x3a, Player 0x3b follow
+  Inventory: 0x34,
 
   // in world, binary
   Welcome: 0x40,
@@ -62,6 +66,7 @@ export const Tag = {
   PlayerLeft: 0x44,
   PositionCorrection: 0x45,
   ExploredTiles: 0x46,
+  InventoryView: 0x47,
 } as const;
 
 // in-world control tags, for routing

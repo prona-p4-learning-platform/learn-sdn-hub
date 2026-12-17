@@ -1,13 +1,15 @@
 // The English string table (#135, #173): every text the game shows. Keys are
 // reason codes (reason.<code>, from core's codes.ts), the client's own
-// connection codes (client.*), preset labels, setting options and UI keys;
-// catalogue ids follow with the catalogue (Stage 4). Placeholders are
+// connection codes (client.*), preset labels, setting options, catalogue
+// item ids (item.<id>, the tier 0-1 subset of Stage 3) and UI keys; the
+// rest of the catalogue follows with Stage 4. Placeholders are
 // written {name} and filled by t(). A German table would be another object
 // of the same type, so the type checker finds every missing text.
 
 import type {
   AMOUNT_OPTIONS,
   BIOME_SIZE_OPTIONS,
+  ItemId,
   PresetLabel,
   RELIEF_OPTIONS,
   ReasonCode,
@@ -16,6 +18,7 @@ import type {
 
 type ReasonTexts = { readonly [C in ReasonCode as `reason.${C}`]: string };
 type PresetTexts = { readonly [P in PresetLabel as `preset.${P}`]: string };
+type ItemTexts = { readonly [I in ItemId as `item.${I}`]: string };
 type OptionKey<
   S extends string,
   O extends readonly string[],
@@ -75,6 +78,36 @@ const reasons: ReasonTexts = {
   "reason.marker.notFound": "This marker no longer exists.",
   "reason.invite.limit":
     "This world already has 50 active invite codes. Revoke one first.",
+  "reason.inventory.empty": "There is nothing in that slot any more.",
+  "reason.inventory.count": "That slot holds fewer items than that.",
+  "reason.inventory.occupied":
+    "That slot holds something else, or has no room left.",
+  "reason.inventory.suitOnly": "Only a suit goes into the suit slot.",
+  "reason.inventory.full": "Your inventory is full.",
+};
+
+// the catalogue's items (#173), the tier 0-1 subset of Stage 3
+const items: ItemTexts = {
+  "item.wood": "Wood",
+  "item.resin": "Resin",
+  "item.sapling": "Sapling",
+  "item.stone": "Stone",
+  "item.copperOre": "Copper ore",
+  "item.coal": "Coal",
+  "item.stoneAxe": "Stone axe",
+  "item.stonePickaxe": "Stone pickaxe",
+  "item.salve": "Salve",
+  "item.scanner": "Scanner",
+  "item.copperIngot": "Copper ingot",
+  "item.stoneBrick": "Stone brick",
+  "item.charcoal": "Charcoal",
+  "item.copperWire": "Copper wire",
+  "item.copperSheet": "Copper sheet",
+  "item.woodenBeam": "Wooden beam",
+  "item.wiredFrame": "Wired frame",
+  "item.brickHousing": "Brick housing",
+  "item.heatSuit": "Heat suit",
+  "item.coldSuit": "Cold suit",
 };
 
 const presets: PresetTexts = {
@@ -270,9 +303,9 @@ const ui = {
     "Returning to the spawn in {seconds} s. Stand still: moving cancels it.",
   "world.loadingTerrain": "Loading the world…",
   "world.clickToPlay":
-    "Click to look around. {forward} {left} {back} {right} moves, {sprint} sprints, {jump} jumps, {crouch} crouches, {map} opens the map, Esc frees the mouse.",
+    "Click to look around. {forward} {left} {back} {right} moves, {sprint} sprints, {jump} jumps, {crouch} crouches, 1–8 or the wheel pick from the hotbar, {inventory} opens the inventory, {map} the map, Esc frees the mouse.",
   "world.clickToPlayFly":
-    "Click to look around. {forward} {left} {back} {right} moves, {sprint} sprints, {jump} jumps, {crouch} crouches, {fly} flies ({jump} up, {crouch} down), {map} opens the map, Esc frees the mouse.",
+    "Click to look around. {forward} {left} {back} {right} moves, {sprint} sprints, {jump} jumps, {crouch} crouches, {fly} flies ({jump} up, {crouch} down), 1–8 or the wheel pick from the hotbar, {inventory} opens the inventory, {map} the map, Esc frees the mouse.",
   "world.settings": "Settings",
 
   "world.map.title": "Map",
@@ -292,6 +325,24 @@ const ui = {
   "world.minimap.label": "Minimap",
   "world.minimap.show": "Show the minimap",
 
+  "world.hotbar.label": "Hotbar",
+  "world.inventory.title": "Inventory",
+  "world.inventory.help":
+    "Drag a stack onto another slot, or click it and then the slot. Hold Shift to move half of it. {key} or Esc closes.",
+  "world.inventory.slot": "Slot {slot}",
+  "world.inventory.suit": "Suit",
+  "world.inventory.empty": "empty",
+  "world.inventory.close": "Close inventory",
+
+  "world.give.open": "Give items",
+  "world.give.title": "Give items (development)",
+  "world.give.explain":
+    "Only on a game server started with AUTOMATA_DEV_COMMANDS=1. Given items count as obtained for your team.",
+  "world.give.item": "Item",
+  "world.give.count": "Count",
+  "world.give.submit": "Give",
+  "world.give.added": "{count} × {item} added.",
+
   "settings.title": "Settings",
   "settings.keys": "Keys",
   "settings.action.forward": "Move forward",
@@ -303,6 +354,7 @@ const ui = {
   "settings.action.crouch": "Crouch",
   "settings.action.fly": "Fly (platform admins)",
   "settings.action.map": "Map",
+  "settings.action.inventory": "Inventory",
   "settings.rebind": "Change the key for {action}",
   "settings.pressKey": "Press a key for this action. Esc cancels.",
   "settings.keyInUse": "{key} is already used for {action}.",
@@ -332,6 +384,6 @@ const ui = {
   "labSheet.loadFailed": "The lab sheet could not be loaded.",
 } as const satisfies Record<string, string>;
 
-export const en = { ...reasons, ...presets, ...options, ...ui };
+export const en = { ...reasons, ...presets, ...options, ...items, ...ui };
 
 export type StringKey = keyof typeof en;

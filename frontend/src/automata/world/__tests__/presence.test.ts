@@ -32,6 +32,8 @@ const welcome: Extract<WorldMessage, { type: "Welcome" }> = {
   y: 0,
   z: 0,
   yaw: 0,
+  teamId: 1,
+  devCommands: false,
 };
 
 function states(

@@ -1,4 +1,6 @@
 import {
+  ITEM_IDS,
+  KEY_ACTIONS,
   PRESET_LABELS,
   REASON_CODES,
   SETTING_OPTIONS,
@@ -6,7 +8,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { en } from "../en";
-import { codeText, optionText, presetText, t } from "../t";
+import { codeText, itemName, optionText, presetText, t } from "../t";
 
 // every text the UI shows comes from the string table (#135, #173); a code
 // the server can send must never reach the player without a text
@@ -31,6 +33,22 @@ describe("string table", () => {
         options
           .map((option) => `option.${setting}.${option}`)
           .filter((key) => !(en as Record<string, string>)[key]?.trim()),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it("names every item of the catalogue (Stage 3 Task 1)", () => {
+    const missing = ITEM_IDS.filter(
+      (item) => !(en as Record<string, string>)[`item.${item}`]?.trim(),
+    );
+    expect(missing).toEqual([]);
+    expect(itemName("copperSheet")).toBe(en["item.copperSheet"]);
+  });
+
+  it("names every key action of the settings", () => {
+    const missing = KEY_ACTIONS.filter(
+      (action) =>
+        !(en as Record<string, string>)[`settings.action.${action}`]?.trim(),
     );
     expect(missing).toEqual([]);
   });

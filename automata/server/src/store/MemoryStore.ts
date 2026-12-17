@@ -3,6 +3,8 @@ import {
   type ProfileChanges,
   type ProfileRecord,
   type Store,
+  type TeamProgressRecord,
+  type TeamRecord,
   type WorldChanges,
   type WorldRecord,
   definedChanges,
@@ -15,6 +17,8 @@ export class MemoryStore implements Store {
   private readonly worlds = new Map<string, WorldRecord>();
   private readonly profiles = new Map<string, ProfileRecord>();
   private readonly players = new Map<string, PlayerRecord>(); // by playerKey
+  private readonly teams = new Map<string, TeamRecord>(); // by teamKey
+  private readonly progress = new Map<string, TeamProgressRecord>(); // by teamKey
 
   getWorld(worldId: string): Promise<WorldRecord | null> {
     const world = this.worlds.get(worldId);
@@ -39,8 +43,10 @@ export class MemoryStore implements Store {
 
   removeWorld(worldId: string): Promise<void> {
     this.worlds.delete(worldId);
-    for (const [key, player] of this.players) {
-      if (player.worldId === worldId) this.players.delete(key);
+    for (const records of [this.players, this.teams, this.progress]) {
+      for (const [key, record] of records) {
+        if (record.worldId === worldId) records.delete(key);
+      }
     }
     return Promise.resolve();
   }
@@ -114,6 +120,24 @@ export class MemoryStore implements Store {
     return Promise.resolve();
   }
 
+  teamsOfWorld(worldId: string): Promise<TeamRecord[]> {
+    return Promise.resolve(ofWorld(this.teams, worldId));
+  }
+
+  putTeam(team: TeamRecord): Promise<void> {
+    this.teams.set(teamKey(team), structuredClone(team));
+    return Promise.resolve();
+  }
+
+  progressOfWorld(worldId: string): Promise<TeamProgressRecord[]> {
+    return Promise.resolve(ofWorld(this.progress, worldId));
+  }
+
+  putTeamProgress(progress: TeamProgressRecord): Promise<void> {
+    this.progress.set(teamKey(progress), structuredClone(progress));
+    return Promise.resolve();
+  }
+
   close(): Promise<void> {
     return Promise.resolve();
   }
@@ -130,4 +154,17 @@ export class MemoryStore implements Store {
 // ids never contain a line break (isId, user fields)
 function playerKey(worldId: string, userId: string): string {
   return `${worldId}\n${userId}`;
+}
+
+function teamKey(record: { worldId: string; teamId: number }): string {
+  return `${record.worldId}\n${record.teamId}`;
+}
+
+function ofWorld<T extends { worldId: string }>(
+  records: Map<string, T>,
+  worldId: string,
+): T[] {
+  return [...records.values()]
+    .filter((record) => record.worldId === worldId)
+    .map((record) => structuredClone(record));
 }

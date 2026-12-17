@@ -5,6 +5,8 @@ import {
   type ProfileChanges,
   type ProfileRecord,
   type Store,
+  type TeamProgressRecord,
+  type TeamRecord,
   type WorldChanges,
   type WorldRecord,
   definedChanges,
@@ -19,6 +21,9 @@ type ProfileDocument = Omit<ProfileRecord, "userId"> & { _id: string };
 // keyed by (worldId, userId), with a unique index; _id is the driver's.
 // The explored area is written as bytes and read back as a BSON Binary.
 type PlayerDocument = Omit<PlayerRecord, "explored"> & { explored?: Binary };
+// keyed by (worldId, teamId), with unique indexes (Stage 3 Task 1)
+type TeamDocument = TeamRecord;
+type ProgressDocument = TeamProgressRecord;
 
 function toWorld({ _id, ...rest }: WorldDocument): WorldRecord {
   return { worldId: _id, ...rest };
@@ -32,6 +37,8 @@ export class MongoStore implements Store {
   private readonly worlds: Collection<WorldDocument>;
   private readonly profiles: Collection<ProfileDocument>;
   private readonly players: Collection<PlayerDocument>;
+  private readonly teams: Collection<TeamDocument>;
+  private readonly progress: Collection<ProgressDocument>;
 
   // the driver connects on the first operation
   constructor(private readonly client: MongoClient) {
@@ -39,6 +46,8 @@ export class MongoStore implements Store {
     this.worlds = db.collection<WorldDocument>("automata_worlds");
     this.profiles = db.collection<ProfileDocument>("automata_profiles");
     this.players = db.collection<PlayerDocument>("automata_players");
+    this.teams = db.collection<TeamDocument>("automata_teams");
+    this.progress = db.collection<ProgressDocument>("automata_team_progress");
   }
 
   // connects first, so a wrong URL fails at startup, and creates the indexes
@@ -55,6 +64,9 @@ export class MongoStore implements Store {
       { worldId: 1, userId: 1 },
       { unique: true },
     );
+    for (const collection of [store.teams, store.progress]) {
+      await collection.createIndex({ worldId: 1, teamId: 1 }, { unique: true });
+    }
     return store;
   }
 
@@ -76,6 +88,8 @@ export class MongoStore implements Store {
   async removeWorld(worldId: string): Promise<void> {
     await this.worlds.deleteOne({ _id: worldId });
     await this.players.deleteMany({ worldId });
+    await this.teams.deleteMany({ worldId });
+    await this.progress.deleteMany({ worldId });
   }
 
   async worldsOfMember(userId: string): Promise<WorldRecord[]> {
@@ -157,6 +171,32 @@ export class MongoStore implements Store {
       explored === undefined
         ? rest
         : { ...rest, explored: new Binary(explored) },
+      { upsert: true },
+    );
+  }
+
+  async teamsOfWorld(worldId: string): Promise<TeamRecord[]> {
+    return this.teams.find({ worldId }, { projection: { _id: 0 } }).toArray();
+  }
+
+  async putTeam(team: TeamRecord): Promise<void> {
+    await this.teams.replaceOne(
+      { worldId: team.worldId, teamId: team.teamId },
+      team,
+      { upsert: true },
+    );
+  }
+
+  async progressOfWorld(worldId: string): Promise<TeamProgressRecord[]> {
+    return this.progress
+      .find({ worldId }, { projection: { _id: 0 } })
+      .toArray();
+  }
+
+  async putTeamProgress(progress: TeamProgressRecord): Promise<void> {
+    await this.progress.replaceOne(
+      { worldId: progress.worldId, teamId: progress.teamId },
+      progress,
       { upsert: true },
     );
   }

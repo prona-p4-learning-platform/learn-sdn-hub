@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { codeText, t } from "../../i18n/t";
 import type { AnswerCode } from "../../net/GameConnection";
 import WorldMenu from "../WorldMenu";
+import type { GiveHandler } from "../GiveDialog";
 import { type FakeLobby, details, fakeLobby } from "./fakeLobby";
 
 const MAP = t("world.map.open", { key: "M" });
@@ -23,6 +24,8 @@ function renderMenu(
   lobby: FakeLobby,
   isPlatformAdmin = false,
   onReturnToSpawn: () => Promise<AnswerCode> = () => new Promise(() => {}),
+  devCommands = false,
+  onGive: GiveHandler = () => Promise.resolve({ code: "ok", added: 1 }),
 ) {
   const onLeave = vi.fn();
   const onOpenMap = vi.fn();
@@ -43,6 +46,8 @@ function renderMenu(
       onMinimapShown={onMinimapShown}
       onOpenSettings={onOpenSettings}
       onOpenLabSheet={onOpenLabSheet}
+      devCommands={devCommands}
+      onGive={onGive}
     />
   );
   const { rerender } = render(menu(true));
@@ -247,5 +252,61 @@ describe("WorldMenu: map and minimap (Task 7a)", () => {
     fireEvent.click(toggle);
     expect(onMinimapShown).toHaveBeenCalledWith(false);
     await waitFor(() => expect(moderation().length).toBeGreaterThan(0));
+  });
+});
+
+describe("WorldMenu: giving items (#227)", () => {
+  it("offers no give entry without the development flag", async () => {
+    renderMenu(lobbyAs("owner"), true);
+    await buttons();
+    expect(
+      screen.queryByRole("button", { name: t("world.give.open") }),
+    ).toBeNull();
+  });
+
+  it("offers no give entry to players who are not platform admins", async () => {
+    renderMenu(lobbyAs("owner"), false, undefined, true);
+    await buttons();
+    expect(
+      screen.queryByRole("button", { name: t("world.give.open") }),
+    ).toBeNull();
+  });
+
+  it("gives platform admins items with the flag", async () => {
+    const onGive = vi.fn<GiveHandler>(() =>
+      Promise.resolve({ code: "ok", added: 25 }),
+    );
+    renderMenu(lobbyAs("owner"), true, undefined, true, onGive);
+    fireEvent.click(
+      await screen.findByRole("button", { name: t("world.give.open") }),
+    );
+    const count = await screen.findByLabelText(t("world.give.count"));
+    fireEvent.change(count, { target: { value: "25" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: t("world.give.submit") }),
+    );
+    await waitFor(() => expect(onGive).toHaveBeenCalledWith("wood", 25));
+    expect(
+      await screen.findByText(
+        t("world.give.added", { count: 25, item: t("item.wood") }),
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says why giving was refused, and refuses counts out of range", async () => {
+    const onGive = vi.fn<GiveHandler>(() =>
+      Promise.resolve({ code: "inventory.full" }),
+    );
+    renderMenu(lobbyAs("owner"), true, undefined, true, onGive);
+    fireEvent.click(
+      await screen.findByRole("button", { name: t("world.give.open") }),
+    );
+    const count = await screen.findByLabelText(t("world.give.count"));
+    fireEvent.change(count, { target: { value: "0" } });
+    const submit = screen.getByRole("button", { name: t("world.give.submit") });
+    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(count, { target: { value: "5" } });
+    fireEvent.click(submit);
+    expect(await screen.findByText(codeText("inventory.full"))).toBeTruthy();
   });
 });

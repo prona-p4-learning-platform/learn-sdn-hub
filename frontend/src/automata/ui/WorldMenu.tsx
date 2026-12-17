@@ -7,6 +7,8 @@
 // has no button of its own inside a world, so none shows while playing.
 // The world server answers lobby requests during a stay; a kick, ban or
 // deletion from here sends the affected sessions to the menu (#187).
+// Platform admins on a server with AUTOMATA_DEV_COMMANDS give themselves
+// items from here (#227, GiveDialog).
 
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -21,6 +23,7 @@ import type { WorldDetails } from "@learn-sdn-hub/automata-core";
 import type { AnswerCode } from "../net/GameConnection";
 import type { LobbyClient } from "../net/lobby";
 import { codeText, t } from "../i18n/t";
+import GiveDialog, { type GiveHandler } from "./GiveDialog";
 import InvitesDialog from "./InvitesDialog";
 import MembersDialog from "./MembersDialog";
 import WorldSettingsDialog from "./WorldSettingsDialog";
@@ -41,6 +44,9 @@ interface WorldMenuProps {
   onMinimapShown: (shown: boolean) => void;
   onOpenSettings: () => void;
   onOpenLabSheet: () => void;
+  // Welcome's flag: the server lets this player give items (#227)
+  devCommands: boolean;
+  onGive: GiveHandler;
 }
 
 export const RETURN_WAIT_MS = 10_000; // the server's (#210)
@@ -60,8 +66,11 @@ export default function WorldMenu({
   onMinimapShown,
   onOpenSettings,
   onOpenLabSheet,
+  devCommands,
+  onGive,
 }: WorldMenuProps): JSX.Element {
   const [details, setDetails] = useState<WorldDetails | null>(null);
+  const [giveOpen, setGiveOpen] = useState(false);
   const [open, setOpen] = useState<InWorldAction | null>(null);
   // the countdown while waiting to return: when it ends, and now
   const [returnAt, setReturnAt] = useState<number | null>(null);
@@ -146,6 +155,15 @@ export default function WorldMenu({
         <Button variant="contained" color="inherit" onClick={onOpenLabSheet}>
           {t("menu.labSheet")}
         </Button>
+        {devCommands && isPlatformAdmin && (
+          <Button
+            variant="contained"
+            color="inherit"
+            onClick={() => setGiveOpen(true)}
+          >
+            {t("world.give.open")}
+          </Button>
+        )}
         {actions.map((action) => (
           <Button
             key={action}
@@ -211,6 +229,9 @@ export default function WorldMenu({
       )}
       {open === "invites" && (
         <InvitesDialog open lobby={lobby} world={world} onClose={close} />
+      )}
+      {giveOpen && (
+        <GiveDialog open onClose={() => setGiveOpen(false)} onGive={onGive} />
       )}
     </>
   );

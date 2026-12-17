@@ -430,7 +430,8 @@ export class Host implements PoolSink, LobbySessions {
     if (
       message.type === "ReturnToSpawn" ||
       message.type === "AddMapMarker" ||
-      message.type === "RemoveMapMarker"
+      message.type === "RemoveMapMarker" ||
+      message.type === "Inventory"
     ) {
       this.result(session, message.requestId, "permission.denied");
       return;

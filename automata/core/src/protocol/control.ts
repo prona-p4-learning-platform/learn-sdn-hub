@@ -5,6 +5,8 @@
 // Every request carries a requestId; the server answers it with a Result (or,
 // for ListWorlds, a WorldList) carrying the same requestId.
 
+import { MAX_STACK, type ItemId, isItemId } from "../catalog/items";
+import { HOTBAR_SLOTS, INVENTORY_SLOTS, SUIT_SLOT } from "../items/inventory";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import {
   MAX_MARKERS,
@@ -299,6 +301,30 @@ export interface MapMarkers {
   markers: MapMarker[];
 }
 
+// the most a give request asks for: a full inventory of an S100 item
+export const MAX_GIVE_COUNT = INVENTORY_SLOTS * MAX_STACK;
+
+// Inventory (Stage 3 Task 1): one request per subject with an op. Slots are
+// 0-39 and the suit slot (SUIT_SLOT); the server answers ok or a reason
+// code and sends InventoryView after a change.
+// - move: the whole stack, merged onto the same item or swapped with
+//   another (items/inventory.ts, moveItems)
+// - split: count items, into an empty slot or onto the same item
+// - select: the hotbar slot in hand; answered, no InventoryView
+// - give: platform admins, only with AUTOMATA_DEV_COMMANDS (#227); Result
+//   data { added }, inventory.full if nothing fits
+// Drop (G and dragging out, #140) joins with Task 6.
+export type InventoryOp =
+  | { op: "move"; from: number; to: number }
+  | { op: "split"; from: number; to: number; count: number }
+  | { op: "select"; slot: number }
+  | { op: "give"; item: ItemId; count: number };
+
+export type InventoryRequest = {
+  type: "Inventory";
+  requestId: number;
+} & InventoryOp;
+
 export type ControlMessage =
   | Hello
   | Notice
@@ -329,7 +355,8 @@ export type ControlMessage =
   | ReturnToSpawn
   | AddMapMarker
   | RemoveMapMarker
-  | MapMarkers;
+  | MapMarkers
+  | InventoryRequest;
 
 export type ControlType = ControlMessage["type"];
 
@@ -431,6 +458,34 @@ function settingsChanges(value: unknown): WorldSettingsChanges | null {
   }
 
   return Object.keys(changes).length > 0 ? changes : null;
+}
+
+const isSlotIndex = (value: unknown): value is number =>
+  isInteger(value, 0, SUIT_SLOT);
+
+function inventoryOp(value: Record<string, unknown>): InventoryOp | null {
+  switch (value.op) {
+    case "move":
+      return isSlotIndex(value.from) && isSlotIndex(value.to)
+        ? { op: "move", from: value.from, to: value.to }
+        : null;
+    case "split":
+      return isSlotIndex(value.from) &&
+        isSlotIndex(value.to) &&
+        isInteger(value.count, 1, MAX_STACK)
+        ? { op: "split", from: value.from, to: value.to, count: value.count }
+        : null;
+    case "select":
+      return isInteger(value.slot, 0, HOTBAR_SLOTS - 1)
+        ? { op: "select", slot: value.slot }
+        : null;
+    case "give":
+      return isItemId(value.item) && isInteger(value.count, 1, MAX_GIVE_COUNT)
+        ? { op: "give", item: value.item, count: value.count }
+        : null;
+    default:
+      return null;
+  }
 }
 
 // requests that only name a world, or a world and one of its members
@@ -705,6 +760,12 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
       });
     }
     return { type: "MapMarkers", markers };
+  },
+
+  Inventory: (value) => {
+    if (!isRecord(value) || !isRequestId(value.requestId)) return null;
+    const op = inventoryOp(value);
+    return op ? { type: "Inventory", requestId: value.requestId, ...op } : null;
   },
 };
 

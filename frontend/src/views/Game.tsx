@@ -20,6 +20,7 @@ import NoWebGpu from "../automata/ui/NoWebGpu";
 import SettingsDialog from "../automata/ui/SettingsDialog";
 import WorldView from "../automata/ui/WorldView";
 import { useSettings } from "../automata/settings/useSettings";
+import type { InventoryState } from "../automata/world/inventory";
 import type { MapState } from "../automata/world/mapState";
 import { useAuthStore } from "../stores/authStore";
 
@@ -46,7 +47,8 @@ function Game(): JSX.Element {
     phase === "world" &&
     gpuAvailable &&
     session.welcome !== null &&
-    session.map !== null;
+    session.map !== null &&
+    session.inventory !== null;
 
   return (
     <Box
@@ -63,6 +65,7 @@ function Game(): JSX.Element {
           lobby={session.lobby}
           welcome={session.welcome as Welcome}
           map={session.map as MapState}
+          inventory={session.inventory as InventoryState}
           isPlatformAdmin={isPlatformAdmin}
           settings={settings.synced}
           device={settings.device}

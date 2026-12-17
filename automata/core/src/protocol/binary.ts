@@ -2,6 +2,14 @@
 // little-endian; positions are i32 in 1/256 m, yaw is u16 (a full turn is
 // 65 536); strings are a u8 byte length followed by UTF-8.
 
+import {
+  ITEM_IDS,
+  type ItemId,
+  isItemId,
+  isSuit,
+  stackSize,
+} from "../catalog/items";
+import { HOTBAR_SLOTS, SUIT_SLOT } from "../items/inventory";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import { DAY_CYCLE_MS } from "../world/dayCycle";
 import { EXPLORED_TILE_BYTES, type ExploredTile } from "../world/explored";
@@ -25,7 +33,9 @@ import {
 
 // server → client, once the player is in a world: the world's generation
 // settings and generator version, so the client generates the same terrain
-// (spec section 9, B5), the time of day (#100) and where the player stands
+// (spec section 9, B5), the time of day (#100), where the player stands,
+// their team (#29) and whether they may use the development commands
+// (platform admins on a server with AUTOMATA_DEV_COMMANDS, #227)
 export interface Welcome {
   type: "Welcome";
   protocolVersion: number;
@@ -39,7 +49,12 @@ export interface Welcome {
   y: number;
   z: number;
   yaw: number;
+  teamId: number; // u32, per world
+  devCommands: boolean;
 }
+
+// Welcome flags (u8)
+const WELCOME_FLAGS = { devCommands: 1 } as const;
 
 // Move and PlayerState flags (u8)
 export const MOVE_FLAGS = {
@@ -133,7 +148,55 @@ export function splitExploredTiles(tiles: ExploredTile[]): ExploredTiles[] {
   return messages;
 }
 
+// one slot of InventoryView: 0-39, or SUIT_SLOT
+export interface InventorySlot {
+  slot: number;
+  item: ItemId;
+  count: number;
+}
+
+// server → client after Welcome and after each change of the player's
+// inventory (Stage 3 Task 1): the slots that hold something, in slot
+// order, and the selected hotbar slot. Items go as their index in the
+// catalogue's ITEM_IDS (u16).
+export interface InventoryView {
+  type: "InventoryView";
+  selected: number; // 0-7
+  slots: InventorySlot[];
+}
+
+const INVENTORY_SLOT_BYTES = 1 + 2 + 2;
+
+// the slots in order, each once, stacks within their item's size, and
+// only suits in the suit slot
+function checkInventoryView(view: InventoryView): void {
+  if (
+    !Number.isInteger(view.selected) ||
+    view.selected < 0 ||
+    view.selected >= HOTBAR_SLOTS
+  ) {
+    throw new ProtocolError("InventoryView.selected out of range");
+  }
+  let last = -1;
+  for (const { slot, item, count } of view.slots) {
+    if (!Number.isInteger(slot) || slot <= last || slot > SUIT_SLOT) {
+      throw new ProtocolError("InventoryView slots out of order or range");
+    }
+    last = slot;
+    if (!isItemId(item)) {
+      throw new ProtocolError("InventoryView has an unknown item");
+    }
+    if (!Number.isInteger(count) || count < 1 || count > stackSize(item)) {
+      throw new ProtocolError(`InventoryView: ${count} ${item} in one slot`);
+    }
+    if (slot === SUIT_SLOT && !isSuit(item)) {
+      throw new ProtocolError("InventoryView: no suit in the suit slot");
+    }
+  }
+}
+
 export type BinaryMessage =
+  | InventoryView
   | ExploredTiles
   | Welcome
   | Move
@@ -326,7 +389,7 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
       }
       return new Writer(
         "Welcome",
-        2 + 1 + worldId.length + 4 + 4 + 4 + 5 + 2 + 4 + 12 + 2,
+        2 + 1 + worldId.length + 4 + 4 + 4 + 5 + 2 + 4 + 12 + 2 + 4 + 1,
       )
         .u16("protocolVersion", message.protocolVersion)
         .str8("worldId", worldId)
@@ -344,7 +407,25 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
         .i32("y", message.y)
         .i32("z", message.z)
         .u16("yaw", message.yaw)
+        .u32("teamId", message.teamId)
+        .u8("flags", message.devCommands ? WELCOME_FLAGS.devCommands : 0)
         .frame();
+    }
+    case "InventoryView": {
+      checkInventoryView(message);
+      const writer = new Writer(
+        "InventoryView",
+        1 + 1 + message.slots.length * INVENTORY_SLOT_BYTES,
+      )
+        .u8("selected", message.selected)
+        .u8("slots.length", message.slots.length);
+      for (const { slot, item, count } of message.slots) {
+        writer
+          .u8("slot", slot)
+          .u16("item", ITEM_IDS.indexOf(item))
+          .u16("count", count);
+      }
+      return writer.frame();
     }
     case "Move":
       checkFlags("Move", message.flags);
@@ -444,8 +525,15 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
         y: reader.i32(),
         z: reader.i32(),
         yaw: reader.u16(),
+        teamId: reader.u32(),
+        devCommands: false,
       };
+      const flags = reader.u8();
       reader.end();
+      if ((flags & ~WELCOME_FLAGS.devCommands) !== 0) {
+        throw new ProtocolError(`Welcome.flags has unknown bits: ${flags}`);
+      }
+      message.devCommands = (flags & WELCOME_FLAGS.devCommands) !== 0;
       if (!isWorldSettings(message.settings)) {
         throw new ProtocolError("invalid Welcome.settings");
       }
@@ -518,6 +606,24 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
         z: reader.i32(),
       };
       reader.end();
+      return message;
+    }
+    case "InventoryView": {
+      const reader = new Reader(type, payload);
+      const selected = reader.u8();
+      const count = reader.u8();
+      const slots: InventorySlot[] = [];
+      for (let i = 0; i < count; i++) {
+        const slot = reader.u8();
+        const index = reader.u16();
+        if (index >= ITEM_IDS.length) {
+          throw new ProtocolError(`InventoryView: unknown item ${index}`);
+        }
+        slots.push({ slot, item: ITEM_IDS[index], count: reader.u16() });
+      }
+      reader.end();
+      const message: InventoryView = { type, selected, slots };
+      checkInventoryView(message);
       return message;
     }
     case "ExploredTiles": {

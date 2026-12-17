@@ -1,6 +1,7 @@
 import {
   type BinaryMessage,
   type ExploredTiles,
+  type InventoryView,
   MAX_FRAME_BYTES,
   ProtocolError,
   Tag,
@@ -12,6 +13,8 @@ import {
   EXPLORED_TILE_BYTES,
   type ExploredTile,
 } from "../../src/world/explored";
+import { ITEM_IDS, type ItemId } from "../../src/catalog/items";
+import { SUIT_SLOT } from "../../src/items/inventory";
 import { encodeUtf8 } from "../../src/util/utf8";
 
 const welcome = {
@@ -34,6 +37,8 @@ const welcome = {
   y: 0,
   z: 0,
   yaw: 0,
+  teamId: 1,
+  devCommands: false,
 } as const;
 
 const examples: BinaryMessage[] = [
@@ -57,6 +62,8 @@ const examples: BinaryMessage[] = [
     y: 2052,
     z: 13_312,
     yaw: 4096,
+    teamId: 0xffff_ffff,
+    devCommands: true,
   },
   { type: "Move", seq: 0, correction: 0, flags: 0, x: 0, y: 0, z: 0, yaw: 0 },
   {
@@ -346,6 +353,7 @@ describe("binary messages", () => {
       { ...welcome, settings: { ...welcome.settings, worldSize: 3 } },
     ],
     ["a time of day past the cycle", { ...welcome, dayTimeMs: 1_800_000 }],
+    ["a team id beyond u32", { ...welcome, teamId: 2 ** 32 }],
   ])("refuses to encode %s", (_name, message) => {
     expect(() => encodeMessage(message)).toThrow(ProtocolError);
   });
@@ -406,5 +414,125 @@ describe("ExploredTiles (Task 7a)", () => {
     expect(() => decodeMessage(bytes.subarray(0, bytes.length - 1))).toThrow(
       ProtocolError,
     );
+  });
+});
+
+describe("InventoryView (Stage 3 Task 1)", () => {
+  const view: InventoryView = {
+    type: "InventoryView",
+    selected: 2,
+    slots: [
+      { slot: 0, item: "stonePickaxe", count: 1 },
+      { slot: 3, item: "wood", count: 100 },
+      { slot: 39, item: "wiredFrame", count: 10 },
+      { slot: SUIT_SLOT, item: "heatSuit", count: 1 },
+    ],
+  };
+
+  it("round-trips the slots that hold something, and the selection", () => {
+    expect(decodeMessage(encodeMessage(view))).toEqual(view);
+    const empty: InventoryView = {
+      type: "InventoryView",
+      selected: 7,
+      slots: [],
+    };
+    expect(decodeMessage(encodeMessage(empty))).toEqual(empty);
+  });
+
+  it("sends items as their catalogue index, two bytes each", () => {
+    const bytes = encodeMessage({
+      type: "InventoryView",
+      selected: 0,
+      slots: [{ slot: 5, item: ITEM_IDS[1], count: 7 }],
+    });
+    expect(bytes).toEqual(
+      frame(Tag.InventoryView, [1, 0], [1, 1], [1, 5], [2, 1], [2, 7]),
+    );
+    expect(Tag.InventoryView).toBe(0x47);
+  });
+
+  it.each<[string, InventoryView]>([
+    ["a selection beyond the hotbar", { ...view, selected: 8 }],
+    [
+      "a slot beyond the suit slot",
+      { ...view, slots: [{ slot: 41, item: "wood", count: 1 }] },
+    ],
+    [
+      "slots out of order",
+      {
+        ...view,
+        slots: [
+          { slot: 3, item: "wood", count: 1 },
+          { slot: 1, item: "wood", count: 1 },
+        ],
+      },
+    ],
+    [
+      "a slot twice",
+      {
+        ...view,
+        slots: [
+          { slot: 3, item: "wood", count: 1 },
+          { slot: 3, item: "stone", count: 1 },
+        ],
+      },
+    ],
+    [
+      "more than a stack",
+      { ...view, slots: [{ slot: 0, item: "wiredFrame", count: 11 }] },
+    ],
+    [
+      "an empty stack",
+      { ...view, slots: [{ slot: 0, item: "wood", count: 0 }] },
+    ],
+    [
+      "wood in the suit slot",
+      { ...view, slots: [{ slot: SUIT_SLOT, item: "wood", count: 1 }] },
+    ],
+    [
+      "an unknown item",
+      {
+        ...view,
+        slots: [{ slot: 0, item: "ironOre" as ItemId, count: 1 }],
+      },
+    ],
+  ])("refuses to encode %s", (_name, message) => {
+    expect(() => encodeMessage(message)).toThrow(ProtocolError);
+  });
+
+  it("refuses an item index past the catalogue on decode", () => {
+    const bytes = frame(
+      Tag.InventoryView,
+      [1, 0],
+      [1, 1],
+      [1, 0],
+      [2, ITEM_IDS.length],
+      [2, 1],
+    );
+    expect(() => decodeMessage(bytes)).toThrow(ProtocolError);
+  });
+
+  it("refuses slots out of order and counts beyond a stack on decode", () => {
+    const wood = ITEM_IDS.indexOf("wood");
+    expect(() =>
+      decodeMessage(
+        frame(
+          Tag.InventoryView,
+          [1, 0],
+          [1, 2],
+          [1, 4],
+          [2, wood],
+          [2, 1],
+          [1, 4],
+          [2, wood],
+          [2, 1],
+        ),
+      ),
+    ).toThrow(ProtocolError);
+    expect(() =>
+      decodeMessage(
+        frame(Tag.InventoryView, [1, 0], [1, 1], [1, 4], [2, wood], [2, 101]),
+      ),
+    ).toThrow(ProtocolError);
   });
 });
