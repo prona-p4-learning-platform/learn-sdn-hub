@@ -235,7 +235,7 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
   - join one team and check what moved;
   - restart the server and find everything in place.
 - [ ] **Step 4:** Numbers for the review comment: bytes per second per client in a world with 1 000 buildings; time of a full region snapshot; fps with 1 000 buildings in view.
-- [ ] **Step 5:** Update the decision log's "Where things stand", tick this plan's boxes, and draft the review comment for issue 443 (gates, manual check, screenshots, numbers, AI usage; spec section 25) for the author to post. **Commit** `docs(automata): stage 3 verification` (if docs changed)
+- [ ] **Step 5:** Update the decision log's "Where things stand", ask the author again whether to change the build keys (Q, R, X, right click; Task 4 part 2 entry), tick this plan's boxes, and draft the review comment for issue 443 (gates, manual check, screenshots, numbers, AI usage; spec section 25) for the author to post. **Commit** `docs(automata): stage 3 verification` (if docs changed)
 
 ## Acceptance criteria
 
