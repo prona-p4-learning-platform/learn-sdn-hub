@@ -2,11 +2,13 @@
 // core's stepBody against the same terrain and colliders the server checks
 // with, so accepted moves need no round trip. Move goes out at 20 Hz with
 // the last correction seen; a PositionCorrection puts the body back where
-// the server says, at rest (#104).
+// the server says, at rest (#104). Placed buildings block and harvested
+// objects do not (Stage 3 Task 2), from the entities the client knows.
 
 import {
   type Body,
   CROUCH_HEIGHT,
+  type EntitySet,
   HEIGHT,
   MOVE_FLAGS,
   type MoveInput,
@@ -67,9 +69,11 @@ export class PlayerMovement {
   constructor(
     terrain: Terrain,
     start: { x: number; y: number; z: number }, // 1/256 m
+    entities?: EntitySet, // the buildings and harvested objects known
     private readonly radius = terrain.plan.radius * POSITION_SCALE,
   ) {
     this.physics = new PhysicsWorld(terrain);
+    entities?.attach(this.physics);
     this.body = bodyAt(start.x, start.y, start.z);
   }
 

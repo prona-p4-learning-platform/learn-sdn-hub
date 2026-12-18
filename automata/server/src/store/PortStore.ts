@@ -1,6 +1,7 @@
 import type { MessagePort } from "node:worker_threads";
 
 import type {
+  EntityRecord,
   PlayerRecord,
   ProfileChanges,
   ProfileRecord,
@@ -8,6 +9,7 @@ import type {
   TeamProgressRecord,
   TeamRecord,
   WorldChanges,
+  WorldObjectRecord,
   WorldRecord,
 } from "./Store";
 
@@ -45,7 +47,18 @@ type Call =
   | { id: number; method: "teamsOfWorld"; worldId: string }
   | { id: number; method: "putTeam"; team: TeamRecord }
   | { id: number; method: "progressOfWorld"; worldId: string }
-  | { id: number; method: "putTeamProgress"; progress: TeamProgressRecord };
+  | { id: number; method: "putTeamProgress"; progress: TeamProgressRecord }
+  | { id: number; method: "entitiesOfWorld"; worldId: string }
+  | { id: number; method: "putEntity"; entity: EntityRecord }
+  | { id: number; method: "removeEntity"; worldId: string; entityId: number }
+  | { id: number; method: "worldObjectsOfWorld"; worldId: string }
+  | { id: number; method: "putWorldObject"; object: WorldObjectRecord }
+  | {
+      id: number;
+      method: "removeWorldObject";
+      worldId: string;
+      objectId: string;
+    };
 
 // Omit applied to each member of a union
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
@@ -91,6 +104,18 @@ function perform(store: Store, call: Call): Promise<unknown> {
       return store.progressOfWorld(call.worldId);
     case "putTeamProgress":
       return store.putTeamProgress(call.progress);
+    case "entitiesOfWorld":
+      return store.entitiesOfWorld(call.worldId);
+    case "putEntity":
+      return store.putEntity(call.entity);
+    case "removeEntity":
+      return store.removeEntity(call.worldId, call.entityId);
+    case "worldObjectsOfWorld":
+      return store.worldObjectsOfWorld(call.worldId);
+    case "putWorldObject":
+      return store.putWorldObject(call.object);
+    case "removeWorldObject":
+      return store.removeWorldObject(call.worldId, call.objectId);
   }
 }
 
@@ -225,6 +250,34 @@ export class PortStore implements Store {
 
   async putTeamProgress(progress: TeamProgressRecord): Promise<void> {
     await this.call({ method: "putTeamProgress", progress });
+  }
+
+  entitiesOfWorld(worldId: string): Promise<EntityRecord[]> {
+    return this.call({ method: "entitiesOfWorld", worldId }) as Promise<
+      EntityRecord[]
+    >;
+  }
+
+  async putEntity(entity: EntityRecord): Promise<void> {
+    await this.call({ method: "putEntity", entity });
+  }
+
+  async removeEntity(worldId: string, entityId: number): Promise<void> {
+    await this.call({ method: "removeEntity", worldId, entityId });
+  }
+
+  worldObjectsOfWorld(worldId: string): Promise<WorldObjectRecord[]> {
+    return this.call({ method: "worldObjectsOfWorld", worldId }) as Promise<
+      WorldObjectRecord[]
+    >;
+  }
+
+  async putWorldObject(object: WorldObjectRecord): Promise<void> {
+    await this.call({ method: "putWorldObject", object });
+  }
+
+  async removeWorldObject(worldId: string, objectId: string): Promise<void> {
+    await this.call({ method: "removeWorldObject", worldId, objectId });
   }
 
   close(): Promise<void> {

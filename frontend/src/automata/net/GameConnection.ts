@@ -17,6 +17,9 @@
 import {
   AUTOMATA_PROTOCOL_VERSION,
   type ControlMessage,
+  type EntityAdded,
+  type EntityRemoved,
+  type EntityUpdated,
   type ExploredTiles,
   type Hello,
   type InventoryView,
@@ -30,6 +33,8 @@ import {
   type PositionCorrection,
   ProtocolError,
   type ReasonCode,
+  type RegionCoords,
+  type RegionSnapshot,
   type Result,
   U32_MAX,
   type Welcome,
@@ -88,7 +93,11 @@ export type WorldMessage =
   | PositionCorrection
   | MapMarkers
   | ExploredTiles
-  | InventoryView;
+  | InventoryView
+  | RegionSnapshot
+  | EntityAdded
+  | EntityRemoved
+  | EntityUpdated;
 
 export type ConnectionState =
   | { status: "connecting" }
@@ -295,6 +304,17 @@ export class GameConnection {
     });
   }
 
+  // the regions whose entities and players the client wants (Stage 3 Task
+  // 2), whenever they change; only inside a world
+  sendSubscribe(regions: RegionCoords[]): void {
+    if (this.phaseValue !== "world") return;
+    try {
+      this.send(encodeMessage({ type: "SubscribeRegions", regions }));
+    } catch (err) {
+      if (!(err instanceof ProtocolError)) throw err; // too many: dropped
+    }
+  }
+
   // 20 Hz while moving (Stage 1 Task 7 Step 3), with the last correction
   // seen and the body's flags (spec section 11); only inside a world
   sendMove(move: Omit<Move, "type" | "seq">): void {
@@ -399,6 +419,10 @@ export class GameConnection {
       case "MapMarkers":
       case "ExploredTiles":
       case "InventoryView":
+      case "RegionSnapshot":
+      case "EntityAdded":
+      case "EntityRemoved":
+      case "EntityUpdated":
         if (this.phaseValue === "world") this.worldListeners.emit(message);
         return;
       default:

@@ -23,6 +23,8 @@ beforeEach(async () => {
   await client.db().collection("automata_players").deleteMany({});
   await client.db().collection("automata_teams").deleteMany({});
   await client.db().collection("automata_team_progress").deleteMany({});
+  await client.db().collection("automata_entities").deleteMany({});
+  await client.db().collection("automata_world_objects").deleteMany({});
 });
 
 afterEach(async () => {

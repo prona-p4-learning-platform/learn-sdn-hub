@@ -5,7 +5,8 @@
 // when the eye wanders off, so float32 stays exact (#91). Loose stones and
 // branches lie on the ground: turned onto its normal and sunk a little,
 // so they neither hover nor dig into slopes; everything else stands
-// upright.
+// upright. Harvested objects (Stage 3 Task 2: from the region snapshots)
+// are left out.
 
 import {
   DepositKind,
@@ -16,6 +17,7 @@ import {
 } from "@learn-sdn-hub/automata-core";
 
 import type { Camera } from "../camera";
+import type { EntityState } from "../../world/entities";
 import type { ChunkManager } from "../ChunkManager";
 import { DEPTH_FORMAT } from "../depth";
 import type { FrameUniforms } from "../frameUniforms";
@@ -86,6 +88,7 @@ export class ObjectLayer implements RenderLayer {
   private anchorX = Number.NaN;
   private anchorZ = Number.NaN;
   private builtStamp = -1;
+  private builtHarvested = -1;
   instances = 0;
 
   constructor(
@@ -94,6 +97,11 @@ export class ObjectLayer implements RenderLayer {
     private readonly camera: Camera,
     frame: FrameUniforms,
     private readonly chunks: ChunkManager,
+    // which generated objects were harvested, if known
+    private readonly harvested: Pick<
+      EntityState,
+      "set" | "harvestedVersion"
+    > | null = null,
   ) {
     const module = device.createShaderModule({
       label: "objects shader",
@@ -180,7 +188,13 @@ export class ObjectLayer implements RenderLayer {
       this.anchorX = Math.round(camera.x);
       this.anchorZ = Math.round(camera.z);
     }
-    if (moved || this.builtStamp !== this.chunks.regionStamp) this.rebuild();
+    if (
+      moved ||
+      this.builtStamp !== this.chunks.regionStamp ||
+      this.builtHarvested !== (this.harvested?.harvestedVersion ?? -1)
+    ) {
+      this.rebuild();
+    }
 
     this.device.queue.writeBuffer(
       this.anchorBuffer,
@@ -214,6 +228,8 @@ export class ObjectLayer implements RenderLayer {
   // gathers the instances of every loaded region per model
   private rebuild(): void {
     this.builtStamp = this.chunks.regionStamp;
+    this.builtHarvested = this.harvested?.harvestedVersion ?? -1;
+    const set = this.harvested?.set;
     for (const model of this.models.values()) model.data = [];
     const add = (
       name: PlaceholderName,
@@ -243,6 +259,7 @@ export class ObjectLayer implements RenderLayer {
 
     for (const region of this.chunks.loadedRegions()) {
       for (const o of region.objects) {
+        if (set?.isHarvested(o.id)) continue;
         const y = o.groundQ / ONE;
         const scale = o.scale / ONE;
         switch (o.kind) {

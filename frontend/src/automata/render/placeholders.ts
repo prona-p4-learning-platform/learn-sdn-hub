@@ -18,7 +18,7 @@ export type PlaceholderName =
   | "vault"
   | "seal";
 
-type Vec3 = [number, number, number];
+export type Vec3 = [number, number, number];
 
 const BARK: Vec3 = [0.42, 0.3, 0.2];
 const STONE: Vec3 = [0.55, 0.55, 0.53];
@@ -26,7 +26,8 @@ const RUST: Vec3 = [0.45, 0.32, 0.24];
 const ANCIENT: Vec3 = [0.36, 0.38, 0.42];
 const WHITE: Vec3 = [1, 1, 1];
 
-class Builder {
+// builds placeholder models; the entity models use it too
+export class Builder {
   readonly data: number[] = [];
 
   private vertex(p: Vec3, n: Vec3, colour: Vec3, tint: number) {

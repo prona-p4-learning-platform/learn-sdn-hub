@@ -1,0 +1,212 @@
+import type { BuildingId } from "../../src/catalog/shapes";
+import { ObjectKind } from "../../src/gen/objects";
+import type { Rotation } from "../../src/grid/cells";
+import {
+  type Entity,
+  EntitySet,
+  entityColliders,
+  shapeBoxes,
+} from "../../src/grid/entities";
+import { ONE } from "../../src/math/fixed";
+import { checkMove, startCheck } from "../../src/physics/check";
+import {
+  type Body,
+  type MoveInput,
+  NO_INPUT,
+  bodyAt,
+  stepBody,
+} from "../../src/physics/movement";
+import { PhysicsWorld } from "../../src/physics/world";
+import { createTerrain } from "../../src/terrain/terrain";
+import { DEFAULT_SETTINGS } from "../../src/world/settings";
+import { M, field } from "./field";
+
+// buildings collide (#104) and harvested objects stop colliding (#205), for
+// the client's prediction and the server's check alike
+
+const RADIUS = 4096 * M;
+const east: MoveInput = { ...NO_INPUT, wishX: ONE };
+const south: MoveInput = { ...NO_INPUT, wishZ: ONE };
+
+function entity(
+  entityId: number,
+  kind: BuildingId,
+  x: number,
+  y: number,
+  z: number,
+  rotation: Rotation = 0,
+  height = 1,
+): Entity {
+  return {
+    entityId,
+    kind,
+    cell: { x, y, z },
+    rotation,
+    height,
+    teamId: 1,
+    config: {},
+  };
+}
+
+// a flat world at y = 0 with these entities
+function withEntities(...entities: Entity[]): PhysicsWorld {
+  const world = field({});
+  const set = new EntitySet();
+  set.attach(world);
+  for (const e of entities) expect(set.add(e)).toBe(true);
+  return world;
+}
+
+interface Run {
+  body: Body;
+  refused: string[];
+  highest: number;
+}
+
+// the client predicts every 50 ms and the server checks each move
+function play(world: PhysicsWorld, start: Body, input: MoveInput, ms: number) {
+  let body = start;
+  let state = startCheck(body.x, body.y, body.z, 0);
+  const run: Run = { body, refused: [], highest: body.y };
+  for (let t = 50; t <= ms; t += 50) {
+    body = stepBody(world, body, input, 50, RADIUS);
+    run.highest = Math.max(run.highest, body.y);
+    const checked = checkMove(
+      world,
+      state,
+      { x: body.x, y: body.y, z: body.z, flags: 0, correction: 0 },
+      state.atMs + 50,
+      RADIUS,
+      false,
+    );
+    if (checked.accepted) state = checked.state;
+    else run.refused.push(checked.reason);
+  }
+  run.body = body;
+  return run;
+}
+
+describe("buildings collide (#104)", () => {
+  it("are stood on: a body lands on a foundation's top", () => {
+    const world = withEntities(entity(1, "foundation", 0, 0, 0));
+    const run = play(world, bodyAt(2 * M, 3 * M, 2 * M), NO_INPUT, 2000);
+    expect(run.body.y).toBe(M);
+    expect(run.body.grounded).toBe(true);
+    expect(run.refused).toEqual([]);
+  });
+
+  it("stop a body walking into a foundation's side, and a jump gets on", () => {
+    const world = withEntities(entity(1, "foundation", 0, 0, -2));
+    const walked = play(world, bodyAt(-3 * M, 0, 0), east, 2000);
+    expect(walked.body.x).toBeLessThanOrEqual(-0.29 * M);
+    expect(walked.body.x).toBeGreaterThan(-0.4 * M);
+    expect(walked.body.y).toBe(0);
+    expect(walked.refused).toEqual([]);
+
+    const jump = play(world, walked.body, { ...east, jump: true }, 50);
+    expect(jump.refused).toEqual([]);
+    const jumped = play(world, jump.body, east, 700);
+    expect(jumped.body.y).toBe(M);
+    expect(jumped.body.x).toBeGreaterThan(0);
+    expect(jumped.refused).toEqual([]);
+  });
+
+  it("stop a body at a wall, and the server refuses a move through it", () => {
+    // turned: one cell thick along x, at x = 5
+    const world = withEntities(entity(1, "wall", 5, 0, -2, 1, 4));
+    const run = play(world, bodyAt(0, 0, 0), { ...east, sprint: true }, 2000);
+    expect(run.body.x).toBeLessThan(5 * M - 0.29 * M);
+    expect(run.body.x).toBeGreaterThan(4.6 * M);
+    expect(run.refused).toEqual([]);
+
+    const state = startCheck(4 * M, 0, 0, 0);
+    const through = checkMove(
+      world,
+      state,
+      { x: 7 * M, y: 0, z: 0, flags: 0, correction: 0 },
+      500,
+      RADIUS,
+      false,
+    );
+    expect(through).toEqual({ accepted: false, reason: "path" });
+    const inside = checkMove(
+      world,
+      state,
+      { x: 5.5 * M, y: 0, z: 0, flags: 0, correction: 0 },
+      500,
+      RADIUS,
+      false,
+    );
+    expect(inside).toEqual({ accepted: false, reason: "solid" });
+  });
+
+  it.each([
+    ["ramp", 1, 1],
+    ["stairs", 4, 4],
+  ] as const)("lead a body up a %s to %i m", (kind, height, metres) => {
+    const world = withEntities(entity(1, kind, 0, 0, 0, 0, height));
+    // rising towards the front, +z
+    const run = play(world, bodyAt(2 * M, 0, -2 * M), south, 3000);
+    expect(run.highest).toBe(metres * M);
+    expect(run.body.z).toBeGreaterThan(5 * M); // over it and down again
+    expect(run.refused).toEqual([]);
+  });
+
+  it("follow their rotation", () => {
+    // a turned ramp rises towards the west (-x)
+    const [low, high] = [0, 7].map(
+      (i) => entityColliders(entity(1, "ramp", 0, 0, 0, 1))[i],
+    );
+    expect(low.maxY).toBe(ONE / 8);
+    expect(high.maxY).toBe(ONE);
+    expect(low.minX).toBe(3.5 * ONE);
+    expect(high.minX).toBe(0);
+    for (const kind of ["ramp", "stairs"] as const) {
+      const boxes = shapeBoxes(kind);
+      for (const [a, b] of boxes
+        .slice(0, -1)
+        .map((box, i) => [box, boxes[i + 1]])) {
+        expect(b.max[1] - a.max[1]).toBe(0.125);
+      }
+    }
+  });
+
+  it("refresh the physics' collider cache as they come and go", () => {
+    const world = field({});
+    const set = new EntitySet();
+    set.attach(world);
+    expect(world.collidersNear(10 * M, 10 * M)).toEqual([]);
+    set.add(entity(1, "furnace", 8, 0, 8, 0, 2));
+    expect(world.collidersNear(10 * M, 10 * M)).toHaveLength(1);
+    expect(world.inCollider(9 * M, M, 9 * M)).toBe(true);
+    set.remove(1);
+    expect(world.collidersNear(10 * M, 10 * M)).toEqual([]);
+    expect(world.inCollider(9 * M, M, 9 * M)).toBe(false);
+  });
+});
+
+describe("harvested objects (#205)", () => {
+  it("stop colliding, and the others stay", () => {
+    const terrain = createTerrain({ seed: 3, ...DEFAULT_SETTINGS }, 1);
+    const rx = terrain.regionOf(Math.floor(terrain.spawn.x / M));
+    const rz = terrain.regionOf(Math.floor(terrain.spawn.z / M));
+    const trees = [-1, 0, 1]
+      .flatMap((dx) =>
+        [-1, 0, 1].map((dz) => terrain.objectsIn(rx + dx, rz + dz)),
+      )
+      .flat()
+      .filter((o) => o.kind === ObjectKind.tree);
+    expect(trees.length).toBeGreaterThan(1);
+    const [felled, standing] = trees;
+    const world = new PhysicsWorld(terrain);
+    const set = new EntitySet();
+    set.attach(world);
+    const trunk = (o: (typeof trees)[number]) =>
+      world.inCollider(o.x * M, Math.floor((o.groundQ / ONE) * M) + M, o.z * M);
+
+    expect(trunk(felled)).toBe(true);
+    expect(set.harvest(felled.id)).toBe(true);
+    expect(trunk(felled)).toBe(false);
+    expect(trunk(standing)).toBe(true);
+  });
+});

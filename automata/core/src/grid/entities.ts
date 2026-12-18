@@ -1,0 +1,392 @@
+// Entities (spec section 12, #36, #167): every placed building, with its
+// kind, cell, rotation, team and configuration; a belt, pipe or wire run
+// will be one entity as well (Stage 3 Task 5 adds their shape). The world
+// server keeps who built each one (#36); clients never learn it (#108).
+// EntitySet holds the entities one side knows, their occupancy and the
+// generated objects that were harvested, and gives the physics what blocks
+// beyond the generated world (#104, #205): buildings collide, harvested
+// objects do not. Positions in colliders are Q16.16 metres, as generated
+// colliders are.
+
+import {
+  BUILDING_IDS,
+  BUILDING_SHAPES,
+  type BuildingId,
+  type ModelPoint,
+  isBuildingId,
+} from "../catalog/shapes";
+import type { BoxCollider, Collider } from "../gen/colliders";
+import { parseObjectId } from "../gen/objects";
+import { regionKey } from "../gen/regions";
+import { ONE } from "../math/fixed";
+import type { PhysicsWorld, WorldOverlay } from "../physics/world";
+import type { JsonValue } from "../protocol/control";
+import type { Box } from "../terrain/caves";
+import {
+  GRID_MAX_Y,
+  GRID_MIN_Y,
+  type GridCell,
+  REGION_SIZE,
+  type Rotation,
+  footprint,
+  footprintCells,
+  isRotation,
+  isValidHeight,
+  modelToWorld,
+  regionOfCell,
+  regionOfMetre,
+} from "./cells";
+import { Occupancy } from "./occupancy";
+
+export type EntityConfig = { [key: string]: JsonValue };
+
+export interface Entity {
+  entityId: number; // u32 per world, from 1
+  kind: BuildingId;
+  cell: GridCell; // the footprint's lowest corner after rotation
+  rotation: Rotation;
+  height: number; // cells: the shape's own, or as chosen (#60)
+  teamId: number; // the team it was built for (#86)
+  config: EntityConfig; // per kind; empty until Stage 3 Task 4
+}
+
+// the farthest a cell may lie from the world's centre: far beyond any
+// world's radius, and inside regionKey's range
+export const MAX_GRID_COORDINATE = 1 << 20;
+
+// the widest footprint along x or z, any rotation
+export const MAX_FOOTPRINT = Math.max(
+  ...BUILDING_IDS.map((id) =>
+    Math.max(BUILDING_SHAPES[id].size[0], BUILDING_SHAPES[id].size[1]),
+  ),
+);
+
+// what is wrong with an entity, or null: its kind, rotation, height (#60),
+// cells within the grid, ids within u32; the configuration a plain object
+export function entityProblem(entity: Entity): string | null {
+  const { entityId, kind, cell, rotation, height, teamId, config } = entity;
+  if (!Number.isInteger(entityId) || entityId < 1 || entityId > 0xffff_ffff) {
+    return "entityId";
+  }
+  if (!isBuildingId(kind)) return "kind";
+  if (!isRotation(rotation)) return "rotation";
+  if (!isValidHeight(kind, height)) return "height";
+  const inPlane = (v: number) =>
+    Number.isInteger(v) && Math.abs(v) <= MAX_GRID_COORDINATE;
+  if (!inPlane(cell.x) || !inPlane(cell.z)) return "cell";
+  if (
+    !Number.isInteger(cell.y) ||
+    cell.y < GRID_MIN_Y ||
+    cell.y + height > GRID_MAX_Y
+  ) {
+    return "cell";
+  }
+  if (!Number.isInteger(teamId) || teamId < 0 || teamId > 0xffff_ffff) {
+    return "teamId";
+  }
+  if (typeof config !== "object" || config === null || Array.isArray(config)) {
+    return "config";
+  }
+  return null;
+}
+
+// the region an entity belongs to: its cell's (regionKey)
+export function entityRegion(entity: Entity): number {
+  return regionOfCell(entity.cell);
+}
+
+export function entityCells(entity: Entity): GridCell[] {
+  return footprintCells(
+    entity.kind,
+    entity.cell,
+    entity.rotation,
+    entity.height,
+  );
+}
+
+// a box in model space, metres (#51)
+export interface ModelBox {
+  min: ModelPoint;
+  max: ModelPoint;
+}
+
+// steps of a ramp and of stairs, each exact in Q16.16 and low enough that
+// a body walks up: its front edge, 0.3 m ahead, must not meet a step 0.5 m
+// (STEP) above its feet, so a 45° staircase needs steps of 0.125 m
+const RAMP_STEPS = 8; // 1 m over 4 m: 0.125 m high, 0.5 m deep
+const STAIR_STEPS = 32; // 4 m over 4 m: 0.125 m high and deep
+
+// what a piece is made of, in model space: its footprint's box, or for
+// ramps and stairs steps rising towards the front (+z), so bodies walk up
+// them; the entity layer draws the same boxes until the models (Task 10)
+export function shapeBoxes(kind: BuildingId, height?: number): ModelBox[] {
+  const shape = BUILDING_SHAPES[kind];
+  const [width, depth] = shape.size;
+  const h = height ?? shape.size[2];
+  const [x0, x1] = [-width / 2, width / 2];
+  const [z0, z1] = [-depth / 2, depth / 2];
+  if (kind === "ramp" || kind === "stairs") {
+    const steps = kind === "ramp" ? RAMP_STEPS : STAIR_STEPS;
+    return Array.from({ length: steps }, (_, i) => ({
+      min: [x0, 0, z0 + (depth * i) / steps] as ModelPoint,
+      max: [x1, (h * (i + 1)) / steps, z0 + (depth * (i + 1)) / steps],
+    }));
+  }
+  return [{ min: [x0, 0, z0], max: [x1, h, z1] }];
+}
+
+// the boxes that block bodies (#104): every Stage 3 piece; foundations,
+// ramps, stairs and machine tops are walked on like flat colliders. Wires
+// (Stage 5) will have none.
+export function entityColliders(entity: Entity): BoxCollider[] {
+  const { kind, cell, rotation, height } = entity;
+  return shapeBoxes(kind, height).map(({ min, max }) => {
+    const a = modelToWorld(min, kind, cell, rotation);
+    const b = modelToWorld(max, kind, cell, rotation);
+    return {
+      kind: "box",
+      minX: Math.min(a[0], b[0]) * ONE,
+      minY: Math.min(a[1], b[1]) * ONE,
+      minZ: Math.min(a[2], b[2]) * ONE,
+      maxX: Math.max(a[0], b[0]) * ONE,
+      maxY: Math.max(a[1], b[1]) * ONE,
+      maxZ: Math.max(a[2], b[2]) * ONE,
+    };
+  });
+}
+
+// the metres an entity covers on the ground: x and z, both ends included
+function groundBox(entity: Entity): [number, number, number, number] {
+  const size = footprint(
+    BUILDING_SHAPES[entity.kind],
+    entity.rotation,
+    entity.height,
+  );
+  const { x, z } = entity.cell;
+  return [x, z, x + size.width, z + size.depth];
+}
+
+function byId(a: Entity, b: Entity): number {
+  return a.entityId - b.entityId;
+}
+
+// the region of a harvested object: the generation region in its id
+function objectRegion(objectId: string): number | null {
+  const parts = parseObjectId(objectId);
+  return parts === null ? null : regionKey(parts.rx, parts.rz);
+}
+
+// how far a generated object's colliders reach beyond its region: a rock
+// formation's radius at the largest scale, with room to spare
+const OBJECT_REACH = 8;
+
+export class EntitySet implements WorldOverlay {
+  readonly occupancy = new Occupancy();
+  private readonly entities = new Map<number, Entity>();
+  private readonly regions = new Map<number, Set<number>>();
+  private readonly colliders = new Map<number, BoxCollider[]>();
+  private readonly harvestedIds = new Set<string>();
+  private readonly harvestedRegions = new Map<number, Set<string>>();
+  private readonly worlds = new Set<PhysicsWorld>();
+
+  // the physics this set adds buildings to and takes harvested objects
+  // from; its collider cache follows every change
+  attach(world: PhysicsWorld): void {
+    world.setOverlay(this);
+    this.worlds.add(world);
+  }
+
+  // the physics no longer sees this set
+  detach(world: PhysicsWorld): void {
+    if (!this.worlds.delete(world)) return;
+    world.setOverlay(null);
+  }
+
+  get size(): number {
+    return this.entities.size;
+  }
+
+  get(entityId: number): Entity | undefined {
+    return this.entities.get(entityId);
+  }
+
+  values(): IterableIterator<Entity> {
+    return this.entities.values();
+  }
+
+  // the entities of a region (entityRegion), by id
+  inRegion(key: number): Entity[] {
+    const ids = this.regions.get(key);
+    if (ids === undefined) return [];
+    return [...ids]
+      .map((id) => this.entities.get(id))
+      .filter((entity): entity is Entity => entity !== undefined)
+      .sort(byId);
+  }
+
+  // the entity in the way of placing this one, or null; the entity itself
+  // (same id) is not in its own way
+  blocking(entity: Entity): number | null {
+    for (const cell of entityCells(entity)) {
+      const found = this.occupancy.at(cell.x, cell.y, cell.z);
+      if (found !== null && found !== entity.entityId) return found;
+    }
+    return null;
+  }
+
+  // false, and nothing changed, if the id is taken or a cell occupied
+  add(entity: Entity): boolean {
+    if (this.entities.has(entity.entityId)) return false;
+    if (!this.occupancy.add(entity.entityId, entityCells(entity))) return false;
+    this.insert(entity);
+    return true;
+  }
+
+  // the entity removed, or null if there was none
+  remove(entityId: number): Entity | null {
+    const entity = this.entities.get(entityId);
+    if (entity === undefined) return null;
+    this.occupancy.remove(entityId, entityCells(entity));
+    this.entities.delete(entityId);
+    this.colliders.delete(entityId);
+    const key = entityRegion(entity);
+    const ids = this.regions.get(key);
+    ids?.delete(entityId);
+    if (ids?.size === 0) this.regions.delete(key);
+    this.changed(...groundBox(entity));
+    return entity;
+  }
+
+  // replaces the entity of the same id (a new configuration, team, or
+  // place); false, and nothing changed, if there is none or the new cells
+  // are taken by another
+  replace(entity: Entity): boolean {
+    const old = this.entities.get(entity.entityId);
+    if (old === undefined || this.blocking(entity) !== null) return false;
+    this.remove(old.entityId);
+    if (!this.add(entity)) {
+      this.add(old); // cannot happen: the cells were checked
+      return false;
+    }
+    return true;
+  }
+
+  // drops a region's entities and harvested objects (a client that stops
+  // subscribing to it)
+  clearRegion(key: number): void {
+    for (const entity of this.inRegion(key)) this.remove(entity.entityId);
+    const harvested = this.harvestedRegions.get(key);
+    if (harvested === undefined) return;
+    this.harvestedRegions.delete(key);
+    for (const id of harvested) this.harvestedIds.delete(id);
+    this.changedRegion(key);
+  }
+
+  // marks a generated object harvested (#20, #205); false if it already
+  // was, or the id names no generated object
+  harvest(objectId: string): boolean {
+    const key = objectRegion(objectId);
+    if (key === null || this.harvestedIds.has(objectId)) return false;
+    this.harvestedIds.add(objectId);
+    let ids = this.harvestedRegions.get(key);
+    if (ids === undefined) {
+      ids = new Set();
+      this.harvestedRegions.set(key, ids);
+    }
+    ids.add(objectId);
+    this.changedRegion(key);
+    return true;
+  }
+
+  isHarvested(objectId: string): boolean {
+    return this.harvestedIds.has(objectId);
+  }
+
+  // the harvested objects of a generation region, sorted
+  harvestedIn(key: number): string[] {
+    return [...(this.harvestedRegions.get(key) ?? [])].sort();
+  }
+
+  get harvestedCount(): number {
+    return this.harvestedIds.size;
+  }
+
+  // --- WorldOverlay ----------------------------------------------------------
+
+  harvested(objectId: string): boolean {
+    return this.harvestedIds.has(objectId);
+  }
+
+  // the colliders of entities that overlap a box of metres
+  collidersIn(box: Box): Collider[] {
+    const out: Collider[] = [];
+    const overlaps = (c: BoxCollider) =>
+      c.minX <= (box.maxX + 1) * ONE &&
+      c.maxX >= box.minX * ONE &&
+      c.minY <= (box.maxY + 1) * ONE &&
+      c.maxY >= box.minY * ONE &&
+      c.minZ <= (box.maxZ + 1) * ONE &&
+      c.maxZ >= box.minZ * ONE;
+    // entities belong to the region of their lowest corner
+    for (
+      let rx = regionOfMetre(box.minX - MAX_FOOTPRINT);
+      rx <= regionOfMetre(box.maxX);
+      rx++
+    ) {
+      for (
+        let rz = regionOfMetre(box.minZ - MAX_FOOTPRINT);
+        rz <= regionOfMetre(box.maxZ);
+        rz++
+      ) {
+        const ids = this.regions.get(regionKey(rx, rz));
+        if (ids === undefined) continue;
+        for (const id of ids) {
+          for (const c of this.collidersOf(id)) if (overlaps(c)) out.push(c);
+        }
+      }
+    }
+    return out;
+  }
+
+  private collidersOf(entityId: number): BoxCollider[] {
+    let found = this.colliders.get(entityId);
+    if (found === undefined) {
+      const entity = this.entities.get(entityId);
+      found = entity === undefined ? [] : entityColliders(entity);
+      this.colliders.set(entityId, found);
+    }
+    return found;
+  }
+
+  private insert(entity: Entity): void {
+    this.entities.set(entity.entityId, entity);
+    const key = entityRegion(entity);
+    let ids = this.regions.get(key);
+    if (ids === undefined) {
+      ids = new Set();
+      this.regions.set(key, ids);
+    }
+    ids.add(entity.entityId);
+    this.changed(...groundBox(entity));
+  }
+
+  private changedRegion(key: number): void {
+    const rx = Math.floor(key / 65_536) - 32_768;
+    const rz = (key % 65_536) - 32_768;
+    this.changed(
+      rx * REGION_SIZE - OBJECT_REACH,
+      rz * REGION_SIZE - OBJECT_REACH,
+      (rx + 1) * REGION_SIZE + OBJECT_REACH,
+      (rz + 1) * REGION_SIZE + OBJECT_REACH,
+    );
+  }
+
+  private changed(
+    minX: number,
+    minZ: number,
+    maxX: number,
+    maxZ: number,
+  ): void {
+    for (const world of this.worlds) world.invalidate(minX, minZ, maxX, maxZ);
+  }
+}

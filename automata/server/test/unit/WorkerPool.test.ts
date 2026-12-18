@@ -584,14 +584,25 @@ describe("with a worker thread", () => {
         yaw: 0,
       }),
     );
+    // a request after it: its answer means the move went through first
+    // (PlayerStates no longer list the receiver, Stage 3 Task 2)
+    pool.forward(
+      "w1",
+      1,
+      encodeMessage({
+        type: "AddMapMarker",
+        requestId: 1,
+        x,
+        z: welcome.z,
+        label: "here",
+      }),
+    );
     await waitFor(
       () =>
         delivered.some(
-          (d) =>
-            d.message.type === "PlayerStates" &&
-            d.message.entries.some((e) => e.x === x && e.y === y),
+          (d) => d.message.type === "Result" && d.message.requestId === 1,
         ),
-      "PlayerStates with the move",
+      "the answer after the move",
     );
 
     // a lobby change goes through the worker, which writes it over its port

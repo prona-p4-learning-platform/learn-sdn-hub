@@ -8,15 +8,20 @@
 // always day, minimap); the device's view distance and graphics quality are
 // read once per entry. Stage 3 Task 1 adds the HUD with the hotbar (1-8
 // and the wheel pick a slot) and the inventory window on the inventory key
-// (Tab by default), which frees the mouse like the map. The renderer lives
-// behind the canvas ref and is never created in tests (jsdom has no
-// WebGPU).
+// (Tab by default), which frees the mouse like the map. Task 2 draws the
+// entities of the regions around the player (placeholder boxes), which
+// the prediction collides with, and leaves harvested objects out. The
+// renderer lives behind the canvas ref and is never created in tests
+// (jsdom has no WebGPU).
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Box, Paper, Typography } from "@mui/material";
 
 import {
+  type BuildingId,
+  type Entity,
   type ItemId,
+  type Rotation,
   type UserSettings,
   type Welcome,
   createTerrain,
@@ -27,6 +32,7 @@ import { Camera, fovFromHorizontal } from "../render/camera";
 import { ChunkManager } from "../render/ChunkManager";
 import { FrameUniforms } from "../render/frameUniforms";
 import { frustumPlanes } from "../render/frustum";
+import { EntityLayer } from "../render/layers/EntityLayer";
 import { ObjectLayer } from "../render/layers/ObjectLayer";
 import { SkyLayer } from "../render/layers/SkyLayer";
 import { TerrainLayer } from "../render/layers/TerrainLayer";
@@ -58,6 +64,7 @@ import {
 } from "../world/presence";
 import { t } from "../i18n/t";
 import type { LobbyClient } from "../net/lobby";
+import type { EntityState } from "../world/entities";
 import type { InventoryState } from "../world/inventory";
 import type { MapState } from "../world/mapState";
 import type { GiveHandler } from "./GiveDialog";
@@ -85,6 +92,8 @@ export interface WorldStats {
   pending: number;
   selfTest: string[] | null;
   corrections: number; // PositionCorrections received
+  entities: number; // entities drawn (Stage 3 Task 2)
+  regions: number; // regions subscribed to
 }
 
 // development builds only, for manual and scripted checks; movement itself
@@ -124,6 +133,19 @@ interface WorldDebug {
     selected: number;
     slots: { slot: number; item: string; count: number }[];
   };
+  // Stage 3 Task 2: the entities this client knows, and placing and
+  // removing them directly (platform admins with AUTOMATA_DEV_COMMANDS)
+  entities: () => Entity[];
+  harvested: (objectId: string) => boolean;
+  place: (
+    kind: BuildingId,
+    x: number,
+    y: number,
+    z: number,
+    rotation?: Rotation,
+    height?: number,
+  ) => Promise<unknown>;
+  remove: (entityId: number) => Promise<unknown>;
 }
 
 interface WorldViewProps {
@@ -133,6 +155,7 @@ interface WorldViewProps {
   welcome: Welcome;
   map: MapState; // fed by the session since Welcome
   inventory: InventoryState; // fed by the session since Welcome
+  entities: EntityState; // fed by the session since Welcome
   isPlatformAdmin: boolean;
   settings: UserSettings;
   device: DeviceSettings;
@@ -157,6 +180,7 @@ export default function WorldView({
   welcome,
   map,
   inventory,
+  entities,
   isPlatformAdmin,
   settings,
   device,
@@ -359,6 +383,7 @@ export default function WorldView({
         pool,
         viewDistance,
         quality.objectDistance,
+        entities,
       );
       const terrainLayer = new TerrainLayer(
         device,
@@ -373,6 +398,14 @@ export default function WorldView({
         camera,
         frameUniforms,
         chunks,
+        entities,
+      );
+      const entityLayer = new EntityLayer(
+        device,
+        gpu.format,
+        camera,
+        frameUniforms,
+        entities,
       );
       const players = new PresenceLayer(device, gpu.format, camera);
       renderer.addLayer(
@@ -380,6 +413,7 @@ export default function WorldView({
       );
       renderer.addLayer(terrainLayer);
       renderer.addLayer(objectLayer);
+      renderer.addLayer(entityLayer);
       renderer.addLayer(players);
       renderer.addLayer(
         new WaterLayer(device, gpu.format, camera, frameUniforms, chunks),
@@ -410,7 +444,7 @@ export default function WorldView({
       // the same terrain as the workers' and the server's (spec section 9):
       // movement is predicted against it and checked by the server
       const terrain = createTerrain(welcome.settings, welcome.generatorVersion);
-      const movement = new PlayerMovement(terrain, welcome);
+      const movement = new PlayerMovement(terrain, welcome, entities.set);
       const offWorld = connection.onWorldMessage((message) => {
         if (message.type === "PositionCorrection") movement.correct(message);
       });
@@ -426,6 +460,8 @@ export default function WorldView({
         pending: 0,
         selfTest: null,
         corrections: 0,
+        entities: 0,
+        regions: 0,
       };
       let dayOffsetMs = 0;
       if (import.meta.env.DEV) {
@@ -505,6 +541,21 @@ export default function WorldView({
             }
             return { selected: inventory.selected, slots };
           },
+          entities: () => entities.entities(),
+          harvested: (objectId: string) => entities.set.isHarvested(objectId),
+          place: (kind, x, y, z, rotation = 0, height) =>
+            connection.request({
+              type: "Build",
+              op: "devPlace",
+              kind,
+              x,
+              y,
+              z,
+              rotation,
+              ...(height === undefined ? {} : { height }),
+            }),
+          remove: (entityId: number) =>
+            connection.request({ type: "Build", op: "devRemove", entityId }),
         };
         void pool.ready.then((selfTest) => (stats.selfTest = selfTest));
       }
@@ -600,6 +651,8 @@ export default function WorldView({
             : 0;
           stats.pending = pool.pending;
           stats.corrections = movement.corrections;
+          stats.entities = entityLayer.instances;
+          stats.regions = entities.subscribedCount;
           fpsSince = now;
           fpsFrames = 0;
         }
@@ -621,6 +674,7 @@ export default function WorldView({
 
       dispose = () => {
         offWorld();
+        entities.set.detach(movement.physics);
         controlsRef.current = null;
         controls.dispose();
         labels.destroy();
@@ -645,6 +699,7 @@ export default function WorldView({
     welcome,
     map,
     inventory,
+    entities,
     isPlatformAdmin,
     entryDevice,
   ]);

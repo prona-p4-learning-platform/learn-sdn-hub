@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SETTINGS,
+  type Entity,
+  EntitySet,
   MOVE_FLAGS,
   ONE,
   createTerrain,
@@ -96,5 +98,40 @@ describe("PlayerMovement", () => {
     movement.step(moveInput({ ...still, ahead: 1 }), 0.4);
     expect(movement.state.y).toBe(y);
     expect(Number.isInteger(movement.state.x)).toBe(true);
+  });
+
+  it("collides with a placed building and walks where it was (Stage 3 Task 2)", () => {
+    const entities = new EntitySet();
+    const movement = new PlayerMovement(terrain, terrain.spawn, entities);
+    at(30, still, movement);
+    const yaw = (terrain.spawn.yaw / 65_536) * 2 * Math.PI;
+    const [dx, dz] = [Math.sin(yaw), -Math.cos(yaw)];
+    // a 4 m wall 3 m ahead, across the way
+    const cx = Math.floor(movement.x + dx * 3);
+    const cz = Math.floor(movement.z + dz * 3);
+    const across = Math.abs(dx) > Math.abs(dz);
+    const wall: Entity = {
+      entityId: 1,
+      kind: "wall",
+      cell: {
+        x: across ? cx : cx - 2,
+        y: Math.floor(movement.y) - 1,
+        z: across ? cz - 2 : cz,
+      },
+      rotation: across ? 1 : 0,
+      height: 4,
+      teamId: 1,
+      config: {},
+    };
+    expect(entities.add(wall)).toBe(true);
+    const start = { x: movement.x, z: movement.z };
+    at(90, { ...still, ahead: 1, yaw }, movement);
+    const walked = Math.hypot(movement.x - start.x, movement.z - start.z);
+    expect(walked).toBeLessThan(3.2);
+
+    entities.remove(1);
+    at(60, { ...still, ahead: 1, yaw }, movement);
+    const further = Math.hypot(movement.x - start.x, movement.z - start.z);
+    expect(further).toBeGreaterThan(5);
   });
 });

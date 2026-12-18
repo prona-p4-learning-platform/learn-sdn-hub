@@ -51,7 +51,7 @@ async function main(): Promise<void> {
   });
   if (config.devCommands) {
     console.warn(
-      "[automata] AUTOMATA_DEV_COMMANDS is set: platform admins can give themselves items; never in production",
+      "[automata] AUTOMATA_DEV_COMMANDS is set: platform admins can give themselves items and place buildings directly; never in production",
     );
   }
   const serial = new KeyedSerial(); // one key per world, for lobby and purge

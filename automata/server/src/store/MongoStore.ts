@@ -1,6 +1,7 @@
 import { Binary, type Collection, MongoClient } from "mongodb";
 
 import {
+  type EntityRecord,
   type PlayerRecord,
   type ProfileChanges,
   type ProfileRecord,
@@ -8,6 +9,7 @@ import {
   type TeamProgressRecord,
   type TeamRecord,
   type WorldChanges,
+  type WorldObjectRecord,
   type WorldRecord,
   definedChanges,
 } from "./Store";
@@ -24,6 +26,10 @@ type PlayerDocument = Omit<PlayerRecord, "explored"> & { explored?: Binary };
 // keyed by (worldId, teamId), with unique indexes (Stage 3 Task 1)
 type TeamDocument = TeamRecord;
 type ProgressDocument = TeamProgressRecord;
+// keyed by (worldId, entityId) and (worldId, objectId), with unique
+// indexes, and indexed by region (Stage 3 Task 2)
+type EntityDocument = EntityRecord;
+type WorldObjectDocument = WorldObjectRecord;
 
 function toWorld({ _id, ...rest }: WorldDocument): WorldRecord {
   return { worldId: _id, ...rest };
@@ -39,6 +45,8 @@ export class MongoStore implements Store {
   private readonly players: Collection<PlayerDocument>;
   private readonly teams: Collection<TeamDocument>;
   private readonly progress: Collection<ProgressDocument>;
+  private readonly entities: Collection<EntityDocument>;
+  private readonly objects: Collection<WorldObjectDocument>;
 
   // the driver connects on the first operation
   constructor(private readonly client: MongoClient) {
@@ -48,6 +56,8 @@ export class MongoStore implements Store {
     this.players = db.collection<PlayerDocument>("automata_players");
     this.teams = db.collection<TeamDocument>("automata_teams");
     this.progress = db.collection<ProgressDocument>("automata_team_progress");
+    this.entities = db.collection<EntityDocument>("automata_entities");
+    this.objects = db.collection<WorldObjectDocument>("automata_world_objects");
   }
 
   // connects first, so a wrong URL fails at startup, and creates the indexes
@@ -66,6 +76,17 @@ export class MongoStore implements Store {
     );
     for (const collection of [store.teams, store.progress]) {
       await collection.createIndex({ worldId: 1, teamId: 1 }, { unique: true });
+    }
+    await store.entities.createIndex(
+      { worldId: 1, entityId: 1 },
+      { unique: true },
+    );
+    await store.objects.createIndex(
+      { worldId: 1, objectId: 1 },
+      { unique: true },
+    );
+    for (const collection of [store.entities, store.objects]) {
+      await collection.createIndex({ worldId: 1, region: 1 });
     }
     return store;
   }
@@ -90,6 +111,8 @@ export class MongoStore implements Store {
     await this.players.deleteMany({ worldId });
     await this.teams.deleteMany({ worldId });
     await this.progress.deleteMany({ worldId });
+    await this.entities.deleteMany({ worldId });
+    await this.objects.deleteMany({ worldId });
   }
 
   async worldsOfMember(userId: string): Promise<WorldRecord[]> {
@@ -199,6 +222,40 @@ export class MongoStore implements Store {
       progress,
       { upsert: true },
     );
+  }
+
+  async entitiesOfWorld(worldId: string): Promise<EntityRecord[]> {
+    return this.entities
+      .find({ worldId }, { projection: { _id: 0 } })
+      .toArray();
+  }
+
+  async putEntity(entity: EntityRecord): Promise<void> {
+    await this.entities.replaceOne(
+      { worldId: entity.worldId, entityId: entity.entityId },
+      entity,
+      { upsert: true },
+    );
+  }
+
+  async removeEntity(worldId: string, entityId: number): Promise<void> {
+    await this.entities.deleteOne({ worldId, entityId });
+  }
+
+  async worldObjectsOfWorld(worldId: string): Promise<WorldObjectRecord[]> {
+    return this.objects.find({ worldId }, { projection: { _id: 0 } }).toArray();
+  }
+
+  async putWorldObject(object: WorldObjectRecord): Promise<void> {
+    await this.objects.replaceOne(
+      { worldId: object.worldId, objectId: object.objectId },
+      object,
+      { upsert: true },
+    );
+  }
+
+  async removeWorldObject(worldId: string, objectId: string): Promise<void> {
+    await this.objects.deleteOne({ worldId, objectId });
   }
 
   async close(): Promise<void> {

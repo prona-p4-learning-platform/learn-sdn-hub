@@ -114,9 +114,10 @@ export class Terrain implements DensitySource {
     return this.generation.ruinsIn(rx, rz);
   }
 
-  // what blocks players in a box of metres (#205)
-  collidersIn(box: Box): Collider[] {
-    return this.generation.collidersIn(box);
+  // what blocks players in a box of metres (#205), without the objects
+  // removed says are gone (harvested)
+  collidersIn(box: Box, removed?: (objectId: string) => boolean): Collider[] {
+    return this.generation.collidersIn(box, removed);
   }
 
   biomeAt(x: number, z: number): Biome {

@@ -13,11 +13,13 @@ import { MongoClient } from "mongodb";
 
 import { WorldRuntime } from "../world/WorldRuntime";
 import type {
+  EntityRecord,
   PlayerRecord,
   Store,
   TeamProgressRecord,
   TeamRecord,
   WorldChanges,
+  WorldObjectRecord,
 } from "../store/Store";
 import type { PlayerInfo } from "./messages";
 import { MongoStore } from "../store/MongoStore";
@@ -159,6 +161,30 @@ export class WorldWorker {
     );
   }
 
+  private saveEntity(entity: EntityRecord): void {
+    this.chain(
+      `${entity.worldId}\nentity\n${entity.entityId}`,
+      entity.worldId,
+      "an entity",
+      () => this.store.putEntity(entity),
+    );
+  }
+
+  private deleteEntity(worldId: string, entityId: number): void {
+    this.chain(`${worldId}\nentity\n${entityId}`, worldId, "an entity", () =>
+      this.store.removeEntity(worldId, entityId),
+    );
+  }
+
+  private saveWorldObject(object: WorldObjectRecord): void {
+    this.chain(
+      `${object.worldId}\nobject\n${object.objectId}`,
+      object.worldId,
+      "an object",
+      () => this.store.putWorldObject(object),
+    );
+  }
+
   // chained per record, so writes land in order
   private chain(
     key: string,
@@ -194,9 +220,11 @@ export class WorldWorker {
         this.post({ op: "loaded", worldId, outcome: "world.notFound" });
         return;
       }
-      const [teams, progress] = await Promise.all([
+      const [teams, progress, entities, worldObjects] = await Promise.all([
         this.store.teamsOfWorld(worldId),
         this.store.progressOfWorld(worldId),
+        this.store.entitiesOfWorld(worldId),
+        this.store.worldObjectsOfWorld(worldId),
       ]);
       // generates the world's plan and spawn; throws for a generator
       // version this server does not know (B5)
@@ -217,6 +245,11 @@ export class WorldWorker {
           progress,
           saveTeam: (team) => this.saveTeam(team),
           saveProgress: (entry) => this.saveProgress(entry),
+          entities,
+          worldObjects,
+          saveEntity: (entity) => this.saveEntity(entity),
+          deleteEntity: (id, entityId) => this.deleteEntity(id, entityId),
+          saveWorldObject: (object) => this.saveWorldObject(object),
         },
       );
     } catch (err) {
@@ -243,7 +276,7 @@ export class WorldWorker {
         if (joiningWorld === worldId) this.joining.delete(sessionId);
       }
 
-      runtime.flush(); // the batch: new teams, progress, inventories
+      runtime.flush(); // the batch: teams, progress, inventories, entities
       for (const record of runtime.playerRecords()) this.savePlayer(record);
       await Promise.all(
         [...this.writes.entries()]
@@ -286,9 +319,9 @@ export class WorldWorker {
     this.post({ op: "updated", worldId, updateId, ok });
   }
 
-  // in-world frames arrive undecoded: a client's Move or in-world control
-  // (ReturnToSpawn, the map markers, Inventory); anything else breaks the
-  // protocol
+  // in-world frames arrive undecoded: a client's Move, SubscribeRegions
+  // or in-world control (ReturnToSpawn, the map markers, Inventory,
+  // Build); anything else breaks the protocol
   private frame(worldId: string, sessionId: number, frame: Uint8Array): void {
     const runtime = this.runtimes.get(worldId);
     if (!runtime) return;
@@ -307,6 +340,10 @@ export class WorldWorker {
         runtime.removeMarker(sessionId, message);
       } else if (message.type === "Inventory") {
         runtime.inventory(sessionId, message);
+      } else if (message.type === "SubscribeRegions") {
+        runtime.subscribe(sessionId, message);
+      } else if (message.type === "Build") {
+        runtime.build(sessionId, message);
       } else {
         throw new ProtocolError(
           `${message.type} is no in-world client message`,

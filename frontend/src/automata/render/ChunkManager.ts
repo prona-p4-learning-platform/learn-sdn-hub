@@ -1,7 +1,9 @@
 // Streams terrain around the player (spec section 10, review B7): asks the
 // worker pool for column summaries, chunks and regions by the selection
 // rule, uploads the meshes and unloads what is far away. Layers draw from
-// the chunks and regions it holds.
+// the chunks and regions it holds. It also has the world server follow the
+// player: the entities and players of the regions within the view
+// distance (Stage 3 Task 2, world/entities.ts).
 
 import type {
   ChunkData,
@@ -27,6 +29,11 @@ export interface LoadedChunk {
   indices: GPUBuffer | null;
   waterPositions: GPUBuffer | null;
   waterIndices: GPUBuffer | null;
+}
+
+// what subscribes to regions as they come into view
+export interface RegionFollower {
+  follow(x: number, z: number, distance: number): void;
 }
 
 export interface ChunkTiming {
@@ -70,6 +77,7 @@ export class ChunkManager {
     private readonly pool: TerrainWorkerPool,
     public viewDistance: number,
     public objectDistance: number,
+    private readonly follower: RegionFollower | null = null,
   ) {}
 
   // a number that changes whenever the loaded regions change
@@ -83,6 +91,7 @@ export class ChunkManager {
 
   // decides what to load and unload around the eye (x, y, z in metres)
   update(x: number, y: number, z: number, planes: Planes | null): void {
+    this.follower?.follow(x, z, this.viewDistance);
     const inView = (cx: number, cy: number, cz: number) =>
       planes === null ||
       boxInFrustum(

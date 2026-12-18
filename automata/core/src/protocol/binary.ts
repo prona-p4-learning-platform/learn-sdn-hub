@@ -9,6 +9,9 @@ import {
   isSuit,
   stackSize,
 } from "../catalog/items";
+import { BUILDING_IDS } from "../catalog/shapes";
+import { OBJECT_KINDS, objectId, parseObjectId } from "../gen/objects";
+import { type Entity, entityProblem } from "../grid/entities";
 import { HOTBAR_SLOTS, SUIT_SLOT } from "../items/inventory";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import { DAY_CYCLE_MS } from "../world/dayCycle";
@@ -195,7 +198,135 @@ function checkInventoryView(view: InventoryView): void {
   }
 }
 
+// --- regions and entities (Stage 3 Task 2) -----------------------------------
+
+// a region by its coordinates (grid/cells.ts, 64 m squares)
+export interface RegionCoords {
+  rx: number;
+  rz: number;
+}
+
+// the most regions one SubscribeRegions names: those within
+// SUBSCRIPTION_DISTANCE, with room to spare
+export const MAX_SUBSCRIBED_REGIONS = 1024;
+
+// client → server whenever the set changes: every region the client wants
+// the entities, harvested objects and players of, within
+// SUBSCRIPTION_DISTANCE of the player (grid/cells.ts). The server sends a
+// RegionSnapshot for each region new to the set, nearest first, then the
+// region's changes; a region left out gets nothing more.
+export interface SubscribeRegions {
+  type: "SubscribeRegions";
+  regions: RegionCoords[];
+}
+
+// server → client: what a subscribed region holds, split over parts under
+// 64 KiB (splitRegionSnapshot). Part 0 replaces what the client knew of
+// the region, the others add to it; all parts follow each other. Harvested
+// objects are the generated objects of this generation region that no
+// longer stand (#20, #205). Task 6 adds piles and crates.
+export interface RegionSnapshot {
+  type: "RegionSnapshot";
+  rx: number;
+  rz: number;
+  part: number;
+  parts: number;
+  entities: Entity[];
+  harvested: string[]; // object ids
+}
+
+// server → client: an entity placed in a subscribed region
+export interface EntityAdded {
+  type: "EntityAdded";
+  entity: Entity;
+}
+
+// server → client: an entity of a subscribed region removed
+export interface EntityRemoved {
+  type: "EntityRemoved";
+  entityId: number;
+}
+
+// server → client: an entity of a subscribed region changed (its
+// configuration or team); the whole entity, replacing the old one
+export interface EntityUpdated {
+  type: "EntityUpdated";
+  entity: Entity;
+}
+
+// the most bytes of an entity's configuration (its JSON)
+export const MAX_CONFIG_BYTES = 1024;
+const ENTITY_FIXED_BYTES = 4 + 1 + 4 + 2 + 4 + 1 + 1 + 4 + 2;
+const HARVESTED_BYTES = 1 + 2;
+const SNAPSHOT_HEADER_BYTES = 2 + 2 + 1 + 1 + 2 + 2;
+
+// an empty configuration goes as no bytes
+function configBytes(entity: Entity): Uint8Array {
+  return Object.keys(entity.config).length === 0
+    ? new Uint8Array(0)
+    : encodeUtf8(JSON.stringify(entity.config));
+}
+
+function checkEntity(type: BinaryMessage["type"], entity: Entity): void {
+  const problem = entityProblem(entity);
+  if (problem !== null) {
+    throw new ProtocolError(`${type}: invalid entity (${problem})`);
+  }
+}
+
+// an entity's bytes on the wire
+export function entityWireBytes(entity: Entity): number {
+  return ENTITY_FIXED_BYTES + configBytes(entity).length;
+}
+
+// one message per frame-full of the region's entities and harvested
+// objects; always at least one, so an empty region is sent too
+export function splitRegionSnapshot(
+  rx: number,
+  rz: number,
+  entities: readonly Entity[],
+  harvested: readonly string[],
+): RegionSnapshot[] {
+  const budget = MAX_FRAME_BYTES - 1 - SNAPSHOT_HEADER_BYTES;
+  const parts: { entities: Entity[]; harvested: string[] }[] = [];
+  let current = { entities: [] as Entity[], harvested: [] as string[] };
+  let used = 0;
+  const room = (bytes: number) => {
+    if (used + bytes > budget) {
+      parts.push(current);
+      current = { entities: [], harvested: [] };
+      used = 0;
+    }
+    used += bytes;
+  };
+  for (const entity of entities) {
+    room(entityWireBytes(entity));
+    current.entities.push(entity);
+  }
+  for (const id of harvested) {
+    room(HARVESTED_BYTES);
+    current.harvested.push(id);
+  }
+  parts.push(current);
+  if (parts.length > U8_MAX) {
+    throw new ProtocolError(`region ${rx},${rz} needs ${parts.length} parts`);
+  }
+  return parts.map((part, index) => ({
+    type: "RegionSnapshot",
+    rx,
+    rz,
+    part: index,
+    parts: parts.length,
+    ...part,
+  }));
+}
+
 export type BinaryMessage =
+  | SubscribeRegions
+  | RegionSnapshot
+  | EntityAdded
+  | EntityRemoved
+  | EntityUpdated
   | InventoryView
   | ExploredTiles
   | Welcome
@@ -278,6 +409,26 @@ class Writer {
     return this;
   }
 
+  // an entity, checked by the caller (checkEntity)
+  entity(entity: Entity): this {
+    const config = configBytes(entity);
+    if (config.length > MAX_CONFIG_BYTES) {
+      throw new ProtocolError(`${this.type}: configuration too large`);
+    }
+    this.u32("entityId", entity.entityId)
+      .u8("kind", BUILDING_IDS.indexOf(entity.kind))
+      .i32("x", entity.cell.x)
+      .i16("y", entity.cell.y)
+      .i32("z", entity.cell.z)
+      .u8("rotation", entity.rotation)
+      .u8("height", entity.height)
+      .u32("teamId", entity.teamId)
+      .u16("config.length", config.length);
+    this.bytes.set(config, this.offset);
+    this.offset += config.length;
+    return this;
+  }
+
   // a string already encoded with encodeUtf8
   str8(field: string, encoded: Uint8Array): this {
     this.u8(`${field}.length`, encoded.length);
@@ -350,6 +501,44 @@ class Reader {
       throw new ProtocolError(`invalid ${this.type}.${field}`);
     }
     return value;
+  }
+
+  entity(): Entity {
+    const entityId = this.u32();
+    const kindIndex = this.u8();
+    if (kindIndex >= BUILDING_IDS.length) {
+      throw new ProtocolError(`${this.type}: unknown kind ${kindIndex}`);
+    }
+    const x = this.i32();
+    const y = this.i16();
+    const z = this.i32();
+    const rotation = this.u8();
+    const height = this.u8();
+    const teamId = this.u32();
+    const length = this.u16();
+    if (length > MAX_CONFIG_BYTES) {
+      throw new ProtocolError(`${this.type}: configuration too large`);
+    }
+    const at = this.take(length);
+    let config: unknown = {};
+    if (length > 0) {
+      try {
+        config = JSON.parse(decodeUtf8(this.bytes.subarray(at, at + length)));
+      } catch {
+        throw new ProtocolError(`${this.type}: configuration is no JSON`);
+      }
+    }
+    const entity = {
+      entityId,
+      kind: BUILDING_IDS[kindIndex],
+      cell: { x, y, z },
+      rotation,
+      height,
+      teamId,
+      config,
+    } as Entity;
+    checkEntity(this.type, entity);
+    return entity;
   }
 
   end(): void {
@@ -488,6 +677,61 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
       }
       return writer.frame();
     }
+    case "SubscribeRegions": {
+      const { regions } = message;
+      if (regions.length > MAX_SUBSCRIBED_REGIONS) {
+        throw new ProtocolError("SubscribeRegions: too many regions");
+      }
+      const writer = new Writer("SubscribeRegions", 2 + regions.length * 4).u16(
+        "regions.length",
+        regions.length,
+      );
+      for (const { rx, rz } of regions) writer.i16("rx", rx).i16("rz", rz);
+      return writer.frame();
+    }
+    case "RegionSnapshot": {
+      const { entities, harvested } = message;
+      if (message.part >= message.parts) {
+        throw new ProtocolError("RegionSnapshot.part out of range");
+      }
+      let size = SNAPSHOT_HEADER_BYTES + harvested.length * HARVESTED_BYTES;
+      for (const entity of entities) {
+        checkEntity("RegionSnapshot", entity);
+        size += entityWireBytes(entity);
+      }
+      const writer = new Writer("RegionSnapshot", size)
+        .i16("rx", message.rx)
+        .i16("rz", message.rz)
+        .u8("part", message.part)
+        .u8("parts", message.parts)
+        .u16("entities.length", entities.length);
+      for (const entity of entities) writer.entity(entity);
+      writer.u16("harvested.length", harvested.length);
+      for (const id of harvested) {
+        const parts = parseObjectId(id);
+        if (
+          parts === null ||
+          parts.rx !== message.rx ||
+          parts.rz !== message.rz
+        ) {
+          throw new ProtocolError(`RegionSnapshot: ${id} is no object of it`);
+        }
+        writer
+          .u8("harvested.kind", parts.kind)
+          .u16("harvested.index", parts.index);
+      }
+      return writer.frame();
+    }
+    case "EntityAdded":
+    case "EntityUpdated":
+      checkEntity(message.type, message.entity);
+      return new Writer(message.type, entityWireBytes(message.entity))
+        .entity(message.entity)
+        .frame();
+    case "EntityRemoved":
+      return new Writer("EntityRemoved", 4)
+        .u32("entityId", message.entityId)
+        .frame();
     case "PositionCorrection":
       return new Writer("PositionCorrection", 4 + 1 + 4 + 4 + 4)
         .u32("seq", message.seq)
@@ -639,6 +883,59 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
       }
       reader.end();
       return { type, tiles };
+    }
+    case "SubscribeRegions": {
+      const reader = new Reader(type, payload);
+      const count = reader.u16();
+      if (count > MAX_SUBSCRIBED_REGIONS) {
+        throw new ProtocolError("SubscribeRegions: too many regions");
+      }
+      const regions: RegionCoords[] = [];
+      for (let i = 0; i < count; i++) {
+        regions.push({ rx: reader.i16(), rz: reader.i16() });
+      }
+      reader.end();
+      return { type, regions };
+    }
+    case "RegionSnapshot": {
+      const reader = new Reader(type, payload);
+      const rx = reader.i16();
+      const rz = reader.i16();
+      const part = reader.u8();
+      const parts = reader.u8();
+      if (part >= parts) {
+        throw new ProtocolError("RegionSnapshot.part out of range");
+      }
+      const entityCount = reader.u16();
+      const entities: Entity[] = [];
+      for (let i = 0; i < entityCount; i++) entities.push(reader.entity());
+      const harvestedCount = reader.u16();
+      const harvested: string[] = [];
+      for (let i = 0; i < harvestedCount; i++) {
+        const kind = reader.u8();
+        const index = reader.u16();
+        if (kind >= OBJECT_KINDS.length) {
+          throw new ProtocolError(
+            `RegionSnapshot: unknown object kind ${kind}`,
+          );
+        }
+        harvested.push(objectId(kind, rx, rz, index));
+      }
+      reader.end();
+      return { type, rx, rz, part, parts, entities, harvested };
+    }
+    case "EntityAdded":
+    case "EntityUpdated": {
+      const reader = new Reader(type, payload);
+      const entity = reader.entity();
+      reader.end();
+      return { type, entity };
+    }
+    case "EntityRemoved": {
+      const reader = new Reader(type, payload);
+      const entityId = reader.u32();
+      reader.end();
+      return { type, entityId };
     }
     default:
       throw new ProtocolError(`tag 0x${tag.toString(16)} is no binary message`);

@@ -130,4 +130,19 @@ describe("Presence", () => {
     expect(yawToWire(2 * Math.PI)).toBe(0);
     expect(yawFromWire(32_768)).toBeCloseTo(Math.PI);
   });
+
+  it("stops drawing a player the server no longer lists (Stage 3 Task 2)", () => {
+    const presence = new Presence();
+    presence.receive(welcome, 0);
+    presence.receive(joined(2, "Ada"), 0);
+    presence.receive(joined(3, "Ben"), 0);
+    presence.receive(states({ playerId: 2, x: 1 }, { playerId: 3, x: 2 }), 0);
+    presence.receive(states({ playerId: 3, x: 2 }), 100);
+    const later = 100 + INTERPOLATION_DELAY_MS;
+    expect(presence.sample(later).map((p) => p.playerId)).toEqual([3]);
+    presence.receive(states({ playerId: 2, x: 5 }, { playerId: 3, x: 2 }), 200);
+    expect(
+      presence.sample(200 + INTERPOLATION_DELAY_MS).map((p) => p.playerId),
+    ).toEqual([2, 3]);
+  });
 });

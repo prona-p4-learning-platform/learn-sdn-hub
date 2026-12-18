@@ -1,0 +1,160 @@
+import {
+  type Message,
+  type RegionSnapshot,
+  createTerrain,
+  decodeMessage,
+  encodeMessage,
+  regionKey,
+} from "@learn-sdn-hub/automata-core";
+
+import type { Store } from "../src/store/Store";
+import type { FromWorker } from "../src/worker/messages";
+import { WorldWorker } from "../src/worker/worldWorker";
+import { worldRecord } from "./fixtures";
+
+// Stage 3 Task 2: a world's entities and harvested objects survive an
+// unload and a reload, with the same occupancy; run with the memory store
+// (unit tests) and MongoDB (integration tests). makeStore gives an empty
+// store; the world id keeps runs apart in a shared database.
+
+const teacher = { userId: "t", displayName: "Teacher", platformAdmin: true };
+
+export function describeEntityReload(
+  makeStore: () => Promise<Store>,
+  worldId: string,
+): void {
+  const world = worldRecord(worldId, "t");
+  const terrain = createTerrain(world.settings, world.generatorVersion);
+  const sx = Math.floor(terrain.spawn.x / 256);
+  const sy = Math.floor(terrain.spawn.y / 256);
+  const sz = Math.floor(terrain.spawn.z / 256);
+  const home = { rx: Math.floor(sx / 64), rz: Math.floor(sz / 64) };
+  const harvested = `tree:${home.rx}:${home.rz}:0`;
+
+  let store: Store;
+  let posted: FromWorker[];
+  let worker: WorldWorker;
+
+  beforeEach(async () => {
+    store = await makeStore();
+  });
+
+  afterEach(async () => {
+    worker.stop();
+    await store.close();
+  });
+
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  async function waitFor(done: () => boolean): Promise<void> {
+    for (let i = 0; i < 2_000 && !done(); i++) await settle();
+    if (!done()) throw new Error("timed out");
+  }
+
+  function messages(): Message[] {
+    return posted.flatMap((p) =>
+      p.op === "send" && p.sessionIds.includes(1)
+        ? [decodeMessage(p.frame)]
+        : [],
+    );
+  }
+
+  function frame(message: Parameters<typeof encodeMessage>[0]): void {
+    worker.handle({
+      op: "frame",
+      worldId,
+      sessionId: 1,
+      frame: encodeMessage(message),
+    });
+  }
+
+  // loads the world into a new worker and enters it as a platform admin
+  async function enter(): Promise<void> {
+    posted = [];
+    worker = new WorldWorker({ postMessage: (m) => posted.push(m) }, store, {
+      devCommands: true,
+    });
+    worker.handle({ op: "load", worldId });
+    await waitFor(() => posted.some((p) => p.op === "loaded"));
+    worker.handle({ op: "join", worldId, sessionId: 1, player: teacher });
+    await waitFor(() => messages().some((m) => m.type === "Welcome"));
+  }
+
+  async function snapshot(): Promise<RegionSnapshot> {
+    frame({ type: "SubscribeRegions", regions: [home] });
+    await waitFor(() => messages().some((m) => m.type === "RegionSnapshot"));
+    return messages().find(
+      (m): m is RegionSnapshot => m.type === "RegionSnapshot",
+    ) as RegionSnapshot;
+  }
+
+  async function unload(): Promise<void> {
+    worker.handle({ op: "unload", worldId });
+    await waitFor(() => posted.some((p) => p.op === "unloaded"));
+  }
+
+  it("keeps entities, harvested objects and occupancy across a reload", async () => {
+    await store.insertWorld(world);
+    await store.putWorldObject({
+      worldId,
+      objectId: harvested,
+      region: regionKey(home.rx, home.rz),
+      state: "harvested",
+      changedAt: world.createdAt,
+    });
+    await enter();
+    const place = (requestId: number, x: number, kind = "furnace" as const) =>
+      frame({
+        type: "Build",
+        requestId,
+        op: "devPlace",
+        kind,
+        x: sx + x,
+        y: sy,
+        z: sz,
+        rotation: 1,
+      });
+    place(1, 0);
+    place(2, 4);
+    place(3, 8);
+    frame({
+      type: "Build",
+      requestId: 4,
+      op: "devPlace",
+      kind: "woodenSupport",
+      x: sx + 12,
+      y: sy,
+      z: sz,
+      rotation: 0,
+      height: 6,
+    });
+    frame({ type: "Build", requestId: 5, op: "devRemove", entityId: 2 });
+    await waitFor(
+      () => messages().filter((m) => m.type === "Result").length === 5,
+    );
+    const before = await snapshot();
+    expect(before.entities.map((e) => e.entityId)).toEqual([1, 3, 4]);
+    expect(before.harvested).toEqual([harvested]);
+    await unload();
+
+    await enter();
+    const after = await snapshot();
+    expect(after).toEqual(before);
+    // the same cells are taken, the removed one's are free, and ids go on
+    place(6, 1);
+    place(7, 4);
+    await waitFor(
+      () => messages().filter((m) => m.type === "Result").length === 2,
+    );
+    expect(messages().flatMap((m) => (m.type === "Result" ? [m] : []))).toEqual(
+      [
+        { type: "Result", requestId: 6, code: "build.occupied" },
+        { type: "Result", requestId: 7, code: "ok", data: { entityId: 5 } },
+      ],
+    );
+    await unload();
+    expect(
+      (await store.entitiesOfWorld(worldId)).map((e) => e.entityId).sort(),
+    ).toEqual([1, 3, 4, 5]);
+  }, 30_000);
+}

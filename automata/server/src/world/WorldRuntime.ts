@@ -1,12 +1,15 @@
 import {
   AUTOMATA_PROTOCOL_VERSION,
   type AddMapMarker,
+  type BuildRequest,
+  type Entity,
   ExploredArea,
   HEIGHT,
   type InventoryRequest,
   MAX_HEALTH,
   MAX_MARKERS,
   type MapMarker,
+  type Message,
   type Move,
   PhysicsWorld,
   type PlayerState,
@@ -14,6 +17,7 @@ import {
   type RemoveMapMarker,
   type ReturnToSpawn,
   SWIM_LIMIT,
+  type SubscribeRegions,
   type Terrain,
   type WorldSettings,
   bodyBlocked,
@@ -22,18 +26,23 @@ import {
   decodeExplored,
   encodeExplored,
   encodeMessage,
+  entityRegion,
   heldItems,
   isqrt,
+  regionOfCell,
   splitExploredTiles,
 } from "@learn-sdn-hub/automata-core";
 
 import type {
+  EntityRecord,
   PlayerRecord,
   TeamProgressRecord,
   TeamRecord,
+  WorldObjectRecord,
 } from "../store/Store";
 import type { PlayerInfo } from "../worker/messages";
 import { Batch } from "./Batch";
+import { Entities, type PlaceInput } from "./Entities";
 import {
   type HeldInventory,
   applyInventoryRequest,
@@ -42,6 +51,7 @@ import {
   inventoryView,
 } from "./Inventories";
 import { MovementCheck, type Pose } from "./MovementCheck";
+import { Regions } from "./Regions";
 import { Teams } from "./Teams";
 
 // One loaded world (spec section 8.1): who is in the world, where they
@@ -60,6 +70,13 @@ import { Teams } from "./Teams";
 // and newly obtained items (#74) are written through the world's batch, at
 // most 2 s after the change (Batch). Platform admins give themselves items
 // only while the server runs with AUTOMATA_DEV_COMMANDS (#227).
+// Task 2 brings the world's entities and harvested objects (Entities),
+// loaded with the world and written through the batch, and region
+// subscriptions (Regions): a client gets a snapshot of each region it
+// subscribes to, then the region's changes, and PlayerStates only of the
+// players in its regions, so name labels no longer show from far away.
+// Until Task 4, platform admins place and remove entities directly with
+// the development flag (Build devPlace, devRemove).
 
 export const TICK_MS = 50; // 20 Hz
 const TICKS_PER_STATES = 2; // PlayerStates at 10 Hz
@@ -82,6 +99,11 @@ export interface RuntimeOptions {
   progress?: readonly TeamProgressRecord[];
   saveTeam?: (team: TeamRecord) => void;
   saveProgress?: (progress: TeamProgressRecord) => void;
+  entities?: readonly EntityRecord[];
+  worldObjects?: readonly WorldObjectRecord[];
+  saveEntity?: (entity: EntityRecord) => void;
+  deleteEntity?: (worldId: string, entityId: number) => void;
+  saveWorldObject?: (object: WorldObjectRecord) => void;
 }
 
 interface Player {
@@ -123,6 +145,11 @@ export class WorldRuntime {
   private readonly devCommands: boolean;
   private readonly saveTeam: (team: TeamRecord) => void;
   private readonly saveProgress: (progress: TeamProgressRecord) => void;
+  readonly entities: Entities;
+  private readonly regions = new Regions();
+  private readonly saveEntity: (entity: EntityRecord) => void;
+  private readonly deleteEntity: (worldId: string, entityId: number) => void;
+  private readonly saveWorldObject: (object: WorldObjectRecord) => void;
 
   // throws for a generator version this server does not know
   constructor(
@@ -144,6 +171,20 @@ export class WorldRuntime {
     );
     this.saveTeam = options.saveTeam ?? (() => {});
     this.saveProgress = options.saveProgress ?? (() => {});
+    this.entities = new Entities(
+      world.worldId,
+      this.physics,
+      options.entities,
+      options.worldObjects,
+    );
+    if (this.entities.skipped > 0) {
+      console.warn(
+        `[automata] world ${this.worldId}: ${this.entities.skipped} stored entit${this.entities.skipped === 1 ? "y" : "ies"} left out (unknown or overlapping)`,
+      );
+    }
+    this.saveEntity = options.saveEntity ?? (() => {});
+    this.deleteEntity = options.deleteEntity ?? (() => {});
+    this.saveWorldObject = options.saveWorldObject ?? (() => {});
   }
 
   get tick(): number {
@@ -275,6 +316,7 @@ export class WorldRuntime {
     if (!player) return null;
     this.players.delete(sessionId);
     this.batch.drop(playerKey(player));
+    this.regions.drop(sessionId);
 
     if (this.players.size === 0) {
       this.lastLeftAt = new Date(this.now());
@@ -394,6 +436,120 @@ export class WorldRuntime {
     this.markPlayer(player);
   }
 
+  // SubscribeRegions (Task 2): the regions the client wants, as far as they
+  // lie within reach of where the server has the player; their snapshots
+  // follow at once and in the next ticks, nearest first
+  subscribe(sessionId: number, message: SubscribeRegions): void {
+    const player = this.players.get(sessionId);
+    if (!player) return;
+    this.regions.subscribe(
+      sessionId,
+      message.regions,
+      player.motion.x / UNIT,
+      player.motion.z / UNIT,
+    );
+    this.sendSnapshots(player);
+  }
+
+  // Build (Task 2): until Task 4 brings building with costs and rules,
+  // platform admins place and remove entities directly, only with
+  // AUTOMATA_DEV_COMMANDS (#227); anyone else is refused
+  build(sessionId: number, request: BuildRequest): void {
+    const player = this.players.get(sessionId);
+    if (!player) return;
+    if (!this.mayUseDevCommands(player.info)) {
+      this.answer(sessionId, request.requestId, "permission.denied");
+      return;
+    }
+    if (request.op === "devRemove") {
+      const removed = this.removeEntity(request.entityId);
+      this.answer(
+        sessionId,
+        request.requestId,
+        removed === null ? "build.notFound" : "ok",
+      );
+      return;
+    }
+    const entity = this.placeEntity({
+      kind: request.kind,
+      cell: { x: request.x, y: request.y, z: request.z },
+      rotation: request.rotation,
+      height: request.height,
+      teamId: player.teamId,
+      builder: player.info.userId,
+    });
+    if (entity === null) {
+      this.answer(sessionId, request.requestId, "build.occupied");
+      return;
+    }
+    this.send(
+      [sessionId],
+      encodeMessage({
+        type: "Result",
+        requestId: request.requestId,
+        code: "ok",
+        data: { entityId: entity.entityId },
+      }),
+    );
+  }
+
+  // --- the entity layer (Task 2): every change of entities goes through
+  // these, which write it with the batch and tell the region's listeners;
+  // tests call them directly ----------------------------------------------
+
+  // the new entity, or null if a cell is taken
+  placeEntity(input: PlaceInput): Entity | null {
+    const entity = this.entities.place(input, new Date(this.now()));
+    if (entity === null) return null;
+    this.markEntity(entity.entityId);
+    this.tellRegion(entityRegion(entity), { type: "EntityAdded", entity });
+    return entity;
+  }
+
+  // the removed entity, or null if there was none
+  removeEntity(entityId: number): Entity | null {
+    const entity = this.entities.remove(entityId);
+    if (entity === null) return null;
+    this.markEntity(entityId);
+    this.tellRegion(entityRegion(entity), { type: "EntityRemoved", entityId });
+    return entity;
+  }
+
+  // replaces an entity of the same id (configuration, team, place); false
+  // if there is none or the new cells are taken
+  updateEntity(entity: Entity): boolean {
+    const old = this.entities.replace(entity);
+    if (old === null) return false;
+    this.markEntity(entity.entityId);
+    const before = entityRegion(old);
+    const after = entityRegion(entity);
+    if (before === after) {
+      this.tellRegion(after, { type: "EntityUpdated", entity });
+    } else {
+      this.tellRegion(before, {
+        type: "EntityRemoved",
+        entityId: entity.entityId,
+      });
+      this.tellRegion(after, { type: "EntityAdded", entity });
+    }
+    return true;
+  }
+
+  // marks a generated object harvested and writes it; listeners learn of
+  // it with Task 3's gathering, until then from the next snapshot
+  harvestObject(objectId: string): boolean {
+    if (!this.entities.harvest(objectId, new Date(this.now()))) return false;
+    this.batch.mark(
+      `object\n${objectId}`,
+      () => {
+        const record = this.entities.objectRecord(objectId);
+        if (record !== null) this.saveWorldObject(record);
+      },
+      this.now(),
+    );
+    return true;
+  }
+
   // writes what the batch still holds (new teams, progress, changed
   // inventories) at once, as on unload
   flush(): void {
@@ -401,9 +557,9 @@ export class WorldRuntime {
   }
 
   // one tick: due returns to the spawn, records changed for 30 s, the
-  // batch once due, and PlayerStates every second tick.
-  // PlayerStates lists every player, the receiver included, so one encoded
-  // frame serves everyone; clients skip their own playerId.
+  // batch once due, waiting region snapshots, and PlayerStates every
+  // second tick. Each session's PlayerStates lists the other players
+  // standing in the regions it subscribed to (Task 2).
   step(): void {
     this.ticks = (this.ticks + 1) >>> 0; // u32 on the wire
     const now = this.now();
@@ -421,23 +577,41 @@ export class WorldRuntime {
       this.save(this.recordOf(player));
     }
     this.batch.flush(now);
+    for (const player of this.players.values()) this.sendSnapshots(player);
 
     if (this.ticks % TICKS_PER_STATES !== 0 || this.players.size === 0) return;
-    const entries: PlayerState[] = [];
-    for (const { playerId, motion } of this.players.values()) {
-      entries.push({
-        playerId,
-        flags: motion.flags,
-        x: motion.x,
-        y: motion.y,
-        z: motion.z,
-        yaw: motion.yaw,
+    const states: { sessionId: number; region: number; entry: PlayerState }[] =
+      [];
+    for (const { sessionId, playerId, motion } of this.players.values()) {
+      states.push({
+        sessionId,
+        region: regionOfCell({
+          x: Math.floor(motion.x / UNIT),
+          z: Math.floor(motion.z / UNIT),
+        }),
+        entry: {
+          playerId,
+          flags: motion.flags,
+          x: motion.x,
+          y: motion.y,
+          z: motion.z,
+          yaw: motion.yaw,
+        },
       });
     }
-    this.send(
-      [...this.players.keys()],
-      encodeMessage({ type: "PlayerStates", tick: this.ticks, entries }),
-    );
+    for (const sessionId of this.players.keys()) {
+      const entries = states
+        .filter(
+          (state) =>
+            state.sessionId !== sessionId &&
+            this.regions.wants(sessionId, state.region),
+        )
+        .map((state) => state.entry);
+      this.send(
+        [sessionId],
+        encodeMessage({ type: "PlayerStates", tick: this.ticks, entries }),
+      );
+    }
   }
 
   // what the world's metadata records on unload: now while players are in
@@ -463,7 +637,13 @@ export class WorldRuntime {
     requestId: number,
     code: Extract<
       ReasonCode,
-      "ok" | "move.cancelled" | "marker.limit" | "marker.notFound"
+      | "ok"
+      | "move.cancelled"
+      | "marker.limit"
+      | "marker.notFound"
+      | "permission.denied"
+      | "build.occupied"
+      | "build.notFound"
     >,
   ): void {
     this.send([sessionId], encodeMessage({ type: "Result", requestId, code }));
@@ -514,6 +694,39 @@ export class WorldRuntime {
     this.batch.mark(
       `progress\n${teamId}`,
       () => this.saveProgress(this.teams.progressRecord(teamId)),
+      this.now(),
+    );
+  }
+
+  // the region's waiting snapshots, paced (Regions.drain)
+  private sendSnapshots(player: Player): void {
+    this.regions.drain(player.sessionId, (key) => {
+      let bytes = 0;
+      for (const message of this.entities.snapshot(key)) {
+        const frame = encodeMessage(message);
+        bytes += frame.length; // before send hands the buffer on
+        this.send([player.sessionId], frame);
+      }
+      return bytes;
+    });
+  }
+
+  // a change of a region to the sessions that have its snapshot
+  private tellRegion(key: number, message: Message): void {
+    const sessions = this.regions.listenersOf(key);
+    if (sessions.length > 0) this.send(sessions, encodeMessage(message));
+  }
+
+  // an entity's record, written with the batch: stored, or deleted once
+  // it is gone
+  private markEntity(entityId: number): void {
+    this.batch.mark(
+      `entity\n${entityId}`,
+      () => {
+        const record = this.entities.record(entityId);
+        if (record !== null) this.saveEntity(record);
+        else this.deleteEntity(this.worldId, entityId);
+      },
       this.now(),
     );
   }

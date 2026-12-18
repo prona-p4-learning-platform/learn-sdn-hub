@@ -1,5 +1,6 @@
 import type {
   BuildingLimits,
+  EntityConfig,
   ItemsOnDeath,
   TeamRole,
   UserSettings,
@@ -115,6 +116,36 @@ export interface TeamProgressRecord {
   obtained: string[];
 }
 
+// a placed entity (automata_entities, #36, #167; Stage 3 Task 2), keyed by
+// world and entity id, indexed by region; kind and shape are checked when
+// read, so a later catalogue can still read what an older one wrote
+export interface EntityRecord {
+  worldId: string;
+  entityId: number; // u32, per world
+  region: number; // regionKey of its cell (grid/cells.ts)
+  kind: string; // a catalogue id (BUILDING_IDS)
+  x: number; // the cell: the footprint's lowest corner after rotation
+  y: number;
+  z: number;
+  rotation: number; // 0-3
+  height: number; // cells
+  teamId: number; // the team it was built for (#86)
+  builder: string; // platform user id (#36, #179); never leaves the server
+  config: EntityConfig;
+  placedAt: Date;
+}
+
+// a change to a generated object (automata_world_objects; Stage 3 Task 2):
+// keyed by world and object id, indexed by region. Harvested objects stay
+// gone (#20); Task 6 adds saplings, piles and crates.
+export interface WorldObjectRecord {
+  worldId: string;
+  objectId: string; // gen/objects.ts: <kind>:<rx>:<rz>:<i>
+  region: number; // regionKey of its generation region
+  state: "harvested";
+  changedAt: Date;
+}
+
 export interface Store {
   getWorld(worldId: string): Promise<WorldRecord | null>;
   // rejects a worldId that exists
@@ -122,7 +153,8 @@ export interface Store {
   // fields given as undefined stay; an unknown world is ignored
   updateWorld(worldId: string, changes: WorldChanges): Promise<void>;
   // deletes the world for good, with its players, teams and their
-  // progress (the purge, #44); an unknown world is ignored
+  // progress, entities and changed objects (the purge, #44); an unknown
+  // world is ignored
   removeWorld(worldId: string): Promise<void>;
 
   // worlds the user is a member of, deleted ones included
@@ -154,6 +186,16 @@ export interface Store {
   putTeam(team: TeamRecord): Promise<void>;
   progressOfWorld(worldId: string): Promise<TeamProgressRecord[]>;
   putTeamProgress(progress: TeamProgressRecord): Promise<void>;
+
+  // a world's entities and changed objects, read when the world loads
+  // (Stage 3 Task 2); written by the world's worker (#175), inserted or
+  // replaced by world and entity or object id
+  entitiesOfWorld(worldId: string): Promise<EntityRecord[]>;
+  putEntity(entity: EntityRecord): Promise<void>;
+  removeEntity(worldId: string, entityId: number): Promise<void>;
+  worldObjectsOfWorld(worldId: string): Promise<WorldObjectRecord[]>;
+  putWorldObject(object: WorldObjectRecord): Promise<void>;
+  removeWorldObject(worldId: string, objectId: string): Promise<void>;
 
   close(): Promise<void>;
 }

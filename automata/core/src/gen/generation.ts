@@ -835,8 +835,9 @@ export class Generation {
 
   // --- colliders (#205) ----------------------------------------------------
 
-  // the colliders of objects and ruins that overlap a box of metres
-  collidersIn(box: Box): Collider[] {
+  // the colliders of objects and ruins that overlap a box of metres,
+  // without the objects removed says are gone (harvested, #205)
+  collidersIn(box: Box, removed?: (objectId: string) => boolean): Collider[] {
     const reach = this.params.wreckSize + 2; // the largest footprint
     const out: Collider[] = [];
     const overlaps = (c: Collider) => {
@@ -861,6 +862,7 @@ export class Generation {
         rz++
       ) {
         for (const o of this.objectsIn(rx, rz)) {
+          if (removed?.(o.id)) continue;
           for (const c of objectColliders(o)) if (overlaps(c)) out.push(c);
         }
         for (const r of this.ruinsIn(rx, rz)) {

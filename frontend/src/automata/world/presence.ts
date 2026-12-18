@@ -1,9 +1,11 @@
 // The other players in the world (Stage 1 presence): who they are, from
 // Welcome, PlayerJoined and PlayerLeft, and where, from PlayerStates at
-// 10 Hz. PlayerStates lists every player, the receiver included; the own
-// playerId from Welcome is skipped (2026-12-02 Task 5 entry). Positions are
-// drawn INTERPOLATION_DELAY_MS in the past, between the two states around
-// that time, so 10 Hz looks smooth.
+// 10 Hz. From Stage 3 Task 2 on, PlayerStates list only the other players
+// in the regions this client subscribed to; a player left out is no longer
+// drawn (nor their name label) until a state lists them again. The own
+// playerId from Welcome is skipped. Positions are drawn
+// INTERPOLATION_DELAY_MS in the past, between the two states around that
+// time, so 10 Hz looks smooth.
 //
 // Wire conventions (proposed in the 2026-12-03 Task 7 entry): y is up, x
 // east, z south (north is -z); a position is the player's feet in 1/256 m;
@@ -125,14 +127,21 @@ export class Presence {
       case "PlayerLeft":
         this.players.delete(message.playerId);
         return;
-      case "PlayerStates":
+      case "PlayerStates": {
+        const listed = new Set<number>();
         for (const state of message.entries) {
           const player = this.players.get(state.playerId);
           if (!player) continue; // the own player never joins (PlayerJoined)
+          listed.add(state.playerId);
           player.poses.push(poseOf(state, now));
           if (player.poses.length > KEPT_STATES) player.poses.shift();
         }
+        // out of the subscribed regions: not drawn until listed again
+        for (const player of this.players.values()) {
+          if (!listed.has(player.playerId)) player.poses = [];
+        }
         return;
+      }
     }
   }
 

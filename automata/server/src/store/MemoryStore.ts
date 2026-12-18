@@ -1,4 +1,5 @@
 import {
+  type EntityRecord,
   type PlayerRecord,
   type ProfileChanges,
   type ProfileRecord,
@@ -6,6 +7,7 @@ import {
   type TeamProgressRecord,
   type TeamRecord,
   type WorldChanges,
+  type WorldObjectRecord,
   type WorldRecord,
   definedChanges,
 } from "./Store";
@@ -19,6 +21,8 @@ export class MemoryStore implements Store {
   private readonly players = new Map<string, PlayerRecord>(); // by playerKey
   private readonly teams = new Map<string, TeamRecord>(); // by teamKey
   private readonly progress = new Map<string, TeamProgressRecord>(); // by teamKey
+  private readonly entities = new Map<string, EntityRecord>(); // by worldId and entityId
+  private readonly objects = new Map<string, WorldObjectRecord>(); // by worldId and objectId
 
   getWorld(worldId: string): Promise<WorldRecord | null> {
     const world = this.worlds.get(worldId);
@@ -43,7 +47,13 @@ export class MemoryStore implements Store {
 
   removeWorld(worldId: string): Promise<void> {
     this.worlds.delete(worldId);
-    for (const records of [this.players, this.teams, this.progress]) {
+    for (const records of [
+      this.players,
+      this.teams,
+      this.progress,
+      this.entities,
+      this.objects,
+    ]) {
       for (const [key, record] of records) {
         if (record.worldId === worldId) records.delete(key);
       }
@@ -135,6 +145,40 @@ export class MemoryStore implements Store {
 
   putTeamProgress(progress: TeamProgressRecord): Promise<void> {
     this.progress.set(teamKey(progress), structuredClone(progress));
+    return Promise.resolve();
+  }
+
+  entitiesOfWorld(worldId: string): Promise<EntityRecord[]> {
+    return Promise.resolve(ofWorld(this.entities, worldId));
+  }
+
+  putEntity(entity: EntityRecord): Promise<void> {
+    this.entities.set(
+      `${entity.worldId}\n${entity.entityId}`,
+      structuredClone(entity),
+    );
+    return Promise.resolve();
+  }
+
+  removeEntity(worldId: string, entityId: number): Promise<void> {
+    this.entities.delete(`${worldId}\n${entityId}`);
+    return Promise.resolve();
+  }
+
+  worldObjectsOfWorld(worldId: string): Promise<WorldObjectRecord[]> {
+    return Promise.resolve(ofWorld(this.objects, worldId));
+  }
+
+  putWorldObject(object: WorldObjectRecord): Promise<void> {
+    this.objects.set(
+      `${object.worldId}\n${object.objectId}`,
+      structuredClone(object),
+    );
+    return Promise.resolve();
+  }
+
+  removeWorldObject(worldId: string, objectId: string): Promise<void> {
+    this.objects.delete(`${worldId}\n${objectId}`);
     return Promise.resolve();
   }
 

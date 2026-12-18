@@ -9,6 +9,7 @@ import {
   type Welcome,
   encodeMessage,
   createTerrain,
+  regionsWithin,
 } from "@learn-sdn-hub/automata-core";
 
 import type { LobbyLimits } from "../../src/config";
@@ -198,6 +199,19 @@ const terrain = createTerrain(
 
 // a step of 0.4 m east of a pose, on the ground: short enough for the
 // speed budget right after the Welcome
+// subscribes a peer to the regions around where it entered (Stage 3 Task
+// 2), so its PlayerStates list the players there
+function subscribe(peer: Peer, welcome: Welcome): void {
+  peer.send(
+    encodeMessage({
+      type: "SubscribeRegions",
+      regions: regionsWithin(welcome.x / 256, welcome.z / 256, 64).map(
+        ([rx, rz]) => ({ rx, rz }),
+      ),
+    }),
+  );
+}
+
 function stepFrom(pose: { x: number; y: number; z: number }) {
   const x = pose.x + 102;
   const y = terrain.findGround(x, pose.y + 8 * 256, pose.z);
@@ -324,6 +338,7 @@ describe("worlds", () => {
     const bob = await lobby("bob");
     const aliceWelcome = await enter(alice, "w1");
     const bobWelcome = await enter(bob, "w1");
+    subscribe(bob, bobWelcome);
     expect(bobWelcome.playerId).not.toBe(aliceWelcome.playerId);
 
     expect(await bob.nextOf("PlayerJoined")).toEqual({
@@ -356,12 +371,15 @@ describe("worlds", () => {
     const alice = await lobby("alice");
     const bob = await lobby("bob");
     const carol = await lobby("carol");
-    await enter(alice, "w1");
+    const aliceWelcome = await enter(alice, "w1");
     await enter(bob, "w1");
     const carolWelcome = await enter(carol, "w2");
+    subscribe(alice, aliceWelcome);
+    subscribe(carol, carolWelcome);
 
     for (let i = 0; i < 3; i++) await carol.nextOf("PlayerStates");
-    await statesWhere(alice, (s) => s.entries.length === 2);
+    // bob, from her own world
+    await statesWhere(alice, (s) => s.entries.length === 1);
 
     // after Hello, Result, Welcome, her inventory, map markers and
     // explored tiles
@@ -369,22 +387,17 @@ describe("worlds", () => {
     expect(inventory.type).toBe("InventoryView");
     expect(markers).toEqual({ type: "MapMarkers", markers: [] });
     expect(explored.type).toBe("ExploredTiles");
-    const seen = carol.messages().slice(6);
+    // then her regions' snapshots and PlayerStates without anyone else
+    const seen = carol
+      .messages()
+      .slice(6)
+      .filter((message) => message.type !== "RegionSnapshot");
     expect(seen.length).toBeGreaterThanOrEqual(3);
     for (const message of seen) {
       expect(message).toEqual({
         type: "PlayerStates",
         tick: expect.any(Number) as number,
-        entries: [
-          {
-            playerId: carolWelcome.playerId,
-            flags: 0,
-            x: carolWelcome.x,
-            y: carolWelcome.y,
-            z: carolWelcome.z,
-            yaw: carolWelcome.yaw,
-          },
-        ],
+        entries: [],
       });
     }
   });

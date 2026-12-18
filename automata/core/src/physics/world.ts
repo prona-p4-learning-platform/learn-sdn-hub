@@ -1,6 +1,7 @@
 // What movement collides with (#104, #205, spec section 11): the density
-// field and the colliders of generated objects and ruins, and how deep the
-// water is. Positions are integers in 1/256 m (the wire's unit); densities
+// field, the colliders of generated objects and ruins that still stand,
+// those of placed buildings (an overlay, grid/entities.ts), and how deep
+// the water is. Positions are integers in 1/256 m (the wire's unit); densities
 // Q16.16 metres. The client's prediction and the server's check use this
 // same code, so they agree.
 
@@ -27,18 +28,28 @@ export interface DensitySourceLike {
     nz: number,
   ): Int32Array;
   waterDepthQ(x: number, z: number): number;
+  // without the objects removed says are gone (harvested, #205)
+  collidersIn(box: Box, removed?: (objectId: string) => boolean): Collider[];
+}
+
+// what changed in the generated world: harvested objects stop colliding,
+// placed buildings collide (#104, #205); grid/entities.ts's EntitySet
+export interface WorldOverlay {
+  harvested(objectId: string): boolean;
   collidersIn(box: Box): Collider[];
 }
 
 const BLOCK = 16; // lattice points per cached block edge
 const SAMPLES = BLOCK + 1; // one more, for interpolation across the edge
 const COLLIDER_REGION = 16; // metres per cached collider cell
+const COLLIDER_MARGIN = 2; // metres a cell's query reaches beyond it
 
 export class PhysicsWorld {
   private readonly blocks = new Map<number, Int32Array>();
   private lastKey = Number.NaN;
   private lastBlock: Int32Array | null = null;
   private readonly colliders = new Map<string, Collider[]>();
+  private overlay: WorldOverlay | null = null;
 
   constructor(
     readonly source: DensitySourceLike,
@@ -119,6 +130,32 @@ export class PhysicsWorld {
     return fy === 0 ? below : lerp(below, level(1), fy);
   }
 
+  // buildings and harvested objects from now on (EntitySet.attach)
+  setOverlay(overlay: WorldOverlay | null): void {
+    this.overlay = overlay;
+    this.colliders.clear();
+  }
+
+  // forgets the cached colliders of every 16 m cell whose query reaches
+  // into a box of metres, after a change there
+  invalidate(minX: number, minZ: number, maxX: number, maxZ: number): void {
+    // a cell's query reaches 2 m beyond it (collidersNear)
+    const reach = COLLIDER_MARGIN;
+    for (
+      let cx = floorDiv(minX - reach, COLLIDER_REGION);
+      cx <= floorDiv(maxX + reach, COLLIDER_REGION);
+      cx++
+    ) {
+      for (
+        let cz = floorDiv(minZ - reach, COLLIDER_REGION);
+        cz <= floorDiv(maxZ + reach, COLLIDER_REGION);
+        cz++
+      ) {
+        this.colliders.delete(`${cx},${cz}`);
+      }
+    }
+  }
+
   // the colliders around a position, cached per 16 m cell
   collidersNear(px: number, pz: number): Collider[] {
     const cx = floorDiv(floorDiv(px, UNIT), COLLIDER_REGION);
@@ -127,14 +164,22 @@ export class PhysicsWorld {
     let found = this.colliders.get(key);
     if (found === undefined) {
       if (this.colliders.size >= this.capacity) this.colliders.clear();
-      found = this.source.collidersIn({
-        minX: cx * COLLIDER_REGION - 2,
+      const box = {
+        minX: cx * COLLIDER_REGION - COLLIDER_MARGIN,
         minY: -1000,
-        minZ: cz * COLLIDER_REGION - 2,
-        maxX: (cx + 1) * COLLIDER_REGION + 2,
+        minZ: cz * COLLIDER_REGION - COLLIDER_MARGIN,
+        maxX: (cx + 1) * COLLIDER_REGION + COLLIDER_MARGIN,
         maxY: 1000,
-        maxZ: (cz + 1) * COLLIDER_REGION + 2,
-      });
+        maxZ: (cz + 1) * COLLIDER_REGION + COLLIDER_MARGIN,
+      };
+      const { overlay } = this;
+      found =
+        overlay === null
+          ? this.source.collidersIn(box)
+          : [
+              ...this.source.collidersIn(box, (id) => overlay.harvested(id)),
+              ...overlay.collidersIn(box),
+            ];
       this.colliders.set(key, found);
     }
     return found;

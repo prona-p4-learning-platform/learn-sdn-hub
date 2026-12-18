@@ -84,6 +84,8 @@ const reasons: ReasonTexts = {
     "That slot holds something else, or has no room left.",
   "reason.inventory.suitOnly": "Only a suit goes into the suit slot.",
   "reason.inventory.full": "Your inventory is full.",
+  "reason.build.occupied": "Something is already built there.",
+  "reason.build.notFound": "That is no longer there.",
 };
 
 // the catalogue's items (#173), the tier 0-1 subset of Stage 3

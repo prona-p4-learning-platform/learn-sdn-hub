@@ -161,12 +161,35 @@ const examples: ControlMessage[] = [
     item: "copperSheet",
     count: 4000,
   },
+  {
+    type: "Build",
+    requestId: 40,
+    op: "devPlace",
+    kind: "foundation",
+    x: -12,
+    y: -160,
+    z: 64,
+    rotation: 3,
+  },
+  {
+    type: "Build",
+    requestId: 41,
+    op: "devPlace",
+    kind: "verticalBelt",
+    x: 0,
+    y: 4,
+    z: 0,
+    rotation: 0,
+    height: 16,
+  },
+  { type: "Build", requestId: 42, op: "devRemove", entityId: 0xffff_ffff },
 ];
 
 // optional top-level fields; every other field is required
 const optional: Partial<Record<ControlType, string[]>> = {
   Result: ["data"],
   ListMembers: ["offset"],
+  Build: ["height"], // devPlace: the shape's own height
 };
 
 type Payload = Record<string, unknown>;
@@ -691,5 +714,52 @@ describe("inventory messages (Stage 3 Task 1)", () => {
     const view: Message = { type: "InventoryView", selected: 0, slots: [] };
     expect(isServerMessage(view)).toBe(true);
     expect(isClientMessage(view)).toBe(false);
+  });
+});
+
+describe("build messages (Stage 3 Task 2)", () => {
+  const place = {
+    requestId: 1,
+    op: "devPlace",
+    kind: "furnace",
+    x: 0,
+    y: 0,
+    z: 0,
+    rotation: 0,
+  };
+
+  it("takes a building, a cell in the grid, a rotation and a valid height", () => {
+    expect(check("Build", place)).toEqual({ type: "Build", ...place });
+    expect(check("Build", { ...place, kind: "toString" })).toBeNull();
+    expect(check("Build", { ...place, kind: "belt" })).toBeNull();
+    expect(check("Build", { ...place, rotation: 4 })).toBeNull();
+    expect(check("Build", { ...place, rotation: 1.5 })).toBeNull();
+    expect(check("Build", { ...place, y: 192 })).toBeNull();
+    expect(check("Build", { ...place, y: -161 })).toBeNull();
+    expect(check("Build", { ...place, x: 2 ** 21 })).toBeNull();
+    // a fixed piece only at its own height, adjustable ones in their range
+    expect(check("Build", { ...place, height: 2 })).not.toBeNull();
+    expect(check("Build", { ...place, height: 3 })).toBeNull();
+    const support = { ...place, kind: "woodenSupport" };
+    expect(check("Build", { ...support, height: 8 })).not.toBeNull();
+    expect(check("Build", { ...support, height: 9 })).toBeNull();
+    expect(check("Build", { ...support, height: "8" })).toBeNull();
+  });
+
+  it("removes by entity id, and knows only its ops", () => {
+    expect(
+      check("Build", { requestId: 1, op: "devRemove", entityId: 9 }),
+    ).toEqual({ type: "Build", requestId: 1, op: "devRemove", entityId: 9 });
+    expect(
+      check("Build", { requestId: 1, op: "devRemove", entityId: 0 }),
+    ).toBeNull();
+    expect(check("Build", { ...place, op: "place" })).toBeNull();
+  });
+
+  it("is a client request on tag 0x37", () => {
+    const request = { type: "Build", ...place };
+    expect(isClientMessage(request as ControlMessage)).toBe(true);
+    expect(isServerMessage(request as ControlMessage)).toBe(false);
+    expect(Tag.Build).toBe(0x37);
   });
 });

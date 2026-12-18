@@ -40,6 +40,8 @@ export const REASON_CODES = [
   "inventory.occupied", // Inventory: another item, or no room, in the slot to split onto
   "inventory.suitOnly", // Inventory: only a suit goes into the suit slot (#145)
   "inventory.full", // nothing fits into the inventory (give; Task 3: picking up)
+  "build.occupied", // Build: a cell of the footprint is taken (Task 4: also players and terrain)
+  "build.notFound", // Build: no entity with this id
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

@@ -8,6 +8,7 @@ import {
   decodeExplored,
   decodeMessage,
   encodeExplored,
+  regionsWithin,
 } from "@learn-sdn-hub/automata-core";
 
 import type { PlayerRecord } from "../../src/store/players";
@@ -73,6 +74,18 @@ function move(
     ...at,
     ...extra,
   };
+}
+
+// subscribes a session to the regions around the spawn (Task 2), so its
+// PlayerStates list the players there
+function subscribeAtSpawn(sessionId: number): void {
+  runtime.subscribe(sessionId, {
+    type: "SubscribeRegions",
+    regions: regionsWithin(spawn.x / M, spawn.z / M, 64).map(([rx, rz]) => ({
+      rx,
+      rz,
+    })),
+  });
 }
 
 function record(at: { x: number; y: number; z: number }): PlayerRecord {
@@ -193,9 +206,11 @@ describe("joining", () => {
 });
 
 describe("ticks", () => {
-  it("sends PlayerStates to everyone on every second tick", () => {
+  it("sends each player the others in its regions on every second tick", () => {
     runtime.join(11, alice, null);
     runtime.join(12, bob, null);
+    subscribeAtSpawn(11);
+    subscribeAtSpawn(12);
     sent = [];
 
     runtime.step();
@@ -204,14 +219,19 @@ describe("ticks", () => {
     runtime.step();
     expect(sent).toEqual([
       {
-        to: [11, 12],
+        to: [11],
         message: {
           type: "PlayerStates",
           tick: 2,
-          entries: [
-            { playerId: 1, flags: 0, ...spawn },
-            { playerId: 2, flags: 0, ...spawn },
-          ],
+          entries: [{ playerId: 2, flags: 0, ...spawn }],
+        },
+      },
+      {
+        to: [12],
+        message: {
+          type: "PlayerStates",
+          tick: 2,
+          entries: [{ playerId: 1, flags: 0, ...spawn }],
         },
       },
     ]);
@@ -223,9 +243,9 @@ describe("ticks", () => {
     runtime.step();
     runtime.step();
 
-    const [states] = ofType("PlayerStates");
-    expect(states.message.entries).toEqual([
-      { playerId: 1, flags: 0, ...spawn },
+    expect(sent.filter((s) => s.to.includes(99))).toEqual([]);
+    expect(runtime.playerRecords()).toEqual([
+      expect.objectContaining({ userId: "alice", ...spawn }),
     ]);
   });
 
@@ -261,6 +281,7 @@ describe("the movement check (spec section 11)", () => {
   it("reports an accepted move, crouched, in the next PlayerStates", () => {
     runtime.join(11, alice, null);
     runtime.join(12, bob, null);
+    subscribeAtSpawn(11);
     const step = groundAt(spawn.x + M, spawn.z);
     clock += 250;
     runtime.move(12, move(1, step, { yaw: 16384, flags: 1 }));
@@ -315,9 +336,7 @@ describe("the movement check (spec section 11)", () => {
     runtime.step();
     runtime.step();
     expect(ofType("PositionCorrection")).toEqual([]);
-    expect(ofType("PlayerStates")[0].message.entries[0]).toEqual(
-      expect.objectContaining(step),
-    );
+    expect(runtime.playerRecords()[0]).toEqual(expect.objectContaining(step));
   });
 
   it("lets platform admins fly and corrects anyone else (#212)", () => {

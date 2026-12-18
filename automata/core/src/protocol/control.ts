@@ -6,6 +6,15 @@
 // for ListWorlds, a WorldList) carrying the same requestId.
 
 import { MAX_STACK, type ItemId, isItemId } from "../catalog/items";
+import { type BuildingId, isBuildingId } from "../catalog/shapes";
+import {
+  GRID_MAX_Y,
+  GRID_MIN_Y,
+  type Rotation,
+  isRotation,
+  isValidHeight,
+} from "../grid/cells";
+import { MAX_GRID_COORDINATE } from "../grid/entities";
 import { HOTBAR_SLOTS, INVENTORY_SLOTS, SUIT_SLOT } from "../items/inventory";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import {
@@ -325,6 +334,31 @@ export type InventoryRequest = {
   requestId: number;
 } & InventoryOp;
 
+// Build (Stage 3 Task 2 on): one request per subject with an op. Until
+// Task 4 brings placing with costs and rules, platform admins place and
+// remove entities directly, only with AUTOMATA_DEV_COMMANDS (#227):
+// - devPlace: a building at a cell (the footprint's lowest corner after
+//   rotation, grid/cells.ts) for the caller's team, height for pieces of
+//   adjustable height (the shape's own if left out); Result data
+//   { entityId }, or build.occupied
+// - devRemove: any entity by id; ok or build.notFound
+export type BuildOp =
+  | {
+      op: "devPlace";
+      kind: BuildingId;
+      x: number;
+      y: number;
+      z: number;
+      rotation: Rotation;
+      height?: number;
+    }
+  | { op: "devRemove"; entityId: number };
+
+export type BuildRequest = {
+  type: "Build";
+  requestId: number;
+} & BuildOp;
+
 export type ControlMessage =
   | Hello
   | Notice
@@ -356,7 +390,8 @@ export type ControlMessage =
   | AddMapMarker
   | RemoveMapMarker
   | MapMarkers
-  | InventoryRequest;
+  | InventoryRequest
+  | BuildRequest;
 
 export type ControlType = ControlMessage["type"];
 
@@ -482,6 +517,38 @@ function inventoryOp(value: Record<string, unknown>): InventoryOp | null {
     case "give":
       return isItemId(value.item) && isInteger(value.count, 1, MAX_GIVE_COUNT)
         ? { op: "give", item: value.item, count: value.count }
+        : null;
+    default:
+      return null;
+  }
+}
+
+const isGridCoordinate = (value: unknown): value is number =>
+  isInteger(value, -MAX_GRID_COORDINATE, MAX_GRID_COORDINATE);
+
+function buildOp(value: Record<string, unknown>): BuildOp | null {
+  switch (value.op) {
+    case "devPlace": {
+      const { kind, x, y, z, rotation, height } = value;
+      if (
+        typeof kind !== "string" ||
+        !isBuildingId(kind) ||
+        !isGridCoordinate(x) ||
+        !isInteger(y, GRID_MIN_Y, GRID_MAX_Y - 1) ||
+        !isGridCoordinate(z) ||
+        !isRotation(rotation) ||
+        (height !== undefined &&
+          (!isInteger(height, 1, U16_MAX) || !isValidHeight(kind, height)))
+      ) {
+        return null;
+      }
+      return height === undefined
+        ? { op: "devPlace", kind, x, y, z, rotation }
+        : { op: "devPlace", kind, x, y, z, rotation, height };
+    }
+    case "devRemove":
+      return isInteger(value.entityId, 1, U32_MAX)
+        ? { op: "devRemove", entityId: value.entityId }
         : null;
     default:
       return null;
@@ -766,6 +833,12 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
     if (!isRecord(value) || !isRequestId(value.requestId)) return null;
     const op = inventoryOp(value);
     return op ? { type: "Inventory", requestId: value.requestId, ...op } : null;
+  },
+
+  Build: (value) => {
+    if (!isRecord(value) || !isRequestId(value.requestId)) return null;
+    const op = buildOp(value);
+    return op ? { type: "Build", requestId: value.requestId, ...op } : null;
   },
 };
 

@@ -1,6 +1,12 @@
 import { DEFAULT_USER_SETTINGS } from "@learn-sdn-hub/automata-core";
 
-import type { Store, TeamRecord, WorldRecord } from "../src/store/Store";
+import type {
+  EntityRecord,
+  Store,
+  TeamRecord,
+  WorldObjectRecord,
+  WorldRecord,
+} from "../src/store/Store";
 import { CREATED_AT, member, worldRecord } from "./fixtures";
 
 // What every Store does, run against the memory store and the port store
@@ -397,6 +403,107 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
       ]);
     });
   });
+
+  describe("entities and changed objects (Stage 3 Task 2)", () => {
+    it("has none in a world it was not given", async () => {
+      expect(await store.entitiesOfWorld("w1")).toEqual([]);
+      expect(await store.worldObjectsOfWorld("w1")).toEqual([]);
+    });
+
+    it("returns a world's entities, replaces and removes them by id", async () => {
+      const furnace = entityRecord("w1", 1);
+      const support = {
+        ...entityRecord("w1", 2),
+        kind: "woodenSupport",
+        height: 6,
+        config: { note: "Höhe", list: [1, null, true] },
+      };
+      await store.putEntity(furnace);
+      await store.putEntity(support);
+      await store.putEntity(entityRecord("w2", 1));
+      expect(byEntityId(await store.entitiesOfWorld("w1"))).toEqual([
+        furnace,
+        support,
+      ]);
+
+      const turned = { ...furnace, rotation: 2, teamId: 4 };
+      await store.putEntity(turned);
+      await store.removeEntity("w1", 2);
+      await store.removeEntity("w1", 99);
+      expect(await store.entitiesOfWorld("w1")).toEqual([turned]);
+      expect(await store.entitiesOfWorld("w2")).toHaveLength(1);
+    });
+
+    it("keeps harvested objects by id, and removes them", async () => {
+      const tree = objectRecord("w1", "tree:0:-1:3");
+      const stone = objectRecord("w1", "stone:2:2:0");
+      await store.putWorldObject(tree);
+      await store.putWorldObject(stone);
+      await store.putWorldObject(tree);
+      await store.putWorldObject(objectRecord("w2", "tree:0:-1:3"));
+      const ids = (await store.worldObjectsOfWorld("w1"))
+        .map((o) => o.objectId)
+        .sort();
+      expect(ids).toEqual(["stone:2:2:0", "tree:0:-1:3"]);
+
+      await store.removeWorldObject("w1", "stone:2:2:0");
+      expect(await store.worldObjectsOfWorld("w1")).toEqual([tree]);
+    });
+
+    it("removes them with the world", async () => {
+      await store.putEntity(entityRecord("w1", 1));
+      await store.putWorldObject(objectRecord("w1", "tree:0:0:0"));
+      await store.putEntity(entityRecord("w2", 1));
+      await store.removeWorld("w1");
+      expect(await store.entitiesOfWorld("w1")).toEqual([]);
+      expect(await store.worldObjectsOfWorld("w1")).toEqual([]);
+      expect(await store.entitiesOfWorld("w2")).toHaveLength(1);
+    });
+
+    it("hands out copies", async () => {
+      const entity = entityRecord("w1", 1);
+      await store.putEntity(entity);
+      entity.config.changed = true;
+      const [stored] = await store.entitiesOfWorld("w1");
+      stored.x = 99;
+      stored.config.read = true;
+      expect(await store.entitiesOfWorld("w1")).toEqual([
+        entityRecord("w1", 1),
+      ]);
+    });
+  });
+}
+
+function entityRecord(worldId: string, entityId: number): EntityRecord {
+  return {
+    worldId,
+    entityId,
+    region: 2_147_450_879, // regionKey(-1, -1)
+    kind: "furnace",
+    x: -3,
+    y: 12,
+    z: -40,
+    rotation: 1,
+    height: 2,
+    teamId: 1,
+    builder: "alice",
+    config: {},
+    placedAt: CREATED_AT,
+  };
+}
+
+function objectRecord(worldId: string, objectId: string): WorldObjectRecord {
+  return {
+    worldId,
+    objectId,
+    region: 2_147_516_415, // regionKey(0, -1)
+    state: "harvested",
+    changedAt: CREATED_AT,
+  };
+}
+
+function byEntityId(entities: EntityRecord[]): EntityRecord[] {
+  return [...entities].sort((a, b) => a.entityId - b.entityId);
 }
 
 function soloTeam(worldId: string, teamId: number, userId: string): TeamRecord {

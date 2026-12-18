@@ -1,0 +1,199 @@
+import {
+  type BuildingId,
+  type Entity,
+  type EntityConfig,
+  EntitySet,
+  type GridCell,
+  type PhysicsWorld,
+  type RegionSnapshot,
+  type Rotation,
+  BUILDING_SHAPES,
+  entityProblem,
+  entityRegion,
+  isBuildingId,
+  parseObjectId,
+  regionCoords,
+  regionKey,
+  splitRegionSnapshot,
+} from "@learn-sdn-hub/automata-core";
+
+import type { EntityRecord, WorldObjectRecord } from "../store/Store";
+
+// A loaded world's entities on the server (Stage 3 Task 2): every placed
+// entity with who built it and when (#36), the generated objects that were
+// harvested (#20, #205), their occupancy and colliders (core's EntitySet,
+// attached to the world's physics, so the movement check sees them), and
+// the records the store keeps of them. A world's entities load with the
+// world, not region by region: Stage 4's simulation ticks every machine of
+// a loaded world whether a player is near or not (spec section 13), so a
+// region could never unload while its world runs; regions are what
+// clients subscribe to and the store indexes (2026-12-18 Task 2 entry).
+
+export interface PlaceInput {
+  kind: BuildingId;
+  cell: GridCell;
+  rotation: Rotation;
+  height?: number; // the shape's own if left out
+  teamId: number;
+  builder: string; // platform user id (#36)
+  config?: EntityConfig;
+}
+
+interface Placed {
+  builder: string;
+  placedAt: Date;
+}
+
+// a stored record as an entity, or null if this catalogue cannot read it
+function fromRecord(record: EntityRecord): Entity | null {
+  if (!isBuildingId(record.kind)) return null;
+  const entity: Entity = {
+    entityId: record.entityId,
+    kind: record.kind,
+    cell: { x: record.x, y: record.y, z: record.z },
+    rotation: record.rotation as Rotation,
+    height: record.height,
+    teamId: record.teamId,
+    config: record.config,
+  };
+  return entityProblem(entity) === null ? entity : null;
+}
+
+export class Entities {
+  readonly set = new EntitySet();
+  private readonly placed = new Map<number, Placed>();
+  private readonly harvestedAt = new Map<string, Date>();
+  private nextId = 1;
+
+  // loads the stored records; unreadable or overlapping ones are left out
+  // (and left in the store, for a later catalogue), counted in skipped
+  readonly skipped: number;
+
+  constructor(
+    private readonly worldId: string,
+    physics: PhysicsWorld,
+    entities: readonly EntityRecord[] = [],
+    objects: readonly WorldObjectRecord[] = [],
+  ) {
+    this.set.attach(physics);
+    let skipped = 0;
+    for (const record of [...entities].sort(
+      (a, b) => a.entityId - b.entityId,
+    )) {
+      // ids are never given twice, also those of records left out
+      this.nextId = Math.max(this.nextId, record.entityId + 1);
+      const entity = fromRecord(record);
+      if (entity === null || !this.set.add(entity)) {
+        skipped++;
+        continue;
+      }
+      this.placed.set(entity.entityId, {
+        builder: record.builder,
+        placedAt: record.placedAt,
+      });
+    }
+    for (const record of objects) {
+      if (record.state === "harvested" && this.set.harvest(record.objectId)) {
+        this.harvestedAt.set(record.objectId, record.changedAt);
+      }
+    }
+    this.skipped = skipped;
+  }
+
+  get(entityId: number): Entity | undefined {
+    return this.set.get(entityId);
+  }
+
+  get size(): number {
+    return this.set.size;
+  }
+
+  // the new entity, or null if a cell is taken or no id is left
+  place(input: PlaceInput, now: Date): Entity | null {
+    if (this.nextId > 0xffff_ffff) return null;
+    const entity: Entity = {
+      entityId: this.nextId,
+      kind: input.kind,
+      cell: { ...input.cell },
+      rotation: input.rotation,
+      height: input.height ?? BUILDING_SHAPES[input.kind].size[2],
+      teamId: input.teamId,
+      config: input.config ?? {},
+    };
+    if (entityProblem(entity) !== null || !this.set.add(entity)) return null;
+    this.nextId++;
+    this.placed.set(entity.entityId, { builder: input.builder, placedAt: now });
+    return entity;
+  }
+
+  remove(entityId: number): Entity | null {
+    const entity = this.set.remove(entityId);
+    if (entity !== null) this.placed.delete(entityId);
+    return entity;
+  }
+
+  // the old entity, or null if there is none or the new one does not fit
+  replace(entity: Entity): Entity | null {
+    const old = this.set.get(entity.entityId);
+    if (old === undefined || entityProblem(entity) !== null) return null;
+    return this.set.replace(entity) ? old : null;
+  }
+
+  // false if already harvested or no generated object
+  harvest(objectId: string, now: Date): boolean {
+    if (!this.set.harvest(objectId)) return false;
+    this.harvestedAt.set(objectId, now);
+    return true;
+  }
+
+  // the region's snapshot, split under 64 KiB
+  snapshot(key: number): RegionSnapshot[] {
+    const [rx, rz] = regionCoords(key);
+    return splitRegionSnapshot(
+      rx,
+      rz,
+      this.set.inRegion(key),
+      this.set.harvestedIn(key),
+    );
+  }
+
+  // what the store keeps of an entity, or null once it is gone
+  record(entityId: number): EntityRecord | null {
+    const entity = this.set.get(entityId);
+    const placed = this.placed.get(entityId);
+    if (entity === undefined || placed === undefined) return null;
+    return {
+      worldId: this.worldId,
+      entityId,
+      region: entityRegion(entity),
+      kind: entity.kind,
+      x: entity.cell.x,
+      y: entity.cell.y,
+      z: entity.cell.z,
+      rotation: entity.rotation,
+      height: entity.height,
+      teamId: entity.teamId,
+      builder: placed.builder,
+      config: structuredClone(entity.config),
+      placedAt: placed.placedAt,
+    };
+  }
+
+  // who built an entity (#36), for the record and later the owner's view
+  builderOf(entityId: number): string | null {
+    return this.placed.get(entityId)?.builder ?? null;
+  }
+
+  objectRecord(objectId: string): WorldObjectRecord | null {
+    const parts = parseObjectId(objectId);
+    const changedAt = this.harvestedAt.get(objectId);
+    if (parts === null || changedAt === undefined) return null;
+    return {
+      worldId: this.worldId,
+      objectId,
+      region: regionKey(parts.rx, parts.rz),
+      state: "harvested",
+      changedAt,
+    };
+  }
+}

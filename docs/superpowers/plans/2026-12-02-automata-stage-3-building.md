@@ -72,13 +72,13 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 - Create: `frontend/src/automata/render/layers/EntityLayer.ts`, `frontend/src/automata/render/entityModels.ts` (placeholder boxes from the footprints, coloured by kind, until Task 11), `frontend/src/automata/world/entities.ts` (the client's entities and occupancy per region).
 - Modify: `frontend/src/automata/render/ChunkManager.ts` (subscribe as regions come into view), `frontend/src/automata/world/movement.ts` (prediction against buildings), `frontend/src/automata/render/layers/ObjectLayer.ts` (harvested objects hidden), `frontend/src/automata/ui/WorldView.tsx`.
 
-- [ ] **Step 1:** Failing core tests: footprint cells and ports for every building and rotation (against `shapes.ts`); occupancy add, remove and lookup across region borders; collision with a placed foundation (stand on it, bump into a wall, walk through a wire); a harvested tree no longer collides; snapshot encode/decode and splitting under 64 KiB for a full region.
-- [ ] **Step 2:** Failing server tests: an entity inserted through the runtime reaches subscribers of its region and nobody else; a subscription sends the snapshot first; unload and reload give the same entities and occupancy (integration); the movement check stops a player at a building; presence only within the subscribed regions.
-- [ ] **Step 3:** Failing frontend tests: the entity store applies snapshot, added, updated and removed in order; the entity layer draws one instance per entity; prediction collides with a placed entity.
-- [ ] **Step 4:** Implement, with a server test helper that places entities directly (building itself comes in Task 4).
-- [ ] **Step 5:** Browser check, two users, with entities placed by the helper behind the dev flag: both see them, walk on a foundation and bump into a wall without corrections; walking 1 km away and back unloads and reloads them; the other player's label disappears behind distant rock.
-- [ ] **Step 6:** Record the entity record, wire and subscription details in the decision log.
-- [ ] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): entities, region replication and the entity layer`
+- [x] **Step 1:** Failing core tests: footprint cells and ports for every building and rotation (against `shapes.ts`); occupancy add, remove and lookup across region borders; collision with a placed foundation (stand on it, bump into a wall, walk through a wire); a harvested tree no longer collides; snapshot encode/decode and splitting under 64 KiB for a full region.
+- [x] **Step 2:** Failing server tests: an entity inserted through the runtime reaches subscribers of its region and nobody else; a subscription sends the snapshot first; unload and reload give the same entities and occupancy (integration); the movement check stops a player at a building; presence only within the subscribed regions.
+- [x] **Step 3:** Failing frontend tests: the entity store applies snapshot, added, updated and removed in order; the entity layer draws one instance per entity; prediction collides with a placed entity.
+- [x] **Step 4:** Implement, with a server test helper that places entities directly (building itself comes in Task 4).
+- [x] **Step 5:** Browser check, two users, with entities placed by the helper behind the dev flag: both see them, walk on a foundation and bump into a wall without corrections; walking 1 km away and back unloads and reloads them; the other player's label disappears behind distant rock.
+- [x] **Step 6:** Record the entity record, wire and subscription details in the decision log.
+- [x] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): entities, region replication and the entity layer`
 
 ### Task 3: Gathering, harvested state, crafting and unlocks
 
