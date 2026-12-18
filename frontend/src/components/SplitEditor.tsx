@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import Editor from "@monaco-editor/react";
+import { Editor } from "./monaco";
 import ReactMarkdown from "react-markdown";
 import { NewAssignment } from "../typings/assignment/AssignmentType";
 import { Tabs, Tab, Box } from "@mui/material";
