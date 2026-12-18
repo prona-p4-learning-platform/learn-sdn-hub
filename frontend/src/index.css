@@ -19,7 +19,7 @@ code {
 /* mermaid */
 .myMarkdownContainer {
   overflow-y: scroll;
-  height: calc(100vh - 210px);
+  height: calc(100vh - 266px);
   width: calc(50vw - 20px);
 }
 
@@ -27,12 +27,12 @@ code {
 .myTerminalTab {
   overflow-y: auto;
   overflow-x: hidden;
-  height: calc(100vh - 130px);
+  height: calc(100vh - 186px);
   width: calc(50vw - 20px);
 }
 
 .myTerminalTabPanel {
-  height: calc(100vh - 180px);
+  height: calc(100vh - 236px);
 }
 
 .myTerminalTabFullscreenPanel {
@@ -81,7 +81,7 @@ code {
 /* monaco & editor classes */
 .myMonacoClass {
   width: calc(50vw - 20px);
-  height: calc(100vh - 130px);
+  height: calc(100vh - 186px);
   padding: 2px;
 }
 
