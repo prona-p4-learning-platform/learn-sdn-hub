@@ -1,14 +1,24 @@
 import {
+  BUILDING_IDS,
+  CRATE_KIND,
   ITEM_IDS,
   KEY_ACTIONS,
   PRESET_LABELS,
   REASON_CODES,
   SETTING_OPTIONS,
+  placeableBuildings,
 } from "@learn-sdn-hub/automata-core";
 import { describe, expect, it } from "vitest";
 
 import { en } from "../en";
-import { codeText, itemName, optionText, presetText, t } from "../t";
+import {
+  buildingName,
+  codeText,
+  itemName,
+  optionText,
+  presetText,
+  t,
+} from "../t";
 
 // every text the UI shows comes from the string table (#135, #173); a code
 // the server can send must never reach the player without a text
@@ -43,6 +53,15 @@ describe("string table", () => {
     );
     expect(missing).toEqual([]);
     expect(itemName("copperSheet")).toBe(en["item.copperSheet"]);
+  });
+
+  it("names every building the build menu lists, and the crate (Task 4)", () => {
+    const missing = [...placeableBuildings(BUILDING_IDS), CRATE_KIND].filter(
+      (kind) => !(en as Record<string, string>)[`building.${kind}`]?.trim(),
+    );
+    expect(missing).toEqual([]);
+    expect(buildingName("foundation")).toBe("Foundation");
+    expect(buildingName("engineLink")).toBe("engineLink");
   });
 
   it("names every key action of the settings", () => {

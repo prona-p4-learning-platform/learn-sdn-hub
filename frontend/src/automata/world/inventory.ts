@@ -8,6 +8,7 @@
 
 import {
   HOTBAR_SLOTS,
+  type Inventory,
   type InventoryView,
   SUIT_SLOT,
   type Stack,
@@ -35,6 +36,16 @@ export class InventoryState {
 
   hotbar(): (Stack | null)[] {
     return this.slots.slice(0, HOTBAR_SLOTS);
+  }
+
+  // a copy as core's rules count it (the build mode's cost and room)
+  toInventory(): Inventory {
+    return {
+      slots: this.slots
+        .slice(0, SUIT_SLOT)
+        .map((stack) => (stack ? { ...stack } : null)),
+      suit: this.slots[SUIT_SLOT] ? { ...this.slots[SUIT_SLOT] } : null,
+    };
   }
 
   receive(view: InventoryView): void {

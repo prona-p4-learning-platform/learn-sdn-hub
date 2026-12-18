@@ -3,6 +3,7 @@
 // string> and a choice here.
 
 import {
+  type BuildingId,
   type ItemId,
   type OptionSetting,
   type PresetLabel,
@@ -36,6 +37,13 @@ export function codeText(code: AnswerCode): string {
 
 export function itemName(item: ItemId): string {
   return t(`item.${item}`);
+}
+
+// a building's name; the kind's id for one the table does not have yet
+// (Stage 4 adds the rest of the catalogue)
+export function buildingName(kind: BuildingId): string {
+  const key = `building.${kind}`;
+  return key in table ? t(key as StringKey) : kind;
 }
 
 export function presetText(label: PresetLabel): string {

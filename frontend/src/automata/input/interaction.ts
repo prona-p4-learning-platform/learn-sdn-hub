@@ -7,7 +7,10 @@
 // when the aim leaves every target or the button is released. The shapes
 // are core's (rules/reach.ts), so what the client aims at within reach is
 // what the server reaches. Terrain does not hide a target yet: the reach is
-// short, and rock between the eyes and a target is rare.
+// short, and rock between the eyes and a target is rare. Task 4 adds E on a
+// dismantle crate, which takes its items, and the remove key (X), which
+// removes the building under the crosshair; the server decides whether the
+// player may (protection, #24).
 
 import {
   type Deposit,
@@ -23,6 +26,7 @@ import {
   type WorldObject,
   depositTarget,
   entityBox,
+  isCrate,
   isPickUpKind,
   objectTarget,
   regionKey,
@@ -110,7 +114,9 @@ export function rayBox(origin: Vec3, dir: Vec3, box: ReachBox): number | null {
 }
 
 // the nearest object, deposit or building the ray from the eyes (metres,
-// a unit direction) meets within reach; harvested objects are gone
+// a unit direction) meets within reach; harvested objects are gone. A
+// building the ray meets beats a deposit nearer along it: extractors and
+// dismantle crates stand inside a deposit's reach cylinder (Task 4).
 export function aimAt(
   eye: Vec3,
   dir: Vec3,
@@ -119,6 +125,7 @@ export function aimAt(
   reach: number = REACH,
 ): AimTarget | null {
   let best: AimTarget | null = null;
+  let building: AimTarget | null = null;
   const consider = (
     distance: number | null,
     make: (d: number) => AimTarget,
@@ -152,14 +159,18 @@ export function aimAt(
   // buildings belong to the region of their lowest corner
   for (const [rx, rz] of regionsWithin(eye[0], eye[2], reach + MAX_FOOTPRINT)) {
     for (const entity of entities.inRegion(regionKey(rx, rz))) {
-      consider(rayBox(eye, dir, entityBox(entity)), (distance) => ({
-        kind: "entity",
-        entity,
-        distance,
-      }));
+      const distance = rayBox(eye, dir, entityBox(entity));
+      if (distance === null || distance > reach) continue;
+      if (building === null || distance < building.distance) {
+        building = { kind: "entity", entity, distance };
+      }
     }
   }
-  return best;
+  // set in consider(), which the type checker does not follow
+  const found = best as AimTarget | null;
+  if (building === null) return found;
+  if (found === null || found.kind === "deposit") return building;
+  return building.distance < found.distance ? building : found;
 }
 
 // the id the held button gathers on: trees, formations and deposits
@@ -193,6 +204,11 @@ export class Interaction {
     private readonly onRefused: (code: AnswerCode) => void,
     // E on a workbench (the caller checks the team)
     private readonly onWorkbench: (entity: Entity) => void,
+    // E on a crate, and the remove key on any building (Task 4)
+    private readonly onEntity: {
+      take: (entity: Entity) => void;
+      remove: (entity: Entity) => void;
+    } = { take: () => {}, remove: () => {} },
   ) {}
 
   get aim(): AimTarget | null {
@@ -218,7 +234,15 @@ export class Interaction {
       this.request({ op: "pickUp", target: aim.object.id });
     } else if (aim.kind === "entity" && aim.entity.kind === "workbench") {
       this.onWorkbench(aim.entity);
+    } else if (aim.kind === "entity" && isCrate(aim.entity)) {
+      this.onEntity.take(aim.entity);
     }
+  }
+
+  // the remove key: the building under the crosshair, by default within
+  // reach; the world view aims within the build reach (24 m) instead
+  remove(aim: AimTarget | null = this.current): void {
+    if (aim?.kind === "entity") this.onEntity.remove(aim.entity);
   }
 
   // the gathering button went down

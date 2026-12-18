@@ -25,6 +25,9 @@ describe("user settings (#138, #211)", () => {
       "KeyM",
       "Tab",
       "KeyE",
+      "KeyQ",
+      "KeyR",
+      "KeyX",
     ]);
     expect(new Set(keys).size).toBe(keys.length);
   });
@@ -35,6 +38,18 @@ describe("user settings (#138, #211)", () => {
     expect(userSettings({ keys })?.keys.inventory).toBe("Tab");
     // a key bound before to another action keeps that action
     expect(userSettings({ keys: { ...keys, map: "Tab" } })).toBeNull();
+  });
+
+  it("reads settings saved before the build keys existed (Task 4)", () => {
+    const keys = { ...DEFAULT_USER_SETTINGS.keys } as Record<string, string>;
+    delete keys.buildMenu;
+    delete keys.rotate;
+    delete keys.remove;
+    expect(userSettings({ keys })?.keys).toMatchObject({
+      buildMenu: "KeyQ",
+      rotate: "KeyR",
+      remove: "KeyX",
+    });
   });
 
   it("holds sprint and crouch by default, with the minimap on", () => {

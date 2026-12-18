@@ -147,6 +147,28 @@ const items: ItemTexts = {
   "item.ice": "Ice",
 };
 
+// the buildings a player can place in Stage 3 (rules/costs.ts
+// placeableBuildings) and the dismantle crate; the rest of the catalogue
+// follows with Stage 4 (strings.test.ts checks the list)
+const buildings = {
+  "building.furnace": "Furnace",
+  "building.burnerExtractor": "Burner extractor",
+  "building.woodenSupport": "Wooden support",
+  "building.splitter": "Splitter",
+  "building.merger": "Merger",
+  "building.itemSink": "Item sink",
+  "building.woodenChest": "Wooden chest",
+  "building.workbench": "Workbench",
+  "building.foundation": "Foundation",
+  "building.ramp": "Ramp",
+  "building.wall": "Wall",
+  "building.roof": "Roof",
+  "building.stairs": "Stairs",
+  "building.railing": "Railing",
+  "building.lantern": "Lantern",
+  "building.dismantleCrate": "Dismantle crate",
+} as const;
+
 const presets: PresetTexts = {
   "preset.standard": "Standard",
   "preset.scarce": "Scarce",
@@ -380,12 +402,24 @@ const ui = {
   "world.aim.crudeOil": "Oil well",
   "world.aim.naturalGas": "Gas well",
   "world.aim.geothermalVent": "Geothermal vent",
-  "world.aim.workbench": "Workbench",
   "world.aim.pickUp": "{key}: pick up",
   "world.aim.chop": "Hold the left mouse button to chop",
   "world.aim.mine": "Hold the left mouse button to mine",
   "world.aim.craft": "{key}: craft",
   "world.aim.otherTeam": "Another team's",
+  "world.aim.remove": "{key}: remove",
+  "world.aim.take": "{key}: take the items",
+  "world.build.title": "Build",
+  "world.build.help":
+    "Choose a building, then aim where it should stand: left click places it, {rotate} turns it, right click stops building. Removing a building with {remove} gives back its whole cost.",
+  "world.build.cost": "{count} {item} ({held})",
+  "world.build.locked": "Locked until your team reaches tier {tier}.",
+  "world.build.cannotPay": "Not enough materials.",
+  "world.build.stop": "Stop building",
+  "world.build.placeHint":
+    "Left click: place · {rotate}: turn · right click: stop",
+  "world.build.aimHint": "Aim at the ground within 24 m.",
+  "world.build.lost": "{count} stones or branches will not fit and are lost.",
   "world.craft.title": "Crafting",
   "world.craft.hand": "By hand",
   "world.craft.workbench": "At the workbench",
@@ -421,6 +455,9 @@ const ui = {
   "settings.action.map": "Map",
   "settings.action.inventory": "Inventory",
   "settings.action.interact": "Pick up and use",
+  "settings.action.buildMenu": "Build menu",
+  "settings.action.rotate": "Turn the building",
+  "settings.action.remove": "Remove a building",
   "settings.rebind": "Change the key for {action}",
   "settings.pressKey": "Press a key for this action. Esc cancels.",
   "settings.keyInUse": "{key} is already used for {action}.",
@@ -450,6 +487,13 @@ const ui = {
   "labSheet.loadFailed": "The lab sheet could not be loaded.",
 } as const satisfies Record<string, string>;
 
-export const en = { ...reasons, ...presets, ...options, ...items, ...ui };
+export const en = {
+  ...reasons,
+  ...presets,
+  ...options,
+  ...items,
+  ...buildings,
+  ...ui,
+};
 
 export type StringKey = keyof typeof en;

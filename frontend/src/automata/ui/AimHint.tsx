@@ -1,7 +1,8 @@
 // What the crosshair points at (Stage 3 Task 3): the target's name and what
 // E or the held left button does with it, judged with core's gathering
 // rules for the item in hand and the team's tier, or why it would do
-// nothing (the server decides again).
+// nothing (the server decides again). Buildings (Task 4) show their name
+// and, for the own team's, the remove key; a dismantle crate shows E.
 
 import { useSyncExternalStore } from "react";
 import { Typography } from "@mui/material";
@@ -11,9 +12,10 @@ import {
   type ItemId,
   ObjectKind,
   gatherPlan,
+  isCrate,
 } from "@learn-sdn-hub/automata-core";
 
-import { codeText, itemName, t } from "../i18n/t";
+import { buildingName, codeText, itemName, t } from "../i18n/t";
 import type { AimTarget, Interaction } from "../input/interaction";
 import type { InventoryState } from "../world/inventory";
 import type { UnlockState } from "../world/unlocks";
@@ -38,6 +40,7 @@ function hintFor(
   tier: number,
   teamId: number,
   interactKey: string,
+  removeKey: string,
 ): Hint | null {
   const action = (plan: ReturnType<typeof gatherPlan>) =>
     typeof plan === "string"
@@ -82,15 +85,21 @@ function hintFor(
         ),
       };
     }
-    case "entity":
-      if (aim.entity.kind !== "workbench") return null;
-      return {
-        name: t("world.aim.workbench"),
-        action:
-          aim.entity.teamId === teamId
-            ? t("world.aim.craft", { key: interactKey })
-            : t("world.aim.otherTeam"),
-      };
+    case "entity": {
+      const entity = aim.entity;
+      const name = buildingName(entity.kind);
+      if (entity.teamId !== teamId) {
+        return { name, action: t("world.aim.otherTeam") };
+      }
+      if (isCrate(entity)) {
+        return { name, action: t("world.aim.take", { key: interactKey }) };
+      }
+      const actions = [t("world.aim.remove", { key: removeKey })];
+      if (entity.kind === "workbench") {
+        actions.unshift(t("world.aim.craft", { key: interactKey }));
+      }
+      return { name, action: actions.join(" · ") };
+    }
   }
 }
 
@@ -99,7 +108,8 @@ interface AimHintProps {
   inventory: InventoryState;
   unlocks: UnlockState;
   teamId: number;
-  interactKey: string; // the bound key's name
+  interactKey: string; // the bound keys' names
+  removeKey: string;
 }
 
 export default function AimHint({
@@ -108,6 +118,7 @@ export default function AimHint({
   unlocks,
   teamId,
   interactKey,
+  removeKey,
 }: AimHintProps): JSX.Element | null {
   useSyncExternalStore(
     (listener) => interaction.subscribe(listener),
@@ -121,7 +132,14 @@ export default function AimHint({
   const aim = interaction.aim;
   if (aim === null) return null;
   const held = inventory.stackAt(inventory.selected)?.item ?? null;
-  const hint = hintFor(aim, held, unlocks.unlocks.tier, teamId, interactKey);
+  const hint = hintFor(
+    aim,
+    held,
+    unlocks.unlocks.tier,
+    teamId,
+    interactKey,
+    removeKey,
+  );
   if (hint === null) return null;
   const shadow = { color: "common.white", textShadow: "0 0 3px black" };
   return (

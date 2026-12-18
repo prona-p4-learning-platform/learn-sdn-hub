@@ -1,15 +1,19 @@
 // The heads-up display while playing (GDD section 15): the hotbar at the
 // bottom centre (Stage 3 Task 1), and at the centre the crosshair with
-// what it points at and the gathering progress (Task 3). The health bar
-// (Task 8) joins it.
+// what it points at and the gathering progress (Task 3), or in the build
+// mode the building chosen and why the ghost may not stand there (Task 4).
+// The health bar (Task 8) joins it.
 
+import { useSyncExternalStore } from "react";
 import { Box } from "@mui/material";
 
+import type { BuildMode } from "../build/BuildMode";
 import type { Interaction } from "../input/interaction";
 import type { GatherState } from "../world/gathering";
 import type { InventoryState } from "../world/inventory";
 import type { UnlockState } from "../world/unlocks";
 import AimHint from "./AimHint";
+import BuildHint from "./BuildHint";
 import GatherProgress from "./GatherProgress";
 import Hotbar from "./Hotbar";
 
@@ -18,8 +22,12 @@ interface HudProps {
   gathering: GatherState;
   interaction: Interaction;
   unlocks: UnlockState;
+  build: BuildMode;
   teamId: number;
-  interactKey: string; // the bound key's name
+  // the bound keys' names
+  interactKey: string;
+  rotateKey: string;
+  removeKey: string;
 }
 
 export default function Hud({
@@ -27,9 +35,16 @@ export default function Hud({
   gathering,
   interaction,
   unlocks,
+  build,
   teamId,
   interactKey,
+  rotateKey,
+  removeKey,
 }: HudProps): JSX.Element {
+  useSyncExternalStore(
+    (listener) => build.subscribe(listener),
+    () => build.version,
+  );
   return (
     <Box sx={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
       <Box
@@ -55,13 +70,18 @@ export default function Hud({
             mb: 1,
           }}
         />
-        <AimHint
-          interaction={interaction}
-          inventory={inventory}
-          unlocks={unlocks}
-          teamId={teamId}
-          interactKey={interactKey}
-        />
+        {build.kind === null ? (
+          <AimHint
+            interaction={interaction}
+            inventory={inventory}
+            unlocks={unlocks}
+            teamId={teamId}
+            interactKey={interactKey}
+            removeKey={removeKey}
+          />
+        ) : (
+          <BuildHint build={build} rotateKey={rotateKey} />
+        )}
         <GatherProgress gathering={gathering} />
       </Box>
       <Box

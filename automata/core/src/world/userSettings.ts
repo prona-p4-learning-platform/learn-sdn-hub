@@ -25,6 +25,9 @@ export const KEY_ACTIONS = [
   "map",
   "inventory", // Stage 3 Task 1
   "interact", // Task 3: pick up, and later open and use (#113)
+  "buildMenu", // Task 4: the build menu (#113)
+  "rotate", // Task 4: turns the ghost
+  "remove", // Task 4: removes the building under the crosshair
 ] as const;
 
 export type KeyAction = (typeof KEY_ACTIONS)[number];
@@ -66,6 +69,9 @@ export const DEFAULT_USER_SETTINGS: Readonly<UserSettings> = Object.freeze({
     map: "KeyM",
     inventory: "Tab",
     interact: "KeyE",
+    buildMenu: "KeyQ",
+    rotate: "KeyR",
+    remove: "KeyX",
   }),
   sprint: "hold",
   crouch: "hold",

@@ -1568,7 +1568,41 @@ The core and server half of Stage 3 Task 4 (plan `2026-12-02-automata-stage-3-bu
 - **Limits**: per entity (#167), crates included; the lobby's change reaches a loaded world at once through the worker's `update` op (`WorldRuntime.updateWorld`), and a lower limit refuses new buildings only (#87). The same path carries a new owner.
 - **Answers**: `place` answers `Result` data `{ entityId, voided }`, `remove` `{ crateId }` when a crate was left (else `{}`); every `Build` op but the development ones and `Container{takeAll}` count towards the 10 actions a second, shared with gathering and crafting.
 
-## Where things stand (2026-12-18, Stage 3 Task 4, part 1)
+## 2026-12-18 — Stage 3 Task 4, part 2: build mode, ghost and build menu
+
+The browser half of Stage 3 Task 4: every player builds with the build menu, the ghost and the remove key; the dismantle crate is drawn and emptied with E.
+
+### Done
+
+- **Keys**: `buildMenu` (Q), `rotate` (R) and `remove` (X) join core's `KEY_ACTIONS` (#113); stored settings without them get the defaults, and the settings dialog lists them. The right mouse button stops building.
+- **Build mode** (`frontend/src/automata/build/BuildMode.ts`): every other frame the ray from the eyes steps 0.25 m up to 24 m until it meets the surface or an entity box; the footprint is centred on that point, on top of a building it meets from above, beside one it meets on a side, and otherwise at `groundLevelUnder`. Core's `placementVerdict` judges it with the client's terrain, entities and the bodies of every player in sight, then the team's tier (`build.locked`) and the inventory (`build.cost`); limits only the server knows. The left button sends `Build{place}` for a valid ghost; on an invalid one it does nothing, since the hint already says why. R turns the ghost, and the turn stays when another building is chosen.
+- **Ghost** (`render/layers/GhostLayer.ts`, `shaders/ghost.wgsl`): the kind's placeholder boxes, tinted green or red, half lit and 45 % opaque, drawn after water, tested against depth without writing it.
+- **Build menu** (`ui/BuildMenu.tsx`): Q opens it and frees the mouse like the inventory; it lists core's `placeableBuildings` with cost and held counts, greyed above the team's tier or when unaffordable, and offers "Stop building". **Build hint** (`ui/BuildHint.tsx`) replaces the aim hint while building: the kind, its cost, the keys or the reason, and how many stones and branches would be lost for want of room (#99).
+- **Removing and crates**: X removes the building the crosshair meets within the build reach (24 m, entities only), as the server allows; E on a dismantle crate sends `Container{takeAll}`. Refusals show under the crosshair like gathering's. The aim hint names every building (`building.*` texts for the placeable ones and the crate) and shows "X: remove" for the team's own; crates are drawn orange-brown.
+- **Lab sheet**: the build keys and a "Building" section.
+
+### Checks
+
+- **Gates**: frontend lint (no errors; 7 warnings in older files outside Automata), 38 test files with 268 Automata tests, type-check and build; core 50 suites, 1 430 tests, lint and type-check; backend 13 suites, 123 tests (the lab sheet); Prettier clean on the changed source and test files. Not checked live: placing a workbench and crafting at it, a furnace, and a foundation on a slope (the Stage 3 plan's Step 5 lists them; unit tests cover the rules).
+- **Browser check** on an own stack (MongoDB 3103 from the integration tests' cached binary, world server 3102 with `AUTOMATA_DEV_COMMANDS=1`, backend 3101 on `start:docker`, Vite 3100), admin and user1 in their solo teams, pointer lock simulated in the page since the browser pane refuses it, the real key and mouse handlers driven by events:
+  - the build menu lists 15 buildings with costs and held counts and greys the unaffordable ones;
+  - a foundation's ghost is green on flat ground, placing it put it on the ghost's cell and took 4 bricks;
+  - a wall's ghost stood on the foundation (y + 1), R turned it, it was placed turned; red ghosts said `build.occupied` and `build.player`;
+  - X removed the wall from 7 m and refunded 4 bricks;
+  - a burner extractor snapped onto a stone deposit and kept its id; a second one said `build.depositTaken`, one beside it `build.deposit`;
+  - 12 quick requests: the 11th and 12th `rate.limited`;
+  - user1 saw the buildings; X on the admin's foundation answered "This belongs to another team." (`protected`);
+  - the admin with a full inventory removed the extractor: a crate with 8 bricks appeared at its cell, user1's take was `protected`, the admin's E said "Your inventory is full.", and after placing two foundations E moved the 8 bricks and the crate vanished for both players;
+  - leaving and entering again kept the buildings and the position; no console errors in either tab.
+- **Found and fixed in the check**: X only reached buildings within the 5 m interaction reach (now the 24 m build reach); the crosshair picked a deposit's reach cylinder over a crate or extractor standing in it (a building the ray meets now beats a deposit); a click on an invalid ghost showed its reason twice. In development, a hot reload of the world view puts the player back at the first Welcome's position until the next entry; players never see it.
+
+### Proposed, awaiting confirmation
+
+- The keys Q, R, X and the right button (#113's proposal), and that the ghost keeps its turn across buildings.
+- The ghost's look (green or red, 45 % opaque, half lit) until the team's models (Task 10).
+- Crates stand in the removed building's lowest corner cell: under an extractor that is inside the deposit's marker, half hidden. Task 6 decides where crates and piles go when ground piles come.
+
+## Where things stand (2026-12-18, Stage 3 Task 4)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.
 
@@ -1593,8 +1627,8 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 1: items, inventory, solo teams and the HUD (2026-12-18 entry): protocol 3 with `Inventory` and `InventoryView`, the tier 0–1 catalogue subset in core, teams and their progress in the stores, the batched writer, the give command, hotbar, inventory window and give dialog; browser check passed. Its inventory, wire, team and record details wait in that entry for confirmation.
    - Task 2: entities, region replication and the entity layer (2026-12-18 entry): the grid, occupancy and building colliders in core, harvested objects, region subscriptions with paced snapshots, presence by region, the development Build ops, and the client's entity store and placeholder layer; browser check passed with two users. Its proposals wait in that entry for confirmation, first among them loading a world's entities with the world instead of per region.
    - Task 3: gathering, harvested state, crafting and unlocks (2026-12-18 entry): reach, gathering, crafting and unlock rules in core, `Gather`, `Craft`, `Unlocks`, `GatherProgress` and `ObjectHarvested` on the wire, held progress and partly mined formations on the server, the crosshair, aiming, progress bar and crafting list in the browser; browser check passed with two users. Its proposals wait in that entry for confirmation, first among them the raw resources of tiers 2–5 in the item list and the tool being the item in hand.
-   - Task 4, part 1: placement, costs, protection and limits in core and on the server (2026-12-18 entry); its proposals wait there for confirmation, first among them the minimal dismantle crate as an entity.
-   Next: Task 4, part 2 (the build mode in the browser and the browser check).
+   - Task 4: placement, costs, protection and limits in core and on the server, and the build mode, ghost and build menu in the browser (2026-12-18 entries, parts 1 and 2); browser check passed with two users. Its proposals wait in those entries for confirmation, first among them the minimal dismantle crate as an entity.
+   Next: Task 5 (supports, belts and drag placement).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details wait there for confirmation.
 6. **Still open from Stage 1**, not blocking Stage 3. Two hardening notes from the Stage 1 review: a cap on queued lobby requests per session in the world server's `Host.ts`, and `maxPayload` on the proxy's upstream socket (`GameHandler.ts`). Proposed and awaiting confirmation: how the proxy answers a failing access check (2026-12-02 Task 4 entry), the world server's wire details (2026-12-02 Task 5 entry), the lobby's wire details (2026-12-03 Task 6 entry), the frontend's details (2026-12-03 Task 7 entry: reconnecting, client codes, position conventions, presence, dialog defaults, a retrying tab taking over, the lab sheet's advice for fast mice) and the details of CI, images and compose (2026-12-03 Task 8 entry). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
 

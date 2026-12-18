@@ -96,6 +96,7 @@ describe("AimHint", () => {
         unlocks={new UnlockState()}
         teamId={1}
         interactKey="E"
+        removeKey="X"
       />,
     );
     act(() => interaction.update(tree));

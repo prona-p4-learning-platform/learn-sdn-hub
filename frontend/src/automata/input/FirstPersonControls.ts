@@ -11,7 +11,9 @@
 // passes those on. The interact key (E) and the left mouse button, pressed
 // and released under pointer lock, go to onAction (Task 3, #113); freeing
 // the mouse releases the button. capture() takes the mouse again when a
-// window over the world closes (the inventory, the map).
+// window over the world closes (the inventory, the map). Task 4 adds the
+// rotate (R) and remove (X) keys and the right button, which stops
+// building; the build menu key is the world view's, like the inventory's.
 //
 // Mouse look reads raw movement where the browser offers it
 // (unadjustedMovement). Under pointer lock on Windows, browsers now and then
@@ -46,8 +48,10 @@ export type ControlSettings = Pick<
 // a hotbar slot picked with 1-8 (0-7), or a step of the wheel
 export type HotbarChange = { slot: number } | { step: 1 | -1 };
 
-// the interact key, and the gathering button going down and up
-export type ControlAction = "interact" | "press" | "release";
+// the interact key, the gathering button going down and up, and the
+// build mode's keys and the right button (Task 4)
+export type ControlAction =
+  "interact" | "press" | "release" | "rotate" | "remove" | "cancel";
 
 const HOTBAR_KEY = /^Digit([1-8])$/;
 
@@ -211,6 +215,8 @@ export class FirstPersonControls {
       const digit = HOTBAR_KEY.exec(event.code);
       if (digit) this.onHotbar({ slot: Number(digit[1]) - 1 });
       if (this.is(event.code, "interact")) this.onAction("interact");
+      if (this.is(event.code, "rotate")) this.onAction("rotate");
+      if (this.is(event.code, "remove")) this.onAction("remove");
     }
     // Space would scroll the page behind the canvas
     if (this.is(event.code, "jump")) event.preventDefault();
@@ -229,6 +235,7 @@ export class FirstPersonControls {
   // the left button gathers while it is held under pointer lock; the
   // click that takes the lock does not count
   private readonly mouseDown = (event: MouseEvent): void => {
+    if (this.locked && event.button === 2) this.onAction("cancel");
     if (!this.locked || event.button !== 0 || this.buttonDown) return;
     this.buttonDown = true;
     this.onAction("press");

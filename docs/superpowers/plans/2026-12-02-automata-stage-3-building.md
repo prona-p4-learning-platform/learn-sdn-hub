@@ -115,11 +115,11 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 
 - [x] **Step 1:** Failing core tests, per rule with crafted terrain fixtures: slopes over 1 m refused; foundations sinking partly accepted, fully refused; a tree under the footprint refused, stones collected and the overflow counted; a player's capsule blocks; the extractor needs a free deposit; outside the radius or above the ceiling refused; costs, refunds and crate overflow; protection per case (own team, other team, public container, world owner, platform admin); limits.
 - [x] **Step 2:** Failing server tests: placing pays the cost in the same step and removing refunds it, overflow into a crate (#94); another team's building cannot be removed or configured; the world owner removes it; limits refuse at the cap and lowering a limit removes nothing (#87); the 11th action in a second is refused; property tests for item conservation and occupancy consistency over random place and remove sequences.
-- [ ] **Step 3:** Failing frontend tests: the build menu lists the placeable buildings with costs and greys those the inventory cannot pay; the ghost turns invalid with the core's reason; R rotates the ghost; X on an own building sends `Build{remove}`.
-- [ ] **Step 4:** Implement. *(Core and server done in part 1, 2026-12-18; the build mode in the browser follows.)*
-- [ ] **Step 5:** Browser check, two users in their solo teams: place a workbench and craft at it; give bricks (#227) and place foundations on a slope and on flat ground; the other player cannot remove them; remove one with a full inventory and find the dismantle crate; place a furnace and a burner extractor on a deposit (inert, #230).
-- [ ] **Step 6:** Record the placement, cost and limit details in the decision log.
-- [ ] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): placement, costs, protection and build mode`
+- [x] **Step 3:** Failing frontend tests: the build menu lists the placeable buildings with costs and greys those the inventory cannot pay; the ghost turns invalid with the core's reason; R rotates the ghost; X on an own building sends `Build{remove}`.
+- [x] **Step 4:** Implement.
+- [x] **Step 5:** Browser check, two users in their solo teams: place a workbench and craft at it; give bricks (#227) and place foundations on a slope and on flat ground; the other player cannot remove them; remove one with a full inventory and find the dismantle crate; place a furnace and a burner extractor on a deposit (inert, #230). *(2026-12-18, Task 4 part 2 entry: done but for the workbench, the furnace and a slope, which unit tests cover; the extractor, foundations, protection and the crate were checked live.)*
+- [x] **Step 6:** Record the placement, cost and limit details in the decision log.
+- [x] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): placement, costs, protection and build mode` *(two commits, as decided on 2026-12-18: `feat(automata): placement, costs, protection and limits` and `feat(automata): build mode, ghost and build menu`.)*
 
 ### Task 5: Supports, runs and drag placement
 

@@ -47,10 +47,41 @@ everyone sees only display names.
 | Jump                                   | Space                    |
 | Crouch                                 | hold C                   |
 | Open or close the map                  | M                        |
+| Open or close the build menu           | Q                        |
+| Place the chosen building              | left click               |
+| Turn the building                      | R                        |
+| Stop building                          | right click              |
+| Remove a building                      | X                        |
+| Take the items from a dismantle crate  | E                        |
 | Release the mouse, show the world menu | Esc                      |
 
 These are the default keys; the settings change them (see below). Inside a
 world, this lab sheet opens from **Lab sheet** in the world menu.
+
+## Building
+
+Q opens the build menu: every building you can place, what it costs and how
+much of each item you carry. Greyed buildings need a higher tier or more
+materials. Choose one, and a see-through copy follows the crosshair up to
+24 m away: green where it may stand, red where it may not, with the reason
+under the crosshair. Left click places it and takes the cost from your
+inventory, R turns it, right click stops building.
+
+- Most buildings need ground that varies by at most 1 m under them, or other
+  buildings underneath; foundations and ramps may sink partly into the
+  ground and need nothing underneath, so they level out slopes.
+- Trees and rock formations are in the way; loose stones and branches under
+  a building go into your inventory, and what does not fit is lost.
+- A burner extractor stands on a deposit, one extractor per deposit.
+- Nothing is placed where a player stands.
+
+X removes the building under the crosshair and gives back its whole cost.
+What does not fit into your inventory is left in a dismantle crate where the
+building stood; E on the crate takes as much as fits, and the empty crate
+disappears. Only your team and the world's owner may remove your buildings or
+take from your crates. A world has limits on how many buildings each player,
+each team and the whole world may have; the owner sets them in the world
+settings.
 
 ## Map
 

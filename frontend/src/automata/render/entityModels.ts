@@ -26,6 +26,7 @@ const GROUPS: { from: BuildingId; colour: Vec3 }[] = [
 ];
 const WORKBENCH: Vec3 = [0.6, 0.44, 0.28];
 const LANTERN: Vec3 = [0.98, 0.9, 0.55];
+const CRATE: Vec3 = [0.75, 0.45, 0.2]; // the dismantle crate (Task 4)
 const FRONT: Vec3 = [0.12, 0.12, 0.14];
 const WITHOUT_FRONT: readonly BuildingId[] = [
   "foundation",
@@ -37,11 +38,13 @@ const WITHOUT_FRONT: readonly BuildingId[] = [
   "window",
   "lantern",
   "woodenSupport",
+  "dismantleCrate",
 ];
 
 export function entityColour(kind: BuildingId): Vec3 {
   if (kind === "workbench") return WORKBENCH;
   if (kind === "lantern") return LANTERN;
+  if (kind === "dismantleCrate") return CRATE;
   const index = BUILDING_IDS.indexOf(kind);
   let colour = GROUPS[0].colour;
   for (const group of GROUPS) {
@@ -68,6 +71,21 @@ export function entityModel(kind: BuildingId, height: number): Float32Array {
       [-half, 0.1, depth / 2],
       [half, Math.min(0.4, height / 2), depth / 2 + 0.02],
       FRONT,
+    );
+  }
+  return builder.build();
+}
+
+// the ghost of the build mode (Task 4): the same boxes, white and fully
+// tinted, so the instance's colour (green or red) shows
+export function ghostModel(kind: BuildingId, height: number): Float32Array {
+  const builder = new Builder();
+  for (const { min, max } of shapeBoxes(kind, height)) {
+    builder.box(
+      [min[0], min[1], min[2]],
+      [max[0], max[1], max[2]],
+      [1, 1, 1],
+      1,
     );
   }
   return builder.build();

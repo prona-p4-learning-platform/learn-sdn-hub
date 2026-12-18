@@ -176,4 +176,38 @@ describe("Interaction", () => {
     interaction.interact();
     expect(onWorkbench).toHaveBeenCalledWith(bench);
   });
+
+  it("takes from a crate with E and removes the building under the crosshair (Task 4)", () => {
+    const take = vi.fn();
+    const remove = vi.fn();
+    const interaction = new Interaction(
+      () => Promise.resolve("ok"),
+      () => {},
+      () => {},
+      { take, remove },
+    );
+    const entity = (entityId: number, kind: Entity["kind"]): Entity => ({
+      entityId,
+      kind,
+      cell: { x: 0, y: 0, z: 0 },
+      rotation: 0,
+      height: 1,
+      teamId: 1,
+      config: {},
+    });
+    const crate = entity(2, "dismantleCrate");
+    const furnace = entity(3, "furnace");
+    interaction.update({ kind: "entity", entity: crate, distance: 2 });
+    interaction.interact();
+    expect(take).toHaveBeenCalledWith(crate);
+    interaction.update({ kind: "entity", entity: furnace, distance: 2 });
+    interaction.interact(); // nothing to do with E on a furnace yet
+    interaction.remove();
+    expect(remove).toHaveBeenCalledWith(furnace);
+    expect(take).toHaveBeenCalledTimes(1);
+    // X on a tree does nothing
+    interaction.update(aimed(tree));
+    interaction.remove();
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
 });

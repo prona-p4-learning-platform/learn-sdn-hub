@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_USER_SETTINGS } from "@learn-sdn-hub/automata-core";
 
-import { FirstPersonControls, type HotbarChange } from "../FirstPersonControls";
+import {
+  type ControlAction,
+  FirstPersonControls,
+  type HotbarChange,
+} from "../FirstPersonControls";
 
 // keys to the movement wanted (#105, #207-#212); world/movement.ts moves
 
@@ -276,6 +280,29 @@ describe("FirstPersonControls", () => {
       { step: 1 },
       { step: -1 },
     ]);
+  });
+
+  it("passes the build keys and the right button on (Task 4)", () => {
+    const actions: ControlAction[] = [];
+    const canvas = document.createElement("canvas");
+    Object.defineProperty(document, "pointerLockElement", {
+      configurable: true,
+      get: () => canvas,
+    });
+    controls = new FirstPersonControls(
+      canvas,
+      () => {},
+      false,
+      () => {},
+      (action) => actions.push(action),
+    );
+    hold("KeyR");
+    hold("KeyX");
+    hold("KeyQ"); // the build menu is the world view's key
+    document.dispatchEvent(new MouseEvent("mousedown", { button: 2 }));
+    document.dispatchEvent(new MouseEvent("mousedown", { button: 0 }));
+    document.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
+    expect(actions).toEqual(["rotate", "remove", "cancel", "press", "release"]);
   });
 
   it("ignores hotbar keys and the wheel while the mouse is free", () => {
