@@ -23,7 +23,7 @@ import {
 import { useSnackbar } from "notistack";
 import { z } from "zod";
 import { Terminal } from "@xterm/xterm";
-import Editor from "@monaco-editor/react";
+import { Editor } from "./monaco";
 
 import { Assignment } from "../typings/assignment/AssignmentType";
 
