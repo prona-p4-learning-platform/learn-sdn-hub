@@ -1526,6 +1526,11 @@ Stage 3 Task 3 is implemented (plan `2026-12-02-automata-stage-3-building.md`): 
 - **Interact key**: `interact` defaults to E. As with Tab in Task 1, a player who bound E to another action loses their saved settings to the defaults.
 - **HUD**: a crosshair dot at the centre; below it the target's name and what E or the held button does, or why it would not (core's rules with the item in hand); the progress bar while gathering; a refusal for 2.5 s.
 
+### Found in the playtest
+
+- **The progress bar never filled**: MUI's determinate bar eases every change over 0.4 s, a fifth of a 2 s step, so it was reset for the next item at about 80 %. The bar has no transition now; in the browser it showed 97–100 % before each new item.
+- **Closing the inventory landed in the world menu**: closing it freed the mouse, and a free mouse shows the menu. Closing the inventory or the map with its key or close button now takes the mouse again (`FirstPersonControls.capture`); after Esc a browser may refuse the lock, since Esc is no gesture that allows one, and the menu shows as before.
+
 ## Where things stand (2026-12-18, Stage 3 Task 3)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.

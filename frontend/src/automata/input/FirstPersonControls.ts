@@ -10,7 +10,8 @@
 // slot and the wheel steps through the hotbar (Stage 3 Task 1); onHotbar
 // passes those on. The interact key (E) and the left mouse button, pressed
 // and released under pointer lock, go to onAction (Task 3, #113); freeing
-// the mouse releases the button.
+// the mouse releases the button. capture() takes the mouse again when a
+// window over the world closes (the inventory, the map).
 //
 // Mouse look reads raw movement where the browser offers it
 // (unadjustedMovement). Under pointer lock on Windows, browsers now and then
@@ -121,6 +122,13 @@ export class FirstPersonControls {
       // flying sinks while the crouch key is held, toggle or not
       sink: this.flying && crouchKey,
     };
+  }
+
+  // takes the mouse again, as after the inventory or the map closed by a
+  // key or a click; the browser refuses it without such a gesture (Esc is
+  // none), and the world menu shows then
+  capture(): void {
+    this.lock();
   }
 
   dispose(): void {

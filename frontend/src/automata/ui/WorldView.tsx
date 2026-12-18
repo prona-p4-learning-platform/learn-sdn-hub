@@ -292,6 +292,18 @@ export default function WorldView({
     [connection],
   );
 
+  // closing the inventory or the map by a key or a click goes back into
+  // the game, so the world menu does not show (Esc frees the mouse, and
+  // the browser refuses the lock then)
+  const closeInventory = useCallback(() => {
+    setInventoryOpen(false);
+    controlsRef.current?.capture();
+  }, []);
+  const closeMap = useCallback(() => {
+    setMapOpen(false);
+    controlsRef.current?.capture();
+  }, []);
+
   // capturing the mouse again closes the inventory window
   useEffect(() => {
     if (locked) setInventoryOpen(false);
@@ -308,17 +320,17 @@ export default function WorldView({
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest("input, textarea, [contenteditable]")) return;
       if (sameKey(event.code, mapKey) && !event.repeat) {
-        if (mapOpen) setMapOpen(false);
+        if (mapOpen) closeMap();
         else openMap();
       } else if (sameKey(event.code, inventoryKey)) {
         // Tab would move the focus
         event.preventDefault();
         if (event.repeat) return;
-        if (inventoryOpen) setInventoryOpen(false);
+        if (inventoryOpen) closeInventory();
         else openInventory();
       } else if (event.code === "Escape" && (mapOpen || inventoryOpen)) {
-        setMapOpen(false);
-        setInventoryOpen(false);
+        if (mapOpen) closeMap();
+        if (inventoryOpen) closeInventory();
       }
     };
     window.addEventListener("keydown", keyDown);
@@ -328,6 +340,8 @@ export default function WorldView({
     inventoryOpen,
     openMap,
     openInventory,
+    closeMap,
+    closeInventory,
     mapKey,
     inventoryKey,
     paused,
@@ -950,7 +964,7 @@ export default function WorldView({
           inventory={inventory}
           inventoryKey={keyName(inventoryKey)}
           onMove={moveItems}
-          onClose={() => setInventoryOpen(false)}
+          onClose={closeInventory}
           unlocks={unlocks}
           atWorkbench={atWorkbench}
           onCraft={craftItems}
@@ -960,7 +974,7 @@ export default function WorldView({
         <MapOverlay
           state={map}
           tiles={tiles}
-          onClose={() => setMapOpen(false)}
+          onClose={closeMap}
           onAddMarker={addMarker}
           onRemoveMarker={removeMarker}
           mapKey={keyName(mapKey)}

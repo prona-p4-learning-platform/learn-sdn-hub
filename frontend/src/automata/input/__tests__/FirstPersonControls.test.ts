@@ -206,7 +206,10 @@ describe("FirstPersonControls", () => {
   });
 
   describe("capturing the mouse", () => {
-    function free(requestPointerLock: (options?: unknown) => Promise<void>) {
+    function free(
+      requestPointerLock: (options?: unknown) => Promise<void>,
+      click = true,
+    ) {
       const canvas = document.createElement("canvas");
       Object.defineProperty(document, "pointerLockElement", {
         configurable: true,
@@ -216,7 +219,7 @@ describe("FirstPersonControls", () => {
         value: requestPointerLock,
       });
       controls = new FirstPersonControls(canvas);
-      canvas.click();
+      if (click) canvas.click();
     }
 
     it("asks for raw mouse movement", async () => {
@@ -236,6 +239,15 @@ describe("FirstPersonControls", () => {
       free(request);
       await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2));
       expect(request).toHaveBeenLastCalledWith();
+    });
+
+    it("takes the mouse again on request, as when the inventory closes (Task 3)", async () => {
+      const request = vi.fn(() => Promise.resolve());
+      free(request, false);
+      expect(request).not.toHaveBeenCalled();
+      controls?.capture();
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+      expect(request).toHaveBeenCalledWith({ unadjustedMovement: true });
     });
 
     it("does not ask again when the browser refuses for another reason", async () => {

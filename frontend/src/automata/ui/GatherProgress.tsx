@@ -44,7 +44,13 @@ export default function GatherProgress({
         <LinearProgress
           variant="determinate"
           value={Math.round(fraction * 100)}
-          sx={{ height: 8, borderRadius: 1 }}
+          // no easing: MUI's 0.4 s transition kept the bar a fifth of a 2 s
+          // step behind, so it never filled before the next item reset it
+          sx={{
+            height: 8,
+            borderRadius: 1,
+            "& .MuiLinearProgress-bar": { transition: "none" },
+          }}
         />
       )}
       {fraction === null && refusal !== null && (
