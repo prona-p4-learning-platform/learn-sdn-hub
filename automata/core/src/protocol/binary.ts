@@ -13,10 +13,12 @@ import { BUILDING_IDS } from "../catalog/shapes";
 import { OBJECT_KINDS, objectId, parseObjectId } from "../gen/objects";
 import { type Entity, entityProblem } from "../grid/entities";
 import { HOTBAR_SLOTS, SUIT_SLOT } from "../items/inventory";
+import { DEPOSIT_TARGET, parseTargetId, targetId } from "../rules/gathering";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import { DAY_CYCLE_MS } from "../world/dayCycle";
 import { EXPLORED_TILE_BYTES, type ExploredTile } from "../world/explored";
 import { type WorldSettings, isWorldSettings } from "../world/settings";
+import { REASON_CODES, type ReasonCode, isReasonCode } from "./codes";
 import {
   I32_MAX,
   I32_MIN,
@@ -321,7 +323,34 @@ export function splitRegionSnapshot(
   }));
 }
 
+// --- gathering (Stage 3 Task 3) -----------------------------------------------
+
+// server → client, to the player holding the button on a target: sent
+// when gathering starts, after each item, and when it stops. The client
+// runs the bar from elapsedMs on. Felling a tree is one step of 6 s.
+export interface GatherProgress {
+  type: "GatherProgress";
+  target: string; // an object or deposit id (rules/gathering.ts)
+  working: boolean;
+  stepMs: number; // the current step: one item, or the whole felling
+  elapsedMs: number; // into the step when sent
+  remaining: number | null; // steps the target still holds; null: endless
+  code: ReasonCode; // why it stopped; ok while working and when done
+}
+
+// server → client: a generated object of a region the client has the
+// snapshot of is gone for good (#20), as picked up, felled or mined out
+export interface ObjectHarvested {
+  type: "ObjectHarvested";
+  objectId: string;
+}
+
+const ENDLESS = 0xffff; // GatherProgress.remaining of a deposit
+const GATHER_PROGRESS_BYTES = 1 + 1 + 2 + 2 + 2 + 2 + 2 + 2 + 1;
+
 export type BinaryMessage =
+  | GatherProgress
+  | ObjectHarvested
   | SubscribeRegions
   | RegionSnapshot
   | EntityAdded
@@ -732,6 +761,41 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
       return new Writer("EntityRemoved", 4)
         .u32("entityId", message.entityId)
         .frame();
+    case "GatherProgress": {
+      const parts = parseTargetId(message.target);
+      if (parts === null) {
+        throw new ProtocolError("GatherProgress.target is no target");
+      }
+      if (!isReasonCode(message.code)) {
+        throw new ProtocolError("GatherProgress.code is unknown");
+      }
+      if (message.elapsedMs > message.stepMs) {
+        throw new ProtocolError("GatherProgress.elapsedMs past the step");
+      }
+      return new Writer("GatherProgress", GATHER_PROGRESS_BYTES)
+        .u8("flags", message.working ? 1 : 0)
+        .u8("kind", parts.kind)
+        .i16("rx", parts.rx)
+        .i16("rz", parts.rz)
+        .u16("index", parts.index)
+        .u16("stepMs", message.stepMs)
+        .u16("elapsedMs", message.elapsedMs)
+        .u16("remaining", message.remaining ?? ENDLESS)
+        .u8("code", REASON_CODES.indexOf(message.code))
+        .frame();
+    }
+    case "ObjectHarvested": {
+      const parts = parseObjectId(message.objectId);
+      if (parts === null) {
+        throw new ProtocolError("ObjectHarvested.objectId is no object id");
+      }
+      return new Writer("ObjectHarvested", 1 + 2 + 2 + 2)
+        .u8("kind", parts.kind)
+        .i16("rx", parts.rx)
+        .i16("rz", parts.rz)
+        .u16("index", parts.index)
+        .frame();
+    }
     case "PositionCorrection":
       return new Writer("PositionCorrection", 4 + 1 + 4 + 4 + 4)
         .u32("seq", message.seq)
@@ -936,6 +1000,54 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
       const entityId = reader.u32();
       reader.end();
       return { type, entityId };
+    }
+    case "GatherProgress": {
+      const reader = new Reader(type, payload);
+      const flags = reader.u8();
+      const kind = reader.u8();
+      const rx = reader.i16();
+      const rz = reader.i16();
+      const index = reader.u16();
+      const stepMs = reader.u16();
+      const elapsedMs = reader.u16();
+      const remaining = reader.u16();
+      const code = reader.u8();
+      reader.end();
+      if (flags > 1) {
+        throw new ProtocolError(
+          `GatherProgress.flags has unknown bits: ${flags}`,
+        );
+      }
+      if (kind > DEPOSIT_TARGET) {
+        throw new ProtocolError(`GatherProgress: unknown target kind ${kind}`);
+      }
+      if (code >= REASON_CODES.length) {
+        throw new ProtocolError(`GatherProgress: unknown code ${code}`);
+      }
+      if (elapsedMs > stepMs) {
+        throw new ProtocolError("GatherProgress.elapsedMs past the step");
+      }
+      return {
+        type,
+        target: targetId({ kind, rx, rz, index }),
+        working: flags === 1,
+        stepMs,
+        elapsedMs,
+        remaining: remaining === ENDLESS ? null : remaining,
+        code: REASON_CODES[code],
+      };
+    }
+    case "ObjectHarvested": {
+      const reader = new Reader(type, payload);
+      const kind = reader.u8();
+      const rx = reader.i16();
+      const rz = reader.i16();
+      const index = reader.u16();
+      reader.end();
+      if (kind >= OBJECT_KINDS.length) {
+        throw new ProtocolError(`ObjectHarvested: unknown object kind ${kind}`);
+      }
+      return { type, objectId: objectId(kind, rx, rz, index) };
     }
     default:
       throw new ProtocolError(`tag 0x${tag.toString(16)} is no binary message`);

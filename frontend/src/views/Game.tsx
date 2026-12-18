@@ -21,8 +21,10 @@ import SettingsDialog from "../automata/ui/SettingsDialog";
 import WorldView from "../automata/ui/WorldView";
 import { useSettings } from "../automata/settings/useSettings";
 import type { EntityState } from "../automata/world/entities";
+import type { GatherState } from "../automata/world/gathering";
 import type { InventoryState } from "../automata/world/inventory";
 import type { MapState } from "../automata/world/mapState";
+import type { UnlockState } from "../automata/world/unlocks";
 import { useAuthStore } from "../stores/authStore";
 
 // route /game/:assignment: the Automata game view. One connection per view
@@ -50,7 +52,9 @@ function Game(): JSX.Element {
     session.welcome !== null &&
     session.map !== null &&
     session.inventory !== null &&
-    session.entities !== null;
+    session.entities !== null &&
+    session.unlocks !== null &&
+    session.gathering !== null;
 
   return (
     <Box
@@ -69,6 +73,8 @@ function Game(): JSX.Element {
           map={session.map as MapState}
           inventory={session.inventory as InventoryState}
           entities={session.entities as EntityState}
+          unlocks={session.unlocks as UnlockState}
+          gathering={session.gathering as GatherState}
           isPlatformAdmin={isPlatformAdmin}
           settings={settings.synced}
           device={settings.device}

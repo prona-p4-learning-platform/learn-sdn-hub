@@ -5,8 +5,8 @@
 // when the eye wanders off, so float32 stays exact (#91). Loose stones and
 // branches lie on the ground: turned onto its normal and sunk a little,
 // so they neither hover nor dig into slopes; everything else stands
-// upright. Harvested objects (Stage 3 Task 2: from the region snapshots)
-// are left out.
+// upright. Harvested objects (Stage 3 Task 2: from the region snapshots;
+// Task 3: as soon as one is picked up, felled or mined out) are left out.
 
 import {
   DepositKind,

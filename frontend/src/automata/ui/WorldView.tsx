@@ -10,28 +10,37 @@
 // and the wheel pick a slot) and the inventory window on the inventory key
 // (Tab by default), which frees the mouse like the map. Task 2 draws the
 // entities of the regions around the player (placeholder boxes), which
-// the prediction collides with, and leaves harvested objects out. The
+// the prediction collides with, and leaves harvested objects out. Task 3
+// adds the crosshair: what it points at within reach, E to pick up stones
+// and branches and to open the crafting list at the team's workbench, the
+// held left button to fell and mine (input/interaction.ts), the progress
+// under the crosshair, and the crafting list in the inventory window. The
 // renderer lives behind the canvas ref and is never created in tests
 // (jsdom has no WebGPU).
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Box, Paper, Typography } from "@mui/material";
 
 import {
   type BuildingId,
   type Entity,
+  type GatherOp,
   type ItemId,
+  type RecipeId,
   type Rotation,
   type UserSettings,
   type Welcome,
   createTerrain,
+  eyeOf,
   sameKey,
+  workbenchInReach,
 } from "@learn-sdn-hub/automata-core";
 
 import { Camera, fovFromHorizontal } from "../render/camera";
 import { ChunkManager } from "../render/ChunkManager";
 import { FrameUniforms } from "../render/frameUniforms";
 import { frustumPlanes } from "../render/frustum";
+import { forward } from "../render/math";
 import { EntityLayer } from "../render/layers/EntityLayer";
 import { ObjectLayer } from "../render/layers/ObjectLayer";
 import { SkyLayer } from "../render/layers/SkyLayer";
@@ -54,6 +63,7 @@ import {
   FirstPersonControls,
   type HotbarChange,
 } from "../input/FirstPersonControls";
+import { Interaction, aimAt } from "../input/interaction";
 import type { AnswerCode, GameConnection } from "../net/GameConnection";
 import { PlayerMovement, moveInput } from "../world/movement";
 import {
@@ -65,8 +75,10 @@ import {
 import { t } from "../i18n/t";
 import type { LobbyClient } from "../net/lobby";
 import type { EntityState } from "../world/entities";
+import type { GatherState } from "../world/gathering";
 import type { InventoryState } from "../world/inventory";
 import type { MapState } from "../world/mapState";
+import type { UnlockState } from "../world/unlocks";
 import type { GiveHandler } from "./GiveDialog";
 import Hud from "./Hud";
 import InventoryWindow, { type MoveRequest } from "./InventoryWindow";
@@ -79,6 +91,7 @@ import WorldMenu from "./WorldMenu";
 const MOVE_INTERVAL_MS = 50; // 20 Hz
 const LOADED_AROUND = 24; // metres around the player before play starts
 const STREAM_EVERY_FRAMES = 4;
+const AIM_EVERY_FRAMES = 2;
 
 // numbers for the review comment (development builds only)
 export interface WorldStats {
@@ -146,6 +159,18 @@ interface WorldDebug {
     height?: number,
   ) => Promise<unknown>;
   remove: (entityId: number) => Promise<unknown>;
+  // Stage 3 Task 3: what the crosshair points at, turning to look at a
+  // point, the objects and deposits around with their ids, gathering and
+  // crafting requests, the team's unlocks and the gathering progress
+  aim: () => unknown;
+  lookAt: (x: number, y: number, z: number) => void;
+  targetsNear: (
+    radius: number,
+  ) => { id: string; kind: number; x: number; z: number; d: number }[];
+  gather: (op: GatherOp) => Promise<unknown>;
+  craft: (recipe: RecipeId, count?: number) => Promise<unknown>;
+  unlocks: () => { tier: number; obtained: string[] };
+  gatherProgress: () => unknown;
 }
 
 interface WorldViewProps {
@@ -156,6 +181,8 @@ interface WorldViewProps {
   map: MapState; // fed by the session since Welcome
   inventory: InventoryState; // fed by the session since Welcome
   entities: EntityState; // fed by the session since Welcome
+  unlocks: UnlockState; // fed by the session since Welcome
+  gathering: GatherState; // fed by the session since Welcome
   isPlatformAdmin: boolean;
   settings: UserSettings;
   device: DeviceSettings;
@@ -181,6 +208,8 @@ export default function WorldView({
   map,
   inventory,
   entities,
+  unlocks,
+  gathering,
   isPlatformAdmin,
   settings,
   device,
@@ -227,11 +256,41 @@ export default function WorldView({
     setMapOpen(true);
   }, []);
 
+  // whether a workbench of the team is within reach, from the predicted
+  // pose; set while the renderer runs
+  const workbenchCheck = useRef<(() => boolean) | null>(null);
+  const [atWorkbench, setAtWorkbench] = useState(false);
+
   const openInventory = useCallback(() => {
     if (document.pointerLockElement) document.exitPointerLock();
     setMapOpen(false);
+    setAtWorkbench(workbenchCheck.current?.() ?? false);
     setInventoryOpen(true);
   }, []);
+
+  // E and the held button on what the crosshair points at (Task 3)
+  const interaction = useMemo(
+    () =>
+      new Interaction(
+        async (op) => {
+          const reply = await connection.request({ type: "Gather", ...op });
+          return reply.type === "WorldList" ? "protocol.malformed" : reply.code;
+        },
+        (code) => gathering.refuse(code, performance.now()),
+        (bench) => {
+          if (bench.teamId === welcome.teamId) openInventory();
+        },
+      ),
+    [connection, gathering, welcome, openInventory],
+  );
+
+  const craftItems = useCallback(
+    async (recipe: RecipeId, count: number): Promise<AnswerCode> => {
+      const reply = await connection.request({ type: "Craft", recipe, count });
+      return reply.type === "WorldList" ? "protocol.malformed" : reply.code;
+    },
+    [connection],
+  );
 
   // capturing the mouse again closes the inventory window
   useEffect(() => {
@@ -436,6 +495,11 @@ export default function WorldView({
         setLocked,
         isPlatformAdmin,
         onHotbar,
+        (action) => {
+          if (action === "interact") interaction.interact();
+          else if (action === "press") interaction.press();
+          else interaction.release();
+        },
       );
       controls.configure(settingsRef.current);
       controlsRef.current = controls;
@@ -448,6 +512,14 @@ export default function WorldView({
       const offWorld = connection.onWorldMessage((message) => {
         if (message.type === "PositionCorrection") movement.correct(message);
       });
+      workbenchCheck.current = () => {
+        const body = movement.state;
+        return workbenchInReach(
+          entities.set,
+          welcome.teamId,
+          eyeOf(body.x, body.y, body.z, body.crouched),
+        );
+      };
       const welcomedAt = performance.now();
       const stats: WorldStats = {
         fps: 0,
@@ -556,6 +628,52 @@ export default function WorldView({
             }),
           remove: (entityId: number) =>
             connection.request({ type: "Build", op: "devRemove", entityId }),
+          aim: () => interaction.aim,
+          lookAt: (x: number, y: number, z: number) => {
+            const dx = x - camera.x;
+            const dy = y - camera.y;
+            const dz = z - camera.z;
+            controls.yaw = Math.atan2(dx, -dz);
+            controls.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+          },
+          targetsNear: (radius: number) => {
+            const rx = terrain.regionOf(Math.floor(movement.x));
+            const rz = terrain.regionOf(Math.floor(movement.z));
+            const found: {
+              id: string;
+              kind: number;
+              x: number;
+              z: number;
+              d: number;
+            }[] = [];
+            for (let dx = -1; dx <= 1; dx++) {
+              for (let dz = -1; dz <= 1; dz++) {
+                const targets = [
+                  ...terrain.objectsIn(rx + dx, rz + dz),
+                  ...terrain
+                    .depositsIn(rx + dx, rz + dz)
+                    .map((d) => ({ ...d, kind: 5 })),
+                ];
+                for (const o of targets) {
+                  if (entities.set.isHarvested(o.id)) continue;
+                  const d = Math.hypot(o.x - movement.x, o.z - movement.z);
+                  if (d <= radius) {
+                    found.push({ id: o.id, kind: o.kind, x: o.x, z: o.z, d });
+                  }
+                }
+              }
+            }
+            return found.sort((a, b) => a.d - b.d);
+          },
+          gather: (op: GatherOp) =>
+            connection.request({ type: "Gather", ...op }),
+          craft: (recipe: RecipeId, count = 1) =>
+            connection.request({ type: "Craft", recipe, count }),
+          unlocks: () => ({
+            tier: unlocks.unlocks.tier,
+            obtained: [...unlocks.unlocks.obtained],
+          }),
+          gatherProgress: () => gathering.progress,
         };
         void pool.ready.then((selfTest) => (stats.selfTest = selfTest));
       }
@@ -599,6 +717,16 @@ export default function WorldView({
         ) {
           waiting = false;
           setLoading(false);
+        }
+        if (!waiting && frameCount % AIM_EVERY_FRAMES === 0) {
+          interaction.update(
+            aimAt(
+              [camera.x, camera.y, camera.z],
+              forward(controls.yaw, controls.pitch),
+              chunks.loadedRegions(),
+              entities.set,
+            ),
+          );
         }
 
         const light = lightingAt(
@@ -674,6 +802,9 @@ export default function WorldView({
 
       dispose = () => {
         offWorld();
+        workbenchCheck.current = null;
+        interaction.release();
+        interaction.update(null);
         entities.set.detach(movement.physics);
         controlsRef.current = null;
         controls.dispose();
@@ -700,6 +831,9 @@ export default function WorldView({
     map,
     inventory,
     entities,
+    unlocks,
+    gathering,
+    interaction,
     isPlatformAdmin,
     entryDevice,
   ]);
@@ -746,7 +880,14 @@ export default function WorldView({
         </Paper>
       )}
       {!loading && !gpuError && !mapOpen && !inventoryOpen && (
-        <Hud inventory={inventory} />
+        <Hud
+          inventory={inventory}
+          gathering={gathering}
+          interaction={interaction}
+          unlocks={unlocks}
+          teamId={welcome.teamId}
+          interactKey={keyName(settings.keys.interact)}
+        />
       )}
       {!locked && !loading && !gpuError && !mapOpen && !inventoryOpen && (
         <Paper
@@ -810,6 +951,9 @@ export default function WorldView({
           inventoryKey={keyName(inventoryKey)}
           onMove={moveItems}
           onClose={() => setInventoryOpen(false)}
+          unlocks={unlocks}
+          atWorkbench={atWorkbench}
+          onCraft={craftItems}
         />
       )}
       {mapOpen && !gpuError && (

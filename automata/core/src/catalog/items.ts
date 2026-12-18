@@ -2,7 +2,11 @@
 // sizes (#112) and tiers (#64). Stage 4 Task 1 completes the catalogue in
 // code. The two suits are here already, though from tiers 4 and 5, so the
 // suit slot (#145) has its items and the development give command (#227)
-// can hand them out; their recipes come with Stage 4.
+// can hand them out; their recipes come with Stage 4. So are the raw
+// resources of tiers 2-5 (Task 3), so every solid deposit and wall
+// formation yields an item: the stone pickaxe mines the non-tiered ones
+// (limestone, sulfur, sand, ice) already, while their recipes wait for
+// their tiers (#64).
 //
 // The order of ITEM_IDS is part of the wire protocol: InventoryView sends an
 // item as its index here. Appending keeps old indices; any other change
@@ -34,6 +38,15 @@ export const ITEM_IDS = [
   // suits (#145)
   "heatSuit",
   "coldSuit",
+  // raw resources of tiers 2-5 (catalogue section 2, Task 3)
+  "ironOre",
+  "limestone",
+  "thrumite",
+  "sulfur",
+  "pyrelithOre",
+  "sand",
+  "rimeglass",
+  "ice",
 ] as const;
 
 export type ItemId = (typeof ITEM_IDS)[number];
@@ -75,6 +88,14 @@ export const ITEMS: Readonly<Record<ItemId, ItemSpec>> = Object.freeze({
   brickHousing: item(1, "enginePart", 10),
   heatSuit: item(4, "suit", 1),
   coldSuit: item(5, "suit", 1),
+  ironOre: item(2, "resource", 100),
+  limestone: item(2, "resource", 100),
+  thrumite: item(3, "resource", 100),
+  sulfur: item(3, "resource", 100),
+  pyrelithOre: item(4, "resource", 100),
+  sand: item(4, "resource", 100),
+  rimeglass: item(5, "resource", 100),
+  ice: item(5, "resource", 100),
 });
 
 // the largest stack of any item

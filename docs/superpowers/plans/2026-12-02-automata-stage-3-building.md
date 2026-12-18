@@ -94,13 +94,13 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 - Create: `frontend/src/automata/ui/{CraftingList.tsx,GatherProgress.tsx}`, `frontend/src/automata/input/interaction.ts` (aiming at an object or entity within reach, E and the held left button, #113).
 - Modify: `frontend/src/automata/render/layers/ObjectLayer.ts` (felled trees and mined formations disappear), `frontend/src/automata/ui/{Hud.tsx,InventoryWindow.tsx}` (the crafting list beside the inventory), `frontend/src/automata/i18n/en.ts`.
 
-- [ ] **Step 1:** Failing core tests: yields and times per object and tool tier; a stone pickaxe cannot mine copper-tier walls of a higher tier, better tools are faster down to 1 s; recipes need their inputs and, for workbench recipes, a workbench in reach; unlock rules; reach at the edge.
-- [ ] **Step 2:** Failing server tests: picking up a stone moves it into the inventory and every subscriber stops seeing it; felling takes 6 s of held progress and resets when the target changes; mining a formation empties it after its total; a full inventory refuses a pick-up (`inventory.full`) and stops mining; nothing respawns after unload and reload (#20); crafting takes the inputs and gives the output, refused when locked; obtained items persist per team.
-- [ ] **Step 3:** Failing frontend tests: the crafting list shows hand recipes, workbench recipes only near a workbench, locked ones greyed with what unlocks them; aiming at a stone and pressing E sends `Gather{pickUp}`; holding the button shows progress.
-- [ ] **Step 4:** Implement.
-- [ ] **Step 5:** Browser check, two users: one picks up stones and branches and the other sees them vanish; craft a stone axe and pickaxe; fell a tree and mine a rock formation; leave and re-enter, the harvested objects stay gone.
-- [ ] **Step 6:** Record the gathering, crafting and unlock details in the decision log.
-- [ ] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): gathering, crafting and unlocks`
+- [x] **Step 1:** Failing core tests: yields and times per object and tool tier; a stone pickaxe cannot mine copper-tier walls of a higher tier, better tools are faster down to 1 s; recipes need their inputs and, for workbench recipes, a workbench in reach; unlock rules; reach at the edge.
+- [x] **Step 2:** Failing server tests: picking up a stone moves it into the inventory and every subscriber stops seeing it; felling takes 6 s of held progress and resets when the target changes; mining a formation empties it after its total; a full inventory refuses a pick-up (`inventory.full`) and stops mining; nothing respawns after unload and reload (#20); crafting takes the inputs and gives the output, refused when locked; obtained items persist per team.
+- [x] **Step 3:** Failing frontend tests: the crafting list shows hand recipes, workbench recipes only near a workbench, locked ones greyed with what unlocks them; aiming at a stone and pressing E sends `Gather{pickUp}`; holding the button shows progress.
+- [x] **Step 4:** Implement.
+- [x] **Step 5:** Browser check, two users: one picks up stones and branches and the other sees them vanish; craft a stone axe and pickaxe; fell a tree and mine a rock formation; leave and re-enter, the harvested objects stay gone.
+- [x] **Step 6:** Record the gathering, crafting and unlock details in the decision log.
+- [x] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): gathering, crafting and unlocks`
 
 ### Task 4: Placement, costs, limits, protection and build mode
 

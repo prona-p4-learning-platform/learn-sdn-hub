@@ -432,7 +432,9 @@ export class Host implements PoolSink, LobbySessions {
       message.type === "AddMapMarker" ||
       message.type === "RemoveMapMarker" ||
       message.type === "Inventory" ||
-      message.type === "Build"
+      message.type === "Build" ||
+      message.type === "Gather" ||
+      message.type === "Craft"
     ) {
       this.result(session, message.requestId, "permission.denied");
       return;

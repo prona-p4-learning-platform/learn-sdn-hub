@@ -493,7 +493,7 @@ describe("InventoryView (Stage 3 Task 1)", () => {
       "an unknown item",
       {
         ...view,
-        slots: [{ slot: 0, item: "ironOre" as ItemId, count: 1 }],
+        slots: [{ slot: 0, item: "ironPlate" as ItemId, count: 1 }],
       },
     ],
   ])("refuses to encode %s", (_name, message) => {

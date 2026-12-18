@@ -8,7 +8,9 @@
 // make sprint and crouch toggle instead of hold, and set the mouse
 // sensitivity; configure() applies them at once. The keys 1-8 pick a hotbar
 // slot and the wheel steps through the hotbar (Stage 3 Task 1); onHotbar
-// passes those on.
+// passes those on. The interact key (E) and the left mouse button, pressed
+// and released under pointer lock, go to onAction (Task 3, #113); freeing
+// the mouse releases the button.
 //
 // Mouse look reads raw movement where the browser offers it
 // (unadjustedMovement). Under pointer lock on Windows, browsers now and then
@@ -43,6 +45,9 @@ export type ControlSettings = Pick<
 // a hotbar slot picked with 1-8 (0-7), or a step of the wheel
 export type HotbarChange = { slot: number } | { step: 1 | -1 };
 
+// the interact key, and the gathering button going down and up
+export type ControlAction = "interact" | "press" | "release";
+
 const HOTBAR_KEY = /^Digit([1-8])$/;
 
 export class FirstPersonControls {
@@ -62,14 +67,18 @@ export class FirstPersonControls {
   private recentMove = 0;
   private lastMoveAt = 0;
   private droppedLast = false;
+  private buttonDown = false; // the left button, under pointer lock
 
   constructor(
     private readonly element: HTMLElement,
     private readonly onLockChange: (locked: boolean) => void = () => {},
     private readonly canFly = false, // platform admins (#212)
     private readonly onHotbar: (change: HotbarChange) => void = () => {},
+    private readonly onAction: (action: ControlAction) => void = () => {},
   ) {
     element.addEventListener("click", this.lock);
+    document.addEventListener("mousedown", this.mouseDown);
+    document.addEventListener("mouseup", this.mouseUp);
     document.addEventListener("pointerlockchange", this.lockChanged);
     document.addEventListener("mousemove", this.mouseMoved);
     window.addEventListener("keydown", this.keyDown);
@@ -116,6 +125,8 @@ export class FirstPersonControls {
 
   dispose(): void {
     this.element.removeEventListener("click", this.lock);
+    document.removeEventListener("mousedown", this.mouseDown);
+    document.removeEventListener("mouseup", this.mouseUp);
     document.removeEventListener("pointerlockchange", this.lockChanged);
     document.removeEventListener("mousemove", this.mouseMoved);
     window.removeEventListener("keydown", this.keyDown);
@@ -191,6 +202,7 @@ export class FirstPersonControls {
       if (this.is(event.code, "crouch")) this.crouchOn = !this.crouchOn;
       const digit = HOTBAR_KEY.exec(event.code);
       if (digit) this.onHotbar({ slot: Number(digit[1]) - 1 });
+      if (this.is(event.code, "interact")) this.onAction("interact");
     }
     // Space would scroll the page behind the canvas
     if (this.is(event.code, "jump")) event.preventDefault();
@@ -206,10 +218,29 @@ export class FirstPersonControls {
     this.onHotbar({ step: event.deltaY > 0 ? 1 : -1 });
   };
 
-  // a toggled sprint or crouch ends with the lock, like a held key
+  // the left button gathers while it is held under pointer lock; the
+  // click that takes the lock does not count
+  private readonly mouseDown = (event: MouseEvent): void => {
+    if (!this.locked || event.button !== 0 || this.buttonDown) return;
+    this.buttonDown = true;
+    this.onAction("press");
+  };
+
+  private readonly mouseUp = (event: MouseEvent): void => {
+    if (event.button !== 0 || !this.buttonDown) return;
+    this.buttonDown = false;
+    this.onAction("release");
+  };
+
+  // a toggled sprint or crouch ends with the lock, like a held key, and so
+  // does the held button
   private readonly release = (): void => {
     this.pressed.clear();
     this.sprintOn = false;
     this.crouchOn = false;
+    if (this.buttonDown) {
+      this.buttonDown = false;
+      this.onAction("release");
+    }
   };
 }

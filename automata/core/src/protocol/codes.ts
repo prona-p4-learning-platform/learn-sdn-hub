@@ -1,6 +1,7 @@
 // Reason codes: the server and the backend proxy never send display text,
 // only these codes; the frontend's string table gives each one its text
-// (#166, #173).
+// (#166, #173). GatherProgress sends a code as its index here, so the
+// order is part of the wire protocol: append only.
 export const REASON_CODES = [
   "ok",
 
@@ -42,6 +43,14 @@ export const REASON_CODES = [
   "inventory.full", // nothing fits into the inventory (give; Task 3: picking up)
   "build.occupied", // Build: a cell of the footprint is taken (Task 4: also players and terrain)
   "build.notFound", // Build: no entity with this id
+  "gather.notFound", // Gather: no such object or deposit, or it is gone (#20)
+  "gather.reach", // Gather: the target is out of reach (rules/reach.ts)
+  "gather.tool", // Gather: the item in hand is not the tool the target needs
+  "gather.tier", // Gather: the pickaxe is below the target's tier (#17)
+  "gather.notSolid", // Gather: wells and vents need their machines (#84, #93)
+  "craft.locked", // Craft: the team has not unlocked the recipe (#18, #64)
+  "craft.station", // Craft: no workbench of the team within reach (#110)
+  "craft.inputs", // Craft: the inventory lacks inputs
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

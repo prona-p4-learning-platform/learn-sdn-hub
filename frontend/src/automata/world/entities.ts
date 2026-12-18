@@ -7,7 +7,9 @@
 // are a region further away, and sends SubscribeRegions whenever the set
 // changes. A region left out is forgotten at once; changes in a region
 // whose snapshot has not arrived are ignored, since the snapshot brings
-// them.
+// them. A harvested object (ObjectHarvested, Task 3) counts likewise: in a
+// region whose snapshot arrived it is gone at once; elsewhere the snapshot
+// brings it.
 
 import {
   type Entity,
@@ -15,11 +17,13 @@ import {
   type EntityRemoved,
   EntitySet,
   type EntityUpdated,
+  type ObjectHarvested,
   REGION_SIZE,
   type RegionCoords,
   type RegionSnapshot,
   SUBSCRIPTION_DISTANCE,
   entityRegion,
+  parseObjectId,
   regionCoords,
   regionKey,
   regionWithin,
@@ -27,7 +31,11 @@ import {
 } from "@learn-sdn-hub/automata-core";
 
 export type EntityMessage =
-  RegionSnapshot | EntityAdded | EntityRemoved | EntityUpdated;
+  | RegionSnapshot
+  | EntityAdded
+  | EntityRemoved
+  | EntityUpdated
+  | ObjectHarvested;
 
 export class EntityState {
   readonly set = new EntitySet();
@@ -92,6 +100,14 @@ export class EntityState {
       case "EntityRemoved":
         if (this.set.remove(message.entityId) !== null) this.version++;
         return;
+      case "ObjectHarvested": {
+        const parts = parseObjectId(message.objectId);
+        if (parts === null || !this.loaded.has(regionKey(parts.rx, parts.rz))) {
+          return;
+        }
+        if (this.set.harvest(message.objectId)) this.harvestedVersion++;
+        return;
+      }
     }
   }
 

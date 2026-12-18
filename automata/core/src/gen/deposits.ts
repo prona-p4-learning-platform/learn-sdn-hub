@@ -109,6 +109,33 @@ export function wallFormationOre(
   return null;
 }
 
+// a deposit's id from the region that generated it and its index there
+// (generation.ts names them so)
+export function depositId(rx: number, rz: number, index: number): string {
+  return `dep:${rx}:${rz}:${index}`;
+}
+
+const DEPOSIT_ID = /^dep:(-?\d+):(-?\d+):(\d+)$/;
+
+// a deposit id's parts, or null for anything else; only the canonical
+// spelling, so one deposit has one id
+export function parseDepositId(
+  id: string,
+): { rx: number; rz: number; index: number } | null {
+  const match = DEPOSIT_ID.exec(id);
+  if (match === null) return null;
+  const [rx, rz, index] = [match[1], match[2], match[3]].map(Number);
+  if (
+    !Number.isSafeInteger(rx) ||
+    !Number.isSafeInteger(rz) ||
+    !Number.isSafeInteger(index) ||
+    depositId(rx, rz, index) !== id
+  ) {
+    return null;
+  }
+  return { rx, rz, index };
+}
+
 // purity from a hash: 30 % impure, 50 % normal, 20 % pure
 export function purityOf(percent: number, shares: readonly number[]): number {
   if (percent < shares[0]) return 0;

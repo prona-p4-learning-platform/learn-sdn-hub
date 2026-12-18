@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { codeText, t } from "../../i18n/t";
 import type { AnswerCode } from "../../net/GameConnection";
 import { InventoryState } from "../../world/inventory";
+import { UnlockState } from "../../world/unlocks";
 import InventoryWindow, { type MoveRequest } from "../InventoryWindow";
 
 // the inventory window (Stage 3 Task 1): 40 slots and the suit slot;
@@ -35,6 +36,9 @@ function renderWindow(
       inventoryKey="Tab"
       onMove={move}
       onClose={onClose}
+      unlocks={new UnlockState()}
+      atWorkbench={false}
+      onCraft={() => Promise.resolve("ok")}
     />,
   );
   // slots are named "Slot 1" to "Slot 40", and the suit slot "Suit"

@@ -60,6 +60,8 @@ const fromClient: ReadonlySet<MessageType> = new Set<MessageType>([
   "RemoveMapMarker",
   "Inventory",
   "Build",
+  "Gather",
+  "Craft",
   "Move",
   "SubscribeRegions",
 ]);
@@ -81,6 +83,9 @@ const fromServer: ReadonlySet<MessageType> = new Set<MessageType>([
   "EntityAdded",
   "EntityRemoved",
   "EntityUpdated",
+  "Unlocks",
+  "GatherProgress",
+  "ObjectHarvested",
 ]);
 
 export function isClientMessage(message: Message): boolean {

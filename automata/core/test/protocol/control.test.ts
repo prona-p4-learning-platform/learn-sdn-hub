@@ -183,6 +183,11 @@ const examples: ControlMessage[] = [
     height: 16,
   },
   { type: "Build", requestId: 42, op: "devRemove", entityId: 0xffff_ffff },
+  { type: "Gather", requestId: 50, op: "pickUp", target: "stone:-1:0:3" },
+  { type: "Gather", requestId: 51, op: "start", target: "dep:2:-3:0" },
+  { type: "Gather", requestId: 52, op: "stop" },
+  { type: "Craft", requestId: 53, recipe: "woodenBeam", count: 12 },
+  { type: "Unlocks", tier: 1, obtained: ["wood", "resin", "copperOre"] },
 ];
 
 // optional top-level fields; every other field is required
@@ -685,7 +690,7 @@ describe("inventory messages (Stage 3 Task 1)", () => {
       count: 1,
     });
     expect(
-      check("Inventory", { ...give, item: "ironOre", count: 1 }),
+      check("Inventory", { ...give, item: "ironPlate", count: 1 }),
     ).toBeNull();
     expect(
       check("Inventory", { ...give, item: "constructor", count: 1 }),

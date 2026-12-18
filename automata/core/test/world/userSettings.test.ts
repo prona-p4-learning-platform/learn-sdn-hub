@@ -24,6 +24,7 @@ describe("user settings (#138, #211)", () => {
       "KeyF",
       "KeyM",
       "Tab",
+      "KeyE",
     ]);
     expect(new Set(keys).size).toBe(keys.length);
   });

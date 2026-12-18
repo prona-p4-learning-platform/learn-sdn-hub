@@ -63,6 +63,8 @@ export class Entities {
   readonly set = new EntitySet();
   private readonly placed = new Map<number, Placed>();
   private readonly harvestedAt = new Map<string, Date>();
+  // formations mined in part (Task 3): the items taken, and when
+  private readonly mined = new Map<string, { count: number; at: Date }>();
   private nextId = 1;
 
   // loads the stored records; unreadable or overlapping ones are left out
@@ -95,6 +97,18 @@ export class Entities {
     for (const record of objects) {
       if (record.state === "harvested" && this.set.harvest(record.objectId)) {
         this.harvestedAt.set(record.objectId, record.changedAt);
+        this.mined.delete(record.objectId);
+      } else if (
+        record.state === "mined" &&
+        !this.set.isHarvested(record.objectId) &&
+        parseObjectId(record.objectId) !== null &&
+        Number.isInteger(record.mined) &&
+        (record.mined ?? 0) > 0
+      ) {
+        this.mined.set(record.objectId, {
+          count: record.mined ?? 0,
+          at: record.changedAt,
+        });
       }
     }
     this.skipped = skipped;
@@ -143,7 +157,22 @@ export class Entities {
   harvest(objectId: string, now: Date): boolean {
     if (!this.set.harvest(objectId)) return false;
     this.harvestedAt.set(objectId, now);
+    this.mined.delete(objectId);
     return true;
+  }
+
+  // the items a formation gave so far (Task 3)
+  minedOf(objectId: string): number {
+    return this.mined.get(objectId)?.count ?? 0;
+  }
+
+  // one more item mined of a formation holding total; true once that
+  // emptied it, which harvests it
+  mine(objectId: string, total: number, now: Date): boolean {
+    const count = this.minedOf(objectId) + 1;
+    if (count >= total) return this.harvest(objectId, now);
+    this.mined.set(objectId, { count, at: now });
+    return false;
   }
 
   // the region's snapshot, split under 64 KiB
@@ -184,16 +213,21 @@ export class Entities {
     return this.placed.get(entityId)?.builder ?? null;
   }
 
+  // what the store keeps of a changed object: harvested, or mined in part
   objectRecord(objectId: string): WorldObjectRecord | null {
     const parts = parseObjectId(objectId);
-    const changedAt = this.harvestedAt.get(objectId);
-    if (parts === null || changedAt === undefined) return null;
-    return {
+    if (parts === null) return null;
+    const base = {
       worldId: this.worldId,
       objectId,
       region: regionKey(parts.rx, parts.rz),
-      state: "harvested",
-      changedAt,
     };
+    const harvestedAt = this.harvestedAt.get(objectId);
+    if (harvestedAt !== undefined) {
+      return { ...base, state: "harvested", changedAt: harvestedAt };
+    }
+    const mined = this.mined.get(objectId);
+    if (mined === undefined) return null;
+    return { ...base, state: "mined", mined: mined.count, changedAt: mined.at };
   }
 }

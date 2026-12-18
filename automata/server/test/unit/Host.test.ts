@@ -381,16 +381,19 @@ describe("worlds", () => {
     // bob, from her own world
     await statesWhere(alice, (s) => s.entries.length === 1);
 
-    // after Hello, Result, Welcome, her inventory, map markers and
-    // explored tiles
-    const [inventory, markers, explored] = carol.messages().slice(3, 6);
+    // after Hello, Result, Welcome, her inventory, unlocks, map markers
+    // and explored tiles
+    const [inventory, unlocks, markers, explored] = carol
+      .messages()
+      .slice(3, 7);
     expect(inventory.type).toBe("InventoryView");
+    expect(unlocks.type).toBe("Unlocks");
     expect(markers).toEqual({ type: "MapMarkers", markers: [] });
     expect(explored.type).toBe("ExploredTiles");
     // then her regions' snapshots and PlayerStates without anyone else
     const seen = carol
       .messages()
-      .slice(6)
+      .slice(7)
       .filter((message) => message.type !== "RegionSnapshot");
     expect(seen.length).toBeGreaterThanOrEqual(3);
     for (const message of seen) {
@@ -491,6 +494,30 @@ describe("worlds", () => {
     expect(await alice.nextOf("Result")).toEqual({
       type: "Result",
       requestId: inventoryId,
+      code: "permission.denied",
+    });
+
+    const gatherId = nextRequestId++;
+    alice.send(
+      encodeMessage({ type: "Gather", requestId: gatherId, op: "stop" }),
+    );
+    expect(await alice.nextOf("Result")).toEqual({
+      type: "Result",
+      requestId: gatherId,
+      code: "permission.denied",
+    });
+    const craftId = nextRequestId++;
+    alice.send(
+      encodeMessage({
+        type: "Craft",
+        requestId: craftId,
+        recipe: "stoneAxe",
+        count: 1,
+      }),
+    );
+    expect(await alice.nextOf("Result")).toEqual({
+      type: "Result",
+      requestId: craftId,
       code: "permission.denied",
     });
   });

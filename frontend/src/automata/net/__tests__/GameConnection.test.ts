@@ -352,6 +352,37 @@ describe("GameConnection in-world frames", () => {
     ]);
   });
 
+  it("passes gathering, unlocks and harvested objects on only inside a world (Task 3)", () => {
+    const game = connection();
+    const seen: string[] = [];
+    game.onWorldMessage((message) => seen.push(message.type));
+    game.connect();
+    const socket = greet();
+    const messages: Message[] = [
+      { type: "Unlocks", tier: 1, obtained: ["wood"] },
+      {
+        type: "GatherProgress",
+        target: "tree:0:0:0",
+        working: true,
+        stepMs: 6000,
+        elapsedMs: 0,
+        remaining: 1,
+        code: "ok",
+      },
+      { type: "ObjectHarvested", objectId: "stone:0:0:1" },
+    ];
+    for (const message of messages) socket.receive(message);
+    void game.request({ type: "EnterWorld", worldId: "w1" });
+    socket.receive(welcome("w1"));
+    for (const message of messages) socket.receive(message);
+    expect(seen).toEqual([
+      "Welcome",
+      "Unlocks",
+      "GatherProgress",
+      "ObjectHarvested",
+    ]);
+  });
+
   it("sends inventory requests with a requestId (Stage 3 Task 1)", () => {
     const game = connection();
     game.connect();

@@ -4,7 +4,8 @@
 // A stack moves by dragging it onto another slot, or by clicking it and
 // then the slot; with Shift held, half of it moves (a split). The server
 // decides: the window sends the request and shows the next InventoryView,
-// or the reason the server gave.
+// or the reason the server gave. The crafting list (Task 3) sits beside
+// the slots.
 
 import { useRef, useState } from "react";
 import {
@@ -19,6 +20,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import {
   HOTBAR_SLOTS,
   INVENTORY_SLOTS,
+  type RecipeId,
   SUIT_SLOT,
   type Stack as ItemStack,
 } from "@learn-sdn-hub/automata-core";
@@ -26,6 +28,8 @@ import {
 import { codeText, itemName, t } from "../i18n/t";
 import type { AnswerCode } from "../net/GameConnection";
 import type { InventoryState } from "../world/inventory";
+import type { UnlockState } from "../world/unlocks";
+import CraftingList from "./CraftingList";
 import { useInventory } from "./useInventory";
 
 export type MoveRequest =
@@ -37,6 +41,9 @@ interface InventoryWindowProps {
   inventoryKey: string; // the bound key's name, for the help text
   onMove: (request: MoveRequest) => Promise<AnswerCode>;
   onClose: () => void;
+  unlocks: UnlockState;
+  atWorkbench: boolean; // a workbench of the team within reach
+  onCraft: (recipe: RecipeId, count: number) => Promise<AnswerCode>;
 }
 
 const SLOT_PIXELS = 60;
@@ -55,6 +62,9 @@ export default function InventoryWindow({
   inventoryKey,
   onMove,
   onClose,
+  unlocks,
+  atWorkbench,
+  onCraft,
 }: InventoryWindowProps): JSX.Element {
   useInventory(inventory);
   const [picked, setPicked] = useState<number | null>(null);
@@ -189,6 +199,12 @@ export default function InventoryWindow({
           <Typography variant="caption">{t("world.inventory.suit")}</Typography>
           {slot(SUIT_SLOT)}
         </Stack>
+        <CraftingList
+          inventory={inventory}
+          unlocks={unlocks}
+          atWorkbench={atWorkbench}
+          onCraft={onCraft}
+        />
       </Stack>
       <Box sx={{ mt: 1, maxWidth: 8 * (SLOT_PIXELS + 4) + 80 }}>
         <Typography variant="body2" color="text.secondary">

@@ -321,7 +321,7 @@ export class WorldWorker {
 
   // in-world frames arrive undecoded: a client's Move, SubscribeRegions
   // or in-world control (ReturnToSpawn, the map markers, Inventory,
-  // Build); anything else breaks the protocol
+  // Build, Gather, Craft); anything else breaks the protocol
   private frame(worldId: string, sessionId: number, frame: Uint8Array): void {
     const runtime = this.runtimes.get(worldId);
     if (!runtime) return;
@@ -344,6 +344,10 @@ export class WorldWorker {
         runtime.subscribe(sessionId, message);
       } else if (message.type === "Build") {
         runtime.build(sessionId, message);
+      } else if (message.type === "Gather") {
+        runtime.gather(sessionId, message);
+      } else if (message.type === "Craft") {
+        runtime.craft(sessionId, message);
       } else {
         throw new ProtocolError(
           `${message.type} is no in-world client message`,

@@ -5,7 +5,8 @@
 // Every request carries a requestId; the server answers it with a Result (or,
 // for ListWorlds, a WorldList) carrying the same requestId.
 
-import { MAX_STACK, type ItemId, isItemId } from "../catalog/items";
+import { ITEM_IDS, MAX_STACK, type ItemId, isItemId } from "../catalog/items";
+import { type RecipeId, isRecipeId } from "../catalog/recipes";
 import { type BuildingId, isBuildingId } from "../catalog/shapes";
 import {
   GRID_MAX_Y,
@@ -16,6 +17,8 @@ import {
 } from "../grid/cells";
 import { MAX_GRID_COORDINATE } from "../grid/entities";
 import { HOTBAR_SLOTS, INVENTORY_SLOTS, SUIT_SLOT } from "../items/inventory";
+import { MAX_CRAFT_COUNT } from "../rules/crafting";
+import { isPickUpKind, parseTargetId } from "../rules/gathering";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import {
   MAX_MARKERS,
@@ -359,6 +362,47 @@ export type BuildRequest = {
   requestId: number;
 } & BuildOp;
 
+// Gather (Stage 3 Task 3): targets are generated objects and deposits by
+// id (gen/objects.ts, gen/deposits.ts), within the wire's range (i16
+// regions, u16 indices). The server answers ok or a reason code.
+// - pickUp: a loose stone or branch (#13), with E; the item goes into the
+//   inventory, inventory.full if it does not fit
+// - start: a tree, a rock or wall formation, or a solid deposit, while the
+//   button is held; GatherProgress follows until it stops. Starting on
+//   another target drops the progress (2026-12-10 refinement entry).
+// - stop: the button was released; always ok
+export type GatherOp =
+  | { op: "pickUp"; target: string }
+  | { op: "start"; target: string }
+  | { op: "stop" };
+
+export type GatherRequest = {
+  type: "Gather";
+  requestId: number;
+} & GatherOp;
+
+// Craft (Task 3): count times, instantly (#77), all or nothing; ok or
+// craft.locked, craft.station, craft.inputs, inventory.full
+export interface CraftRequest {
+  type: "Craft";
+  requestId: number;
+  recipe: RecipeId;
+  count: number; // 1 to MAX_CRAFT_COUNT
+}
+
+// the highest tier a team can open (6, concordite) with room to spare
+export const MAX_TIER = 15;
+
+// server → client after Welcome and whenever they change (Task 3): the
+// team's tier and the items its members obtained (#74), each once, in
+// catalogue order; the client decides with rules/unlocks.ts what is
+// unlocked
+export interface Unlocks {
+  type: "Unlocks";
+  tier: number;
+  obtained: ItemId[];
+}
+
 export type ControlMessage =
   | Hello
   | Notice
@@ -391,7 +435,10 @@ export type ControlMessage =
   | RemoveMapMarker
   | MapMarkers
   | InventoryRequest
-  | BuildRequest;
+  | BuildRequest
+  | GatherRequest
+  | CraftRequest
+  | Unlocks;
 
 export type ControlType = ControlMessage["type"];
 
@@ -550,6 +597,42 @@ function buildOp(value: Record<string, unknown>): BuildOp | null {
       return isInteger(value.entityId, 1, U32_MAX)
         ? { op: "devRemove", entityId: value.entityId }
         : null;
+    default:
+      return null;
+  }
+}
+
+// the longest target id: two i16 regions and a u16 index, with room
+const MAX_TARGET_ID = 40;
+
+// a target the wire can carry (i16 regions, u16 index) that is picked up
+// (pickUp) or held (start)
+function gatherTarget(value: unknown, pickUp: boolean): string | null {
+  if (typeof value !== "string" || value.length > MAX_TARGET_ID) return null;
+  const parts = parseTargetId(value);
+  if (
+    parts === null ||
+    parts.rx < -0x8000 ||
+    parts.rx > 0x7fff ||
+    parts.rz < -0x8000 ||
+    parts.rz > 0x7fff ||
+    parts.index > U16_MAX ||
+    isPickUpKind(parts.kind) !== pickUp
+  ) {
+    return null;
+  }
+  return value;
+}
+
+function gatherOp(value: Record<string, unknown>): GatherOp | null {
+  switch (value.op) {
+    case "pickUp":
+    case "start": {
+      const target = gatherTarget(value.target, value.op === "pickUp");
+      return target === null ? null : { op: value.op, target };
+    }
+    case "stop":
+      return { op: "stop" };
     default:
       return null;
   }
@@ -839,6 +922,43 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
     if (!isRecord(value) || !isRequestId(value.requestId)) return null;
     const op = buildOp(value);
     return op ? { type: "Build", requestId: value.requestId, ...op } : null;
+  },
+
+  Gather: (value) => {
+    if (!isRecord(value) || !isRequestId(value.requestId)) return null;
+    const op = gatherOp(value);
+    return op ? { type: "Gather", requestId: value.requestId, ...op } : null;
+  },
+
+  Craft: (value) =>
+    isRecord(value) &&
+    isRequestId(value.requestId) &&
+    typeof value.recipe === "string" &&
+    isRecipeId(value.recipe) &&
+    isInteger(value.count, 1, MAX_CRAFT_COUNT)
+      ? {
+          type: "Craft",
+          requestId: value.requestId,
+          recipe: value.recipe,
+          count: value.count,
+        }
+      : null,
+
+  Unlocks: (value) => {
+    if (
+      !isRecord(value) ||
+      !isInteger(value.tier, 0, MAX_TIER) ||
+      !Array.isArray(value.obtained) ||
+      value.obtained.length > ITEM_IDS.length
+    ) {
+      return null;
+    }
+    const obtained: ItemId[] = [];
+    for (const item of value.obtained as unknown[]) {
+      if (!isItemId(item) || obtained.includes(item)) return null;
+      obtained.push(item);
+    }
+    return { type: "Unlocks", tier: value.tier, obtained };
   },
 };
 

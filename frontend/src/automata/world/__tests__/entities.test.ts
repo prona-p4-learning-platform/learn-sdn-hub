@@ -50,6 +50,21 @@ function tracked() {
 const keys = (regions: RegionCoords[]) =>
   regions.map(({ rx, rz }) => `${rx},${rz}`).sort();
 
+describe("EntityState harvested objects (Stage 3 Task 3)", () => {
+  it("marks an object harvested in a region whose snapshot arrived, else waits for it", () => {
+    const { state } = tracked();
+    state.follow(32, 32, 100);
+    state.receive(snapshot(0, 0, []));
+    const before = state.harvestedVersion;
+    state.receive({ type: "ObjectHarvested", objectId: "tree:0:0:3" });
+    expect(state.set.isHarvested("tree:0:0:3")).toBe(true);
+    expect(state.harvestedVersion).toBeGreaterThan(before);
+    // a region without its snapshot: the snapshot will bring it
+    state.receive({ type: "ObjectHarvested", objectId: "tree:1:0:3" });
+    expect(state.set.isHarvested("tree:1:0:3")).toBe(false);
+  });
+});
+
 describe("EntityState subscriptions", () => {
   it("subscribes to the regions within the view distance, once", () => {
     const { state, sent } = tracked();

@@ -450,6 +450,19 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
       expect(await store.worldObjectsOfWorld("w1")).toEqual([tree]);
     });
 
+    it("keeps a formation mined in part, and replaces it once harvested (Task 3)", async () => {
+      const mined: WorldObjectRecord = {
+        ...objectRecord("w1", "rock:4:-4:1"),
+        state: "mined",
+        mined: 6,
+      };
+      await store.putWorldObject(mined);
+      expect(await store.worldObjectsOfWorld("w1")).toEqual([mined]);
+      const harvested = objectRecord("w1", "rock:4:-4:1");
+      await store.putWorldObject(harvested);
+      expect(await store.worldObjectsOfWorld("w1")).toEqual([harvested]);
+    });
+
     it("removes them with the world", async () => {
       await store.putEntity(entityRecord("w1", 1));
       await store.putWorldObject(objectRecord("w1", "tree:0:0:0"));

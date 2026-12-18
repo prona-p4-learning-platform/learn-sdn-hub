@@ -21,12 +21,14 @@ import {
   type EntityRemoved,
   type EntityUpdated,
   type ExploredTiles,
+  type GatherProgress,
   type Hello,
   type InventoryView,
   type MapMarkers,
   type Message,
   type Move,
   type Notice,
+  type ObjectHarvested,
   type PlayerJoined,
   type PlayerLeft,
   type PlayerStates,
@@ -37,6 +39,7 @@ import {
   type RegionSnapshot,
   type Result,
   U32_MAX,
+  type Unlocks,
   type Welcome,
   type WorldList,
   decodeMessage,
@@ -73,7 +76,7 @@ export type AnswerCode = ReasonCode | ClientCode;
 // Hello; request() adds the id
 type ClientRequest = Exclude<
   ControlMessage,
-  Hello | Notice | Result | WorldList | MapMarkers
+  Hello | Notice | Result | WorldList | MapMarkers | Unlocks
 >;
 type WithoutRequestId<T> = T extends unknown ? Omit<T, "requestId"> : never;
 export type RequestMessage = WithoutRequestId<ClientRequest>;
@@ -97,7 +100,10 @@ export type WorldMessage =
   | RegionSnapshot
   | EntityAdded
   | EntityRemoved
-  | EntityUpdated;
+  | EntityUpdated
+  | Unlocks
+  | GatherProgress
+  | ObjectHarvested;
 
 export type ConnectionState =
   | { status: "connecting" }
@@ -423,6 +429,9 @@ export class GameConnection {
       case "EntityAdded":
       case "EntityRemoved":
       case "EntityUpdated":
+      case "Unlocks":
+      case "GatherProgress":
+      case "ObjectHarvested":
         if (this.phaseValue === "world") this.worldListeners.emit(message);
         return;
       default:

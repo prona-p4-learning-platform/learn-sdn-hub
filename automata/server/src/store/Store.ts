@@ -137,12 +137,14 @@ export interface EntityRecord {
 
 // a change to a generated object (automata_world_objects; Stage 3 Task 2):
 // keyed by world and object id, indexed by region. Harvested objects stay
-// gone (#20); Task 6 adds saplings, piles and crates.
+// gone (#20); a rock or wall formation mined in part keeps how many items
+// it gave (Task 3). Task 6 adds saplings, piles and crates.
 export interface WorldObjectRecord {
   worldId: string;
   objectId: string; // gen/objects.ts: <kind>:<rx>:<rz>:<i>
   region: number; // regionKey of its generation region
-  state: "harvested";
+  state: "harvested" | "mined";
+  mined?: number; // state mined: the items taken so far
   changedAt: Date;
 }
 

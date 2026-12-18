@@ -1,8 +1,9 @@
 // The game view's session: one GameConnection for the assignment, its state
 // and phase for React, the lobby client, and the presence model, the map
 // state (Task 7a), the inventory (Stage 3 Task 1) and the entities around
-// the player (Task 2) fed from the first Welcome on (so nothing is missed
-// before the world view mounts, and a remounted view keeps them).
+// the player (Task 2), the team's unlocks and the gathering progress (Task
+// 3) fed from the first Welcome on (so nothing is missed before the world
+// view mounts, and a remounted view keeps them).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReasonCode, Welcome } from "@learn-sdn-hub/automata-core";
@@ -10,9 +11,11 @@ import type { ReasonCode, Welcome } from "@learn-sdn-hub/automata-core";
 import createWebSocket from "../../api/WebSocket";
 import { useAuthStore } from "../../stores/authStore";
 import { EntityState } from "../world/entities";
+import { GatherState } from "../world/gathering";
 import { InventoryState } from "../world/inventory";
 import { MapState } from "../world/mapState";
 import { Presence, yawFromWire } from "../world/presence";
+import { UnlockState } from "../world/unlocks";
 import {
   type AnswerCode,
   type ConnectionState,
@@ -35,6 +38,8 @@ export interface GameSession {
   map: MapState | null; // the explored area and markers of this stay
   inventory: InventoryState | null; // the inventory of this stay
   entities: EntityState | null; // the entities around the player, this stay
+  unlocks: UnlockState | null; // the team's unlocks, this stay
+  gathering: GatherState | null; // holding the button on a target, this stay
   state: ConnectionState;
   phase: Phase;
   worldId: string | null; // the world of the last Welcome, while in it
@@ -72,6 +77,10 @@ export function useGameSession(assignment: string): GameSession {
   const inventoryRef = useRef<InventoryState | null>(null);
   const [entities, setEntities] = useState<EntityState | null>(null);
   const entitiesRef = useRef<EntityState | null>(null);
+  const [unlocks, setUnlocks] = useState<UnlockState | null>(null);
+  const unlocksRef = useRef<UnlockState | null>(null);
+  const [gathering, setGathering] = useState<GatherState | null>(null);
+  const gatheringRef = useRef<GatherState | null>(null);
   const [notice, setNotice] = useState<AnswerCode | null>(null);
   const [displayNameRequired, setDisplayNameRequired] = useState(false);
   const enterAfterName = useRef<string | null>(null);
@@ -89,6 +98,10 @@ export function useGameSession(assignment: string): GameSession {
           setInventory(null);
           entitiesRef.current = null;
           setEntities(null);
+          unlocksRef.current = null;
+          setUnlocks(null);
+          gatheringRef.current = null;
+          setGathering(null);
           setWorldId(null);
           setWelcome(null);
         }
@@ -110,9 +123,18 @@ export function useGameSession(assignment: string): GameSession {
           message.type === "RegionSnapshot" ||
           message.type === "EntityAdded" ||
           message.type === "EntityRemoved" ||
-          message.type === "EntityUpdated"
+          message.type === "EntityUpdated" ||
+          message.type === "ObjectHarvested"
         ) {
           entitiesRef.current?.receive(message);
+          return;
+        }
+        if (message.type === "Unlocks") {
+          unlocksRef.current?.receive(message);
+          return;
+        }
+        if (message.type === "GatherProgress") {
+          gatheringRef.current?.receive(message, performance.now());
           return;
         }
         presence.receive(message, performance.now());
@@ -131,6 +153,10 @@ export function useGameSession(assignment: string): GameSession {
             connection.sendSubscribe(regions),
           );
           setEntities(entitiesRef.current);
+          unlocksRef.current = new UnlockState();
+          setUnlocks(unlocksRef.current);
+          gatheringRef.current = new GatherState();
+          setGathering(gatheringRef.current);
           setWorldId(message.worldId);
           setWelcome(message);
         }
@@ -183,6 +209,8 @@ export function useGameSession(assignment: string): GameSession {
     map,
     inventory,
     entities,
+    unlocks,
+    gathering,
     state,
     phase,
     worldId,

@@ -298,6 +298,34 @@ describe("world worker", () => {
       ]);
     });
 
+    it("hands Gather and Craft to the runtime (Task 3)", async () => {
+      await loaded(new MemoryStore());
+      await joined(1, alice);
+      send(1, encodeMessage({ type: "Gather", requestId: 7, op: "stop" }));
+      send(
+        1,
+        encodeMessage({
+          type: "Craft",
+          requestId: 8,
+          recipe: "stoneAxe",
+          count: 1,
+        }),
+      );
+      expect(messages(1)).toContainEqual({
+        type: "Result",
+        requestId: 7,
+        code: "ok",
+      });
+      expect(messages(1)).toContainEqual({
+        type: "Result",
+        requestId: 8,
+        code: "craft.inputs",
+      });
+      expect(messages(1)).toContainEqual(
+        expect.objectContaining({ type: "Unlocks", tier: 1 }),
+      );
+    });
+
     it("reports an inventory request for a slot that does not exist as malformed", async () => {
       await loaded(new MemoryStore());
       await joined(1, alice);

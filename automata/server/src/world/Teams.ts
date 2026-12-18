@@ -1,4 +1,11 @@
-import { type ItemId, soloTeamName } from "@learn-sdn-hub/automata-core";
+import {
+  ITEM_IDS,
+  type ItemId,
+  type TeamUnlocks,
+  type Unlocks,
+  soloTeamName,
+  teamTier,
+} from "@learn-sdn-hub/automata-core";
 
 import type { TeamProgressRecord, TeamRecord } from "../store/Store";
 
@@ -76,6 +83,26 @@ export class Teams {
 
   obtainedBy(teamId: number): ReadonlySet<string> {
     return this.obtained.get(teamId) ?? new Set();
+  }
+
+  // the team's highest open tier: tiers 0 and 1 until Stage 4's engine
+  // phases open more (#64)
+  tierOf(_teamId: number): number {
+    return teamTier(0);
+  }
+
+  unlocksOf(teamId: number): TeamUnlocks {
+    return { tier: this.tierOf(teamId), obtained: this.obtainedBy(teamId) };
+  }
+
+  // the Unlocks message: the items this catalogue knows, in its order
+  unlocksMessage(teamId: number): Unlocks {
+    const obtained = this.obtainedBy(teamId);
+    return {
+      type: "Unlocks",
+      tier: this.tierOf(teamId),
+      obtained: ITEM_IDS.filter((item) => obtained.has(item)),
+    };
   }
 
   progressRecord(teamId: number): TeamProgressRecord {

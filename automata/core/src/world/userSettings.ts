@@ -24,6 +24,7 @@ export const KEY_ACTIONS = [
   "fly", // platform admins only (#212)
   "map",
   "inventory", // Stage 3 Task 1
+  "interact", // Task 3: pick up, and later open and use (#113)
 ] as const;
 
 export type KeyAction = (typeof KEY_ACTIONS)[number];
@@ -64,6 +65,7 @@ export const DEFAULT_USER_SETTINGS: Readonly<UserSettings> = Object.freeze({
     fly: "KeyF",
     map: "KeyM",
     inventory: "Tab",
+    interact: "KeyE",
   }),
   sprint: "hold",
   crouch: "hold",

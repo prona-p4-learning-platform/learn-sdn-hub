@@ -131,8 +131,8 @@ export interface LobbyOptions {
 }
 
 // the requests the lobby answers; LeaveWorld is the Host's, in-world
-// control (ReturnToSpawn, the map markers, Inventory, Build) the world
-// worker's
+// control (ReturnToSpawn, the map markers, Inventory, Build, Gather,
+// Craft) the world worker's
 export type LobbyRequest = Exclude<
   ControlMessage,
   {
@@ -147,7 +147,10 @@ export type LobbyRequest = Exclude<
       | "RemoveMapMarker"
       | "MapMarkers"
       | "Inventory"
-      | "Build";
+      | "Build"
+      | "Gather"
+      | "Craft"
+      | "Unlocks";
   }
 >;
 

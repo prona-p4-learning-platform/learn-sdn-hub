@@ -52,16 +52,43 @@ describe("items", () => {
       brickHousing: 10,
       heatSuit: 1,
       coldSuit: 1,
+      ironOre: 100,
+      limestone: 100,
+      thrumite: 100,
+      sulfur: 100,
+      pyrelithOre: 100,
+      sand: 100,
+      rimeglass: 100,
+      ice: 100,
     };
     for (const id of ITEM_IDS) {
       expect([id, stackSize(id)]).toEqual([id, expected[id]]);
     }
   });
 
-  it("keeps to tiers 0 and 1, except the suits of the suit slot (#145)", () => {
+  // the raw resources of later tiers, so every solid deposit and wall
+  // formation yields an item (Task 3)
+  const laterResources: Partial<Record<ItemId, number>> = {
+    ironOre: 2,
+    limestone: 2,
+    thrumite: 3,
+    sulfur: 3,
+    pyrelithOre: 4,
+    sand: 4,
+    rimeglass: 5,
+    ice: 5,
+  };
+
+  it("keeps to tiers 0 and 1, except the suits of the suit slot (#145) and raw resources", () => {
     for (const id of ITEM_IDS) {
       if (isSuit(id)) {
         expect(ITEMS[id].tier).toBeGreaterThanOrEqual(4);
+      } else if (laterResources[id] !== undefined) {
+        expect([id, ITEMS[id].tier, ITEMS[id].kind]).toEqual([
+          id,
+          laterResources[id],
+          "resource",
+        ]);
       } else {
         expect([id, ITEMS[id].tier <= 1]).toEqual([id, true]);
       }
@@ -73,7 +100,8 @@ describe("items", () => {
     expect(isItemId("wood")).toBe(true);
     expect(isItemId("constructor")).toBe(false);
     expect(isItemId("toString")).toBe(false);
-    expect(isItemId("ironOre")).toBe(false);
+    expect(isItemId("ironOre")).toBe(true);
+    expect(isItemId("ironPlate")).toBe(false);
     expect(isItemId(3)).toBe(false);
   });
 });
@@ -241,9 +269,17 @@ describe("harvest tiers (#17)", () => {
     expect(levelMines(1, 2)).toBe(true);
   });
 
-  it("knows the stone pickaxe and copper ore", () => {
+  it("knows the stone pickaxe and the tiered ores", () => {
     expect(PICKAXE_LEVELS).toEqual({ stonePickaxe: 0 });
-    expect(ORE_TIERS).toEqual({ copperOre: 1 });
+    expect(ORE_TIERS).toEqual({
+      copperOre: 1,
+      ironOre: 2,
+      thrumite: 3,
+      pyrelithOre: 4,
+      rimeglass: 5,
+    });
+    expect(pickaxeMines("stonePickaxe", "ironOre")).toBe(false);
+    expect(pickaxeMines("stonePickaxe", "limestone")).toBe(true);
     expect(pickaxeMines("stonePickaxe", "copperOre")).toBe(true);
     // non-tiered deposits take any pickaxe
     expect(pickaxeMines("stonePickaxe", "stone")).toBe(true);

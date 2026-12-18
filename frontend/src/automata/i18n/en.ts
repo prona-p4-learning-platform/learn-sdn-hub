@@ -86,6 +86,15 @@ const reasons: ReasonTexts = {
   "reason.inventory.full": "Your inventory is full.",
   "reason.build.occupied": "Something is already built there.",
   "reason.build.notFound": "That is no longer there.",
+  "reason.gather.notFound": "That is no longer there.",
+  "reason.gather.reach": "That is out of reach. Move closer.",
+  "reason.gather.tool":
+    "Hold the right tool: an axe for trees, a pickaxe for rock, ore and deposits.",
+  "reason.gather.tier": "Your pickaxe is not good enough for this.",
+  "reason.gather.notSolid": "Only a pump or an extractor can tap this.",
+  "reason.craft.locked": "Your team has not unlocked this recipe yet.",
+  "reason.craft.station": "Stand within reach of your team's workbench.",
+  "reason.craft.inputs": "You do not have everything this recipe needs.",
 };
 
 // the catalogue's items (#173), the tier 0-1 subset of Stage 3
@@ -110,6 +119,14 @@ const items: ItemTexts = {
   "item.brickHousing": "Brick housing",
   "item.heatSuit": "Heat suit",
   "item.coldSuit": "Cold suit",
+  "item.ironOre": "Iron ore",
+  "item.limestone": "Limestone",
+  "item.thrumite": "Thrumite",
+  "item.sulfur": "Sulfur",
+  "item.pyrelithOre": "Pyrelith ore",
+  "item.sand": "Sand",
+  "item.rimeglass": "Rimeglass",
+  "item.ice": "Ice",
 };
 
 const presets: PresetTexts = {
@@ -335,6 +352,34 @@ const ui = {
   "world.inventory.suit": "Suit",
   "world.inventory.empty": "empty",
   "world.inventory.close": "Close inventory",
+  "world.aim.stone": "Loose stone",
+  "world.aim.branch": "Branch",
+  "world.aim.tree": "Tree",
+  "world.aim.rock": "Rock formation",
+  "world.aim.wall": "{item} formation",
+  "world.aim.deposit": "{item} deposit",
+  "world.aim.waterWell": "Water well",
+  "world.aim.crudeOil": "Oil well",
+  "world.aim.naturalGas": "Gas well",
+  "world.aim.geothermalVent": "Geothermal vent",
+  "world.aim.workbench": "Workbench",
+  "world.aim.pickUp": "{key}: pick up",
+  "world.aim.chop": "Hold the left mouse button to chop",
+  "world.aim.mine": "Hold the left mouse button to mine",
+  "world.aim.craft": "{key}: craft",
+  "world.aim.otherTeam": "Another team's",
+  "world.craft.title": "Crafting",
+  "world.craft.hand": "By hand",
+  "world.craft.workbench": "At the workbench",
+  "world.craft.needWorkbench":
+    "Stand within reach of your team's workbench to craft these.",
+  "world.craft.input": "{count} {item} ({held})",
+  "world.craft.lockedItems": "Locked: your team needs to obtain {items} first.",
+  "world.craft.lockedTier": "Locked until your team reaches tier {tier}.",
+  "world.craft.craft": "Craft",
+  "world.craft.button": "Craft {item}",
+  "world.craft.help":
+    "Click to craft one, Shift-click to craft as many as you can.",
 
   "world.give.open": "Give items",
   "world.give.title": "Give items (development)",
@@ -357,6 +402,7 @@ const ui = {
   "settings.action.fly": "Fly (platform admins)",
   "settings.action.map": "Map",
   "settings.action.inventory": "Inventory",
+  "settings.action.interact": "Pick up and use",
   "settings.rebind": "Change the key for {action}",
   "settings.pressKey": "Press a key for this action. Esc cancels.",
   "settings.keyInUse": "{key} is already used for {action}.",

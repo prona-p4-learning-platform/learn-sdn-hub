@@ -2,10 +2,15 @@ import {
   AUTOMATA_PROTOCOL_VERSION,
   type AddMapMarker,
   type BuildRequest,
+  type CraftRequest,
   type Entity,
   ExploredArea,
+  type GatherRequest,
   HEIGHT,
   type InventoryRequest,
+  type ItemAmount,
+  type ItemId,
+  MOVE_FLAGS,
   MAX_HEALTH,
   MAX_MARKERS,
   type MapMarker,
@@ -13,11 +18,13 @@ import {
   type Move,
   PhysicsWorld,
   type PlayerState,
+  type Point,
   type ReasonCode,
   type RemoveMapMarker,
   type ReturnToSpawn,
   SWIM_LIMIT,
   type SubscribeRegions,
+  addItems,
   type Terrain,
   type WorldSettings,
   bodyBlocked,
@@ -27,8 +34,13 @@ import {
   encodeExplored,
   encodeMessage,
   entityRegion,
+  eyeOf,
+  gatherPlan,
   heldItems,
   isqrt,
+  parseObjectId,
+  pickUpYield,
+  regionKey,
   regionOfCell,
   splitExploredTiles,
 } from "@learn-sdn-hub/automata-core";
@@ -40,9 +52,12 @@ import type {
   TeamRecord,
   WorldObjectRecord,
 } from "../store/Store";
+import { RateLimiter } from "../lobby/rateLimit";
 import type { PlayerInfo } from "../worker/messages";
 import { Batch } from "./Batch";
+import { applyCraft } from "./Crafting";
 import { Entities, type PlaceInput } from "./Entities";
+import { type Gathering, findTarget, fits, remainingSteps } from "./Gathering";
 import {
   type HeldInventory,
   applyInventoryRequest,
@@ -77,6 +92,14 @@ import { Teams } from "./Teams";
 // players in its regions, so name labels no longer show from far away.
 // Until Task 4, platform admins place and remove entities directly with
 // the development flag (Build devPlace, devRemove).
+// Task 3 brings gathering and crafting (Gather, Craft): picked-up stones
+// and branches, felled trees and emptied formations stay harvested (#20)
+// and every subscriber of their region learns it (ObjectHarvested); a
+// player holding the button gets GatherProgress, and the tick gives the
+// items as each step completes, as long as the target stands, is in
+// reach and the right tool is in hand. A team's unlocks go to its players
+// after Welcome and whenever it obtains something new (#74). Gathering and
+// crafting count towards 10 actions a second per player (#52).
 
 export const TICK_MS = 50; // 20 Hz
 const TICKS_PER_STATES = 2; // PlayerStates at 10 Hz
@@ -84,6 +107,9 @@ const DENSITY_BLOCKS = 512; // cached per world (B7)
 const CORRECTION_LOG_MS = 1000; // at most one log line per player and second
 const UNIT = 256; // position units per metre
 export const SAVE_INTERVAL_MS = 30_000; // a changed player record is written this often
+// build and interaction actions (#52): 10 at once, then one every 100 ms
+const ACTIONS_AT_ONCE = 10;
+const ACTION_REFILL_MS = 100;
 
 // delivers one frame to several sessions of this world
 export type Send = (sessionIds: number[], frame: Uint8Array) => void;
@@ -120,6 +146,7 @@ interface Player {
   teamId: number;
   held: HeldInventory;
   health: number;
+  gathering: Gathering | null; // holding the button on a target (Task 3)
 }
 
 // what a runtime needs of the world's stored metadata
@@ -150,6 +177,7 @@ export class WorldRuntime {
   private readonly saveEntity: (entity: EntityRecord) => void;
   private readonly deleteEntity: (worldId: string, entityId: number) => void;
   private readonly saveWorldObject: (object: WorldObjectRecord) => void;
+  private readonly actions: RateLimiter;
 
   // throws for a generator version this server does not know
   constructor(
@@ -185,6 +213,7 @@ export class WorldRuntime {
     this.saveEntity = options.saveEntity ?? (() => {});
     this.deleteEntity = options.deleteEntity ?? (() => {});
     this.saveWorldObject = options.saveWorldObject ?? (() => {});
+    this.actions = new RateLimiter(ACTIONS_AT_ONCE, ACTION_REFILL_MS, now);
   }
 
   get tick(): number {
@@ -254,6 +283,7 @@ export class WorldRuntime {
         health <= MAX_HEALTH
           ? health
           : MAX_HEALTH,
+      gathering: null,
     };
     this.players.set(sessionId, joined);
     if (dropped > 0) {
@@ -262,7 +292,8 @@ export class WorldRuntime {
         `[automata] world ${this.worldId}: ${dropped} unreadable stack(s) of player ${joined.playerId} dropped`,
       );
     }
-    this.recordObtained(joined);
+    // the joiner learns their unlocks after Welcome, below
+    this.recordObtained(joined, joined);
 
     this.send(
       [sessionId],
@@ -284,6 +315,10 @@ export class WorldRuntime {
       }),
     );
     this.send([sessionId], encodeMessage(inventoryView(held)));
+    this.send(
+      [sessionId],
+      encodeMessage(this.teams.unlocksMessage(team.teamId)),
+    );
     this.sendMarkers(joined);
     for (const message of splitExploredTiles(explored.tiles())) {
       this.send([sessionId], encodeMessage(message));
@@ -436,6 +471,89 @@ export class WorldRuntime {
     this.markPlayer(player);
   }
 
+  // Gather (Task 3): stop always succeeds; pickUp and start count as
+  // actions (#52). A start on another target drops the progress so far.
+  gather(sessionId: number, request: GatherRequest): void {
+    const player = this.players.get(sessionId);
+    if (!player) return;
+    if (request.op === "stop") {
+      this.endGathering(player, "ok");
+      this.answer(sessionId, request.requestId, "ok");
+      return;
+    }
+    if (!this.actions.take(player.info.userId)) {
+      this.answer(sessionId, request.requestId, "rate.limited");
+      return;
+    }
+    if (request.op === "pickUp") {
+      this.answer(
+        sessionId,
+        request.requestId,
+        this.pickUp(player, request.target),
+      );
+      return;
+    }
+    if (player.gathering?.id === request.target) {
+      this.answer(sessionId, request.requestId, "ok");
+      return;
+    }
+    // another target: the progress so far is gone, and the client hears it
+    // even if the new target is refused
+    this.endGathering(player, "ok");
+    const found = findTarget(
+      this.terrain,
+      this.entities,
+      request.target,
+      this.eyeOf(player),
+    );
+    if (typeof found === "string") {
+      this.answer(sessionId, request.requestId, found);
+      return;
+    }
+    const plan = gatherPlan(
+      found,
+      this.heldItem(player),
+      this.teams.tierOf(player.teamId),
+    );
+    if (typeof plan === "string") {
+      this.answer(sessionId, request.requestId, plan);
+      return;
+    }
+    if (!fits(player.held.inventory, plan.yields)) {
+      this.answer(sessionId, request.requestId, "inventory.full");
+      return;
+    }
+    player.gathering = {
+      id: request.target,
+      target: found,
+      plan,
+      stepStartedAt: this.now(),
+    };
+    this.answer(sessionId, request.requestId, "ok");
+    this.sendProgress(player, player.gathering, true, "ok");
+  }
+
+  // Craft (Task 3): instant (#77), at the team's workbench for workbench
+  // recipes (#110); counts as an action (#52)
+  craft(sessionId: number, request: CraftRequest): void {
+    const player = this.players.get(sessionId);
+    if (!player) return;
+    if (!this.actions.take(player.info.userId)) {
+      this.answer(sessionId, request.requestId, "rate.limited");
+      return;
+    }
+    const code = applyCraft(
+      player.held,
+      request,
+      this.teams.unlocksOf(player.teamId),
+      this.entities.set,
+      player.teamId,
+      this.eyeOf(player),
+    );
+    this.answer(sessionId, request.requestId, code);
+    if (code === "ok") this.inventoryChanged(player);
+  }
+
   // SubscribeRegions (Task 2): the regions the client wants, as far as they
   // lie within reach of where the server has the player; their snapshots
   // follow at once and in the next ticks, nearest first
@@ -535,18 +653,11 @@ export class WorldRuntime {
     return true;
   }
 
-  // marks a generated object harvested and writes it; listeners learn of
-  // it with Task 3's gathering, until then from the next snapshot
+  // marks a generated object harvested, writes it and tells its region's
+  // listeners (#20)
   harvestObject(objectId: string): boolean {
     if (!this.entities.harvest(objectId, new Date(this.now()))) return false;
-    this.batch.mark(
-      `object\n${objectId}`,
-      () => {
-        const record = this.entities.objectRecord(objectId);
-        if (record !== null) this.saveWorldObject(record);
-      },
-      this.now(),
-    );
+    this.objectChanged(objectId, true);
     return true;
   }
 
@@ -575,6 +686,9 @@ export class WorldRuntime {
       player.changed = false;
       player.savedAt = now;
       this.save(this.recordOf(player));
+    }
+    for (const player of this.players.values()) {
+      if (player.gathering !== null) this.advanceGathering(player, now);
     }
     this.batch.flush(now);
     for (const player of this.players.values()) this.sendSnapshots(player);
@@ -632,20 +746,7 @@ export class WorldRuntime {
     );
   }
 
-  private answer(
-    sessionId: number,
-    requestId: number,
-    code: Extract<
-      ReasonCode,
-      | "ok"
-      | "move.cancelled"
-      | "marker.limit"
-      | "marker.notFound"
-      | "permission.denied"
-      | "build.occupied"
-      | "build.notFound"
-    >,
-  ): void {
+  private answer(sessionId: number, requestId: number, code: ReasonCode): void {
     this.send([sessionId], encodeMessage({ type: "Result", requestId, code }));
   }
 
@@ -653,12 +754,175 @@ export class WorldRuntime {
     return this.devCommands && info.platformAdmin;
   }
 
-  // the items the player holds count as obtained by their team (#74)
-  private recordObtained(player: Player): void {
+  // the items the player holds count as obtained by their team (#74);
+  // something new goes to the team's players here, but quiet
+  private recordObtained(player: Player, quiet?: Player): void {
     if (
-      this.teams.recordObtained(player.teamId, heldItems(player.held.inventory))
+      !this.teams.recordObtained(
+        player.teamId,
+        heldItems(player.held.inventory),
+      )
     ) {
-      this.markProgress(player.teamId);
+      return;
+    }
+    this.markProgress(player.teamId);
+    const sessions = [...this.players.values()]
+      .filter((other) => other.teamId === player.teamId && other !== quiet)
+      .map((other) => other.sessionId);
+    if (sessions.length > 0) {
+      this.send(
+        sessions,
+        encodeMessage(this.teams.unlocksMessage(player.teamId)),
+      );
+    }
+  }
+
+  // after the server changed the inventory: the view, the unlocks, the
+  // record
+  private inventoryChanged(player: Player): void {
+    this.send([player.sessionId], encodeMessage(inventoryView(player.held)));
+    this.recordObtained(player);
+    this.markPlayer(player);
+  }
+
+  // --- gathering (Task 3) ----------------------------------------------------
+
+  private eyeOf(player: Player): Point {
+    const { x, y, z, flags } = player.motion;
+    return eyeOf(x, y, z, (flags & MOVE_FLAGS.crouched) !== 0);
+  }
+
+  private heldItem(player: Player): ItemId | null {
+    const { inventory, selected } = player.held;
+    return inventory.slots[selected]?.item ?? null;
+  }
+
+  // adds every amount, or nothing if they do not all fit
+  private give(player: Player, amounts: readonly ItemAmount[]): boolean {
+    if (!fits(player.held.inventory, amounts)) return false;
+    for (const { item, count } of amounts) {
+      addItems(player.held.inventory, item, count);
+    }
+    return true;
+  }
+
+  // a loose stone or branch into the inventory (#13)
+  private pickUp(player: Player, objectId: string): ReasonCode {
+    const found = findTarget(
+      this.terrain,
+      this.entities,
+      objectId,
+      this.eyeOf(player),
+    );
+    if (typeof found === "string") return found;
+    const amount = found.kind === "object" ? pickUpYield(found.object) : null;
+    if (amount === null) return "gather.notFound";
+    if (!this.give(player, [amount])) return "inventory.full";
+    this.harvestObject(objectId);
+    this.inventoryChanged(player);
+    return "ok";
+  }
+
+  // the held progress: checks the target, reach and tool, then completes
+  // every step that is due
+  private advanceGathering(player: Player, now: number): void {
+    const gathering = player.gathering;
+    if (gathering === null) return;
+    const found = findTarget(
+      this.terrain,
+      this.entities,
+      gathering.id,
+      this.eyeOf(player),
+    );
+    if (typeof found === "string") {
+      this.endGathering(player, found);
+      return;
+    }
+    const plan = gatherPlan(
+      found,
+      this.heldItem(player),
+      this.teams.tierOf(player.teamId),
+    );
+    if (typeof plan === "string") {
+      this.endGathering(player, plan);
+      return;
+    }
+    gathering.plan = plan;
+    let changed = false;
+    let done = false;
+    while (!done && now - gathering.stepStartedAt >= plan.stepMs) {
+      if (!this.give(player, plan.yields)) {
+        if (changed) this.inventoryChanged(player);
+        this.endGathering(player, "inventory.full");
+        return;
+      }
+      changed = true;
+      gathering.stepStartedAt += plan.stepMs;
+      done = this.completeStep(gathering);
+    }
+    if (!changed) return;
+    this.inventoryChanged(player);
+    if (done) this.endGathering(player, "ok");
+    else this.sendProgress(player, gathering, true, "ok");
+  }
+
+  // a step's mark on the target; true once the target is used up
+  private completeStep(gathering: Gathering): boolean {
+    const { target, plan, id } = gathering;
+    if (target.kind === "deposit" || plan.total === null) return false;
+    if (plan.action === "fell") return this.harvestObject(id) || true;
+    const emptied = this.entities.mine(id, plan.total, new Date(this.now()));
+    this.objectChanged(id, emptied);
+    return emptied;
+  }
+
+  // ends the player's gathering, if any, and tells them why
+  private endGathering(player: Player, code: ReasonCode): void {
+    const gathering = player.gathering;
+    if (gathering === null) return;
+    player.gathering = null;
+    this.sendProgress(player, gathering, false, code);
+  }
+
+  private sendProgress(
+    player: Player,
+    gathering: Gathering,
+    working: boolean,
+    code: ReasonCode,
+  ): void {
+    const { stepMs } = gathering.plan;
+    const elapsed = Math.max(0, this.now() - gathering.stepStartedAt);
+    this.send(
+      [player.sessionId],
+      encodeMessage({
+        type: "GatherProgress",
+        target: gathering.id,
+        working,
+        stepMs,
+        elapsedMs: Math.min(elapsed, stepMs),
+        remaining: remainingSteps(gathering, this.entities),
+        code,
+      }),
+    );
+  }
+
+  // writes a changed object with the batch; a harvested one goes to its
+  // region's listeners
+  private objectChanged(objectId: string, harvested: boolean): void {
+    this.batch.mark(
+      `object\n${objectId}`,
+      () => {
+        const record = this.entities.objectRecord(objectId);
+        if (record !== null) this.saveWorldObject(record);
+      },
+      this.now(),
+    );
+    const parts = parseObjectId(objectId);
+    if (harvested && parts !== null) {
+      this.tellRegion(regionKey(parts.rx, parts.rz), {
+        type: "ObjectHarvested",
+        objectId,
+      });
     }
   }
 
