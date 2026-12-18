@@ -51,6 +51,24 @@ export const REASON_CODES = [
   "craft.locked", // Craft: the team has not unlocked the recipe (#18, #64)
   "craft.station", // Craft: no workbench of the team within reach (#110)
   "craft.inputs", // Craft: the inventory lacks inputs
+  "build.notPlaceable", // Build: players do not place this kind (yet): runs, the engine link, crates
+  "build.locked", // Build: the building is above the team's tier (#64)
+  "build.reach", // Build: the footprint or the entity is beyond the build reach (#52)
+  "build.bounds", // Build: beyond the world's radius, the build ceiling or bedrock (#132)
+  "build.slope", // Build: the ground under the footprint varies by more than 1 m (#58)
+  "build.buried", // Build: a foundation or ramp completely inside the terrain (#59)
+  "build.deposit", // Build: an extractor needs a solid deposit under it (#72, #230)
+  "build.depositTaken", // Build: the deposit has its extractor (#72)
+  "build.blocked", // Build: a tree or formation stands in the footprint (#39)
+  "build.player", // Build: a player stands in the footprint (#104)
+  "build.cost", // Build: the inventory cannot pay the cost (#1, #56)
+  "build.config", // Build: a setting this kind does not have
+  "protected", // another team's building: only its team and the world owner change it (#24, #72)
+  "limit.player", // Build: the player's building limit is reached (#87)
+  "limit.team", // Build: the team's building limit is reached (#87)
+  "limit.world", // Build: the world's building limit is reached (#87)
+  "container.notFound", // Container: no container with this id
+  "container.reach", // Container: the container is out of reach
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

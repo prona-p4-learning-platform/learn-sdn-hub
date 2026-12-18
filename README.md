@@ -292,7 +292,7 @@ AUTOMATA_INTERNAL_TOKEN="<shared secret>" npm run start   # or npm run dev
 | `AUTOMATA_MAX_PLAYERS_PER_WORLD` | `64` | cap for a world's maximum players (a new world starts with 32, or this cap if lower) |
 | `AUTOMATA_MAX_BUILDINGS_PER_WORLD` | `20000` | cap for a world's building limits per player, per team and per world |
 | `AUTOMATA_DELETE_GRACE_DAYS` | `7` | a deleted world is kept this many days for its owner to restore, then purged by a daily job |
-| `AUTOMATA_DEV_COMMANDS` | unset | `1` lets platform admins give themselves items from the in-world menu, to check buildings and machines before they can be made, and, until building comes (Stage 3 Task 4), place and remove buildings directly (`automataDebug.place` and `remove` in development builds); `0` or unset turns it off. For development and manual checks only, never in production |
+| `AUTOMATA_DEV_COMMANDS` | unset | `1` lets platform admins give themselves items from the in-world menu, to check buildings and machines before they can be made, and place and remove buildings directly, without rules or cost (`automataDebug.place` and `remove` in development builds); every player builds without it; `0` or unset turns it off. For development and manual checks only, never in production |
 
 `GET /internal/health` answers `{"status":"ok"}` with the header `Authorization: Bearer <AUTOMATA_INTERNAL_TOKEN>`.
 

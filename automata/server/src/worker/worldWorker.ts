@@ -299,13 +299,14 @@ export class WorldWorker {
   }
 
   // a lobby change of a loaded world's metadata, which this worker writes
-  // (#175). Stage 1's runtime keeps no metadata; later stages apply the
-  // changes to their running world here as well.
+  // (#175) and the running world applies at once (Stage 3 Task 4: its
+  // owner and building limits)
   private async update(
     worldId: string,
     updateId: number,
     changes: WorldChanges,
   ): Promise<void> {
+    this.runtimes.get(worldId)?.updateWorld(changes);
     let ok = true;
     try {
       await this.store.updateWorld(worldId, changes);
@@ -321,7 +322,7 @@ export class WorldWorker {
 
   // in-world frames arrive undecoded: a client's Move, SubscribeRegions
   // or in-world control (ReturnToSpawn, the map markers, Inventory,
-  // Build, Gather, Craft); anything else breaks the protocol
+  // Build, Container, Gather, Craft); anything else breaks the protocol
   private frame(worldId: string, sessionId: number, frame: Uint8Array): void {
     const runtime = this.runtimes.get(worldId);
     if (!runtime) return;
@@ -344,6 +345,8 @@ export class WorldWorker {
         runtime.subscribe(sessionId, message);
       } else if (message.type === "Build") {
         runtime.build(sessionId, message);
+      } else if (message.type === "Container") {
+        runtime.container(sessionId, message);
       } else if (message.type === "Gather") {
         runtime.gather(sessionId, message);
       } else if (message.type === "Craft") {

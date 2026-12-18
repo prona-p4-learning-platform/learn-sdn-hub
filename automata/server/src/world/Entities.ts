@@ -66,6 +66,10 @@ export class Entities {
   // formations mined in part (Task 3): the items taken, and when
   private readonly mined = new Map<string, { count: number; at: Date }>();
   private nextId = 1;
+  // entities per builder and per team, for the building limits (Task 4,
+  // #87): every entity counts, dismantle crates too
+  private readonly byBuilder = new Map<string, number>();
+  private readonly byTeam = new Map<number, number>();
 
   // loads the stored records; unreadable or overlapping ones are left out
   // (and left in the store, for a later catalogue), counted in skipped
@@ -93,6 +97,7 @@ export class Entities {
         builder: record.builder,
         placedAt: record.placedAt,
       });
+      this.count(record.builder, entity.teamId, 1);
     }
     for (const record of objects) {
       if (record.state === "harvested" && this.set.harvest(record.objectId)) {
@@ -122,6 +127,16 @@ export class Entities {
     return this.set.size;
   }
 
+  // the entities a user built in this world
+  builtBy(userId: string): number {
+    return this.byBuilder.get(userId) ?? 0;
+  }
+
+  // the entities of a team
+  ofTeam(teamId: number): number {
+    return this.byTeam.get(teamId) ?? 0;
+  }
+
   // the new entity, or null if a cell is taken or no id is left
   place(input: PlaceInput, now: Date): Entity | null {
     if (this.nextId > 0xffff_ffff) return null;
@@ -137,12 +152,16 @@ export class Entities {
     if (entityProblem(entity) !== null || !this.set.add(entity)) return null;
     this.nextId++;
     this.placed.set(entity.entityId, { builder: input.builder, placedAt: now });
+    this.count(input.builder, entity.teamId, 1);
     return entity;
   }
 
   remove(entityId: number): Entity | null {
     const entity = this.set.remove(entityId);
-    if (entity !== null) this.placed.delete(entityId);
+    if (entity === null) return null;
+    const builder = this.placed.get(entityId)?.builder;
+    if (builder !== undefined) this.count(builder, entity.teamId, -1);
+    this.placed.delete(entityId);
     return entity;
   }
 
@@ -150,7 +169,21 @@ export class Entities {
   replace(entity: Entity): Entity | null {
     const old = this.set.get(entity.entityId);
     if (old === undefined || entityProblem(entity) !== null) return null;
-    return this.set.replace(entity) ? old : null;
+    if (!this.set.replace(entity)) return null;
+    if (old.teamId !== entity.teamId) {
+      this.byTeam.set(old.teamId, (this.byTeam.get(old.teamId) ?? 1) - 1);
+      this.byTeam.set(entity.teamId, (this.byTeam.get(entity.teamId) ?? 0) + 1);
+    }
+    return old;
+  }
+
+  private count(builder: string, teamId: number, delta: number): void {
+    const built = (this.byBuilder.get(builder) ?? 0) + delta;
+    if (built > 0) this.byBuilder.set(builder, built);
+    else this.byBuilder.delete(builder);
+    const team = (this.byTeam.get(teamId) ?? 0) + delta;
+    if (team > 0) this.byTeam.set(teamId, team);
+    else this.byTeam.delete(teamId);
   }
 
   // false if already harvested or no generated object

@@ -148,6 +148,7 @@ export type LobbyRequest = Exclude<
       | "MapMarkers"
       | "Inventory"
       | "Build"
+      | "Container"
       | "Gather"
       | "Craft"
       | "Unlocks";

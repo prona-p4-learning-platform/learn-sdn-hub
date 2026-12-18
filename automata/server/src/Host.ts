@@ -433,6 +433,7 @@ export class Host implements PoolSink, LobbySessions {
       message.type === "RemoveMapMarker" ||
       message.type === "Inventory" ||
       message.type === "Build" ||
+      message.type === "Container" ||
       message.type === "Gather" ||
       message.type === "Craft"
     ) {

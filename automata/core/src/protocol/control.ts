@@ -29,6 +29,7 @@ import {
 import { type PresetLabel, isPresetLabel } from "../world/presets";
 import { type WorldSettingsInput, settingsInput } from "../world/settings";
 import { type UserSettings, userSettings } from "../world/userSettings";
+import { MAX_CONFIG_BYTES } from "./binary";
 import { type ReasonCode, isReasonCode } from "./codes";
 import {
   I32_MAX,
@@ -337,30 +338,61 @@ export type InventoryRequest = {
   requestId: number;
 } & InventoryOp;
 
-// Build (Stage 3 Task 2 on): one request per subject with an op. Until
-// Task 4 brings placing with costs and rules, platform admins place and
-// remove entities directly, only with AUTOMATA_DEV_COMMANDS (#227):
-// - devPlace: a building at a cell (the footprint's lowest corner after
-//   rotation, grid/cells.ts) for the caller's team, height for pieces of
-//   adjustable height (the shape's own if left out); Result data
-//   { entityId }, or build.occupied
-// - devRemove: any entity by id; ok or build.notFound
+// Build (Stage 3 Task 2 on): one request per subject with an op. Every
+// op but configure counts towards the 10 actions a second (#52).
+// - place (Task 4): a building at a cell (the footprint's lowest corner
+//   after rotation, grid/cells.ts) for the caller's team, height for
+//   pieces of adjustable height (the shape's own if left out). The server
+//   decides with grid/placement.ts and may snap the cell to the ground or
+//   a deposit; it checks the tier (build.locked), the limits (limit.*)
+//   and pays the cost (build.cost) in the same step. Result data
+//   { entityId, voided }: the loose stones and branches in the footprint
+//   go into the inventory, voided counts those that did not fit (#99).
+// - remove (Task 4): an entity of the caller's team, or any as the world
+//   owner (protected otherwise), within the build reach; its cost goes
+//   back into the inventory, the rest into a dismantle crate (#89, #94).
+//   Result data { crateId } when a crate was left. On a crate: takes what
+//   fits, as Container{takeAll}.
+// - configure (Task 4): settings of an entity, merged into its
+//   configuration; protected as remove; build.config for a setting the
+//   kind does not have (none has one before Task 6)
+// - devPlace, devRemove: platform admins, only with AUTOMATA_DEV_COMMANDS
+//   (#227): place without rules or cost (Result data { entityId }, or
+//   build.occupied) and remove any entity without refund (ok or
+//   build.notFound)
+export interface PlaceFields {
+  kind: BuildingId;
+  x: number;
+  y: number;
+  z: number;
+  rotation: Rotation;
+  height?: number;
+}
+
 export type BuildOp =
-  | {
-      op: "devPlace";
-      kind: BuildingId;
-      x: number;
-      y: number;
-      z: number;
-      rotation: Rotation;
-      height?: number;
-    }
+  | ({ op: "place" } & PlaceFields)
+  | { op: "remove"; entityId: number }
+  | { op: "configure"; entityId: number; config: { [key: string]: JsonValue } }
+  | ({ op: "devPlace" } & PlaceFields)
   | { op: "devRemove"; entityId: number };
 
 export type BuildRequest = {
   type: "Build";
   requestId: number;
 } & BuildOp;
+
+// Container (Stage 3 Task 4 on; Task 6 adds the container window): one
+// request per subject with an op.
+// - takeAll: everything that fits from a dismantle crate of the caller's
+//   team within reach (rules/crates.ts); container.notFound,
+//   container.reach, protected, inventory.full if nothing fits; an empty
+//   crate is removed
+export type ContainerOp = { op: "takeAll"; entityId: number };
+
+export type ContainerRequest = {
+  type: "Container";
+  requestId: number;
+} & ContainerOp;
 
 // Gather (Stage 3 Task 3): targets are generated objects and deposits by
 // id (gen/objects.ts, gen/deposits.ts), within the wire's range (i16
@@ -436,6 +468,7 @@ export type ControlMessage =
   | MapMarkers
   | InventoryRequest
   | BuildRequest
+  | ContainerRequest
   | GatherRequest
   | CraftRequest
   | Unlocks;
@@ -573,33 +606,66 @@ function inventoryOp(value: Record<string, unknown>): InventoryOp | null {
 const isGridCoordinate = (value: unknown): value is number =>
   isInteger(value, -MAX_GRID_COORDINATE, MAX_GRID_COORDINATE);
 
+function placeFields(value: Record<string, unknown>): PlaceFields | null {
+  const { kind, x, y, z, rotation, height } = value;
+  if (
+    typeof kind !== "string" ||
+    !isBuildingId(kind) ||
+    !isGridCoordinate(x) ||
+    !isInteger(y, GRID_MIN_Y, GRID_MAX_Y - 1) ||
+    !isGridCoordinate(z) ||
+    !isRotation(rotation) ||
+    (height !== undefined &&
+      (!isInteger(height, 1, U16_MAX) || !isValidHeight(kind, height)))
+  ) {
+    return null;
+  }
+  return height === undefined
+    ? { kind, x, y, z, rotation }
+    : { kind, x, y, z, rotation, height };
+}
+
+// a configuration change: a plain object whose JSON fits an entity's
+function configChange(value: unknown): { [key: string]: JsonValue } | null {
+  if (!isRecord(value)) return null;
+  let json: string;
+  try {
+    json = JSON.stringify(value);
+  } catch {
+    return null;
+  }
+  return encodeUtf8(json).length <= MAX_CONFIG_BYTES
+    ? (JSON.parse(json) as { [key: string]: JsonValue })
+    : null;
+}
+
 function buildOp(value: Record<string, unknown>): BuildOp | null {
   switch (value.op) {
+    case "place":
     case "devPlace": {
-      const { kind, x, y, z, rotation, height } = value;
-      if (
-        typeof kind !== "string" ||
-        !isBuildingId(kind) ||
-        !isGridCoordinate(x) ||
-        !isInteger(y, GRID_MIN_Y, GRID_MAX_Y - 1) ||
-        !isGridCoordinate(z) ||
-        !isRotation(rotation) ||
-        (height !== undefined &&
-          (!isInteger(height, 1, U16_MAX) || !isValidHeight(kind, height)))
-      ) {
-        return null;
-      }
-      return height === undefined
-        ? { op: "devPlace", kind, x, y, z, rotation }
-        : { op: "devPlace", kind, x, y, z, rotation, height };
+      const fields = placeFields(value);
+      return fields === null ? null : { op: value.op, ...fields };
     }
+    case "remove":
     case "devRemove":
       return isInteger(value.entityId, 1, U32_MAX)
-        ? { op: "devRemove", entityId: value.entityId }
+        ? { op: value.op, entityId: value.entityId }
         : null;
+    case "configure": {
+      const config = configChange(value.config);
+      return isInteger(value.entityId, 1, U32_MAX) && config !== null
+        ? { op: "configure", entityId: value.entityId, config }
+        : null;
+    }
     default:
       return null;
   }
+}
+
+function containerOp(value: Record<string, unknown>): ContainerOp | null {
+  return value.op === "takeAll" && isInteger(value.entityId, 1, U32_MAX)
+    ? { op: "takeAll", entityId: value.entityId }
+    : null;
 }
 
 // the longest target id: two i16 regions and a u16 index, with room
@@ -922,6 +988,12 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
     if (!isRecord(value) || !isRequestId(value.requestId)) return null;
     const op = buildOp(value);
     return op ? { type: "Build", requestId: value.requestId, ...op } : null;
+  },
+
+  Container: (value) => {
+    if (!isRecord(value) || !isRequestId(value.requestId)) return null;
+    const op = containerOp(value);
+    return op ? { type: "Container", requestId: value.requestId, ...op } : null;
   },
 
   Gather: (value) => {

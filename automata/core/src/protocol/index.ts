@@ -60,6 +60,7 @@ const fromClient: ReadonlySet<MessageType> = new Set<MessageType>([
   "RemoveMapMarker",
   "Inventory",
   "Build",
+  "Container",
   "Gather",
   "Craft",
   "Move",

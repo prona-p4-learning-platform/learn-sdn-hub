@@ -183,6 +183,26 @@ const examples: ControlMessage[] = [
     height: 16,
   },
   { type: "Build", requestId: 42, op: "devRemove", entityId: 0xffff_ffff },
+  {
+    type: "Build",
+    requestId: 43,
+    op: "place",
+    kind: "woodenSupport",
+    x: 5,
+    y: 10,
+    z: -7,
+    rotation: 1,
+    height: 8,
+  },
+  { type: "Build", requestId: 44, op: "remove", entityId: 7 },
+  {
+    type: "Build",
+    requestId: 45,
+    op: "configure",
+    entityId: 7,
+    config: { public: true, filter: ["wood", null] },
+  },
+  { type: "Container", requestId: 46, op: "takeAll", entityId: 9 },
   { type: "Gather", requestId: 50, op: "pickUp", target: "stone:-1:0:3" },
   { type: "Gather", requestId: 51, op: "start", target: "dep:2:-3:0" },
   { type: "Gather", requestId: 52, op: "stop" },
@@ -194,7 +214,7 @@ const examples: ControlMessage[] = [
 const optional: Partial<Record<ControlType, string[]>> = {
   Result: ["data"],
   ListMembers: ["offset"],
-  Build: ["height"], // devPlace: the shape's own height
+  Build: ["height"], // place and devPlace: the shape's own height
 };
 
 type Payload = Record<string, unknown>;
@@ -758,7 +778,36 @@ describe("build messages (Stage 3 Task 2)", () => {
     expect(
       check("Build", { requestId: 1, op: "devRemove", entityId: 0 }),
     ).toBeNull();
-    expect(check("Build", { ...place, op: "place" })).toBeNull();
+    expect(check("Build", { ...place, op: "build" })).toBeNull();
+  });
+
+  it("places, removes and configures as players do (Task 4)", () => {
+    const asPlayer = { ...place, op: "place" };
+    expect(check("Build", asPlayer)).toEqual({ type: "Build", ...asPlayer });
+    expect(check("Build", { ...asPlayer, rotation: 4 })).toBeNull();
+    expect(check("Build", { requestId: 1, op: "remove", entityId: 3 })).toEqual(
+      { type: "Build", requestId: 1, op: "remove", entityId: 3 },
+    );
+    expect(check("Build", { requestId: 1, op: "remove" })).toBeNull();
+    const configure = { requestId: 1, op: "configure", entityId: 3 };
+    expect(check("Build", { ...configure, config: { a: 1 } })).not.toBeNull();
+    // a plain object whose JSON fits an entity's configuration
+    expect(check("Build", { ...configure, config: [1] })).toBeNull();
+    expect(check("Build", { ...configure, config: "a" })).toBeNull();
+    expect(
+      check("Build", { ...configure, config: { a: "x".repeat(1100) } }),
+    ).toBeNull();
+  });
+
+  it("takes all from a container on tag 0x38", () => {
+    const take = { requestId: 1, op: "takeAll", entityId: 4 };
+    expect(check("Container", take)).toEqual({ type: "Container", ...take });
+    expect(check("Container", { ...take, op: "take" })).toBeNull();
+    expect(check("Container", { ...take, entityId: 0 })).toBeNull();
+    expect(
+      isClientMessage({ type: "Container", ...take } as ControlMessage),
+    ).toBe(true);
+    expect(Tag.Container).toBe(0x38);
   });
 
   it("is a client request on tag 0x37", () => {

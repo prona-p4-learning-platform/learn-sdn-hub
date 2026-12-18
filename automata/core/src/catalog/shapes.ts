@@ -117,6 +117,10 @@ export const BUILDING_IDS = [
   "railing",
   "lantern",
   "window",
+  // not in the catalogue: what a removal leaves when its refund does not
+  // fit (#89, #94); never placed by players, emptied with E (Stage 3
+  // Task 4). Appended, so the other indices on the wire stay.
+  "dismantleCrate",
 ] as const;
 
 export type BuildingId = (typeof BUILDING_IDS)[number];
@@ -310,6 +314,7 @@ export const BUILDING_SHAPES: Readonly<Record<BuildingId, BuildingShape>> =
     railing: shape([4, 1, 1]),
     lantern: shape([1, 1, 1]),
     window: shape([4, 1, 4]),
+    dismantleCrate: shape([1, 1, 1]),
   });
 
 export type ModelPoint = readonly [number, number, number];

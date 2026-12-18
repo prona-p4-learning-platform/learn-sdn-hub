@@ -2,6 +2,10 @@ import {
   AUTOMATA_PROTOCOL_VERSION,
   type AddMapMarker,
   type BuildRequest,
+  type BuildingLimits,
+  CRATE_KIND,
+  type ContainerRequest,
+  DEFAULT_BUILDING_LIMITS,
   type CraftRequest,
   type Entity,
   ExploredArea,
@@ -10,6 +14,7 @@ import {
   type InventoryRequest,
   type ItemAmount,
   type ItemId,
+  type JsonValue,
   MOVE_FLAGS,
   MAX_HEALTH,
   MAX_MARKERS,
@@ -17,6 +22,7 @@ import {
   type Message,
   type Move,
   PhysicsWorld,
+  type PlacementBody,
   type PlayerState,
   type Point,
   type ReasonCode,
@@ -24,7 +30,14 @@ import {
   type ReturnToSpawn,
   SWIM_LIMIT,
   type SubscribeRegions,
+  addAll,
   addItems,
+  crateConfig,
+  crateItems,
+  isCrate,
+  pay,
+  refundOf,
+  takeFromCrate,
   type Terrain,
   type WorldSettings,
   bodyBlocked,
@@ -50,11 +63,19 @@ import type {
   PlayerRecord,
   TeamProgressRecord,
   TeamRecord,
+  WorldChanges,
   WorldObjectRecord,
 } from "../store/Store";
 import { RateLimiter } from "../lobby/rateLimit";
 import type { PlayerInfo } from "../worker/messages";
 import { Batch } from "./Batch";
+import {
+  type Builder,
+  configureRefusal,
+  planPlace,
+  removeRefusal,
+  takeRefusal,
+} from "./Building";
 import { applyCraft } from "./Crafting";
 import { Entities, type PlaceInput } from "./Entities";
 import { type Gathering, findTarget, fits, remainingSteps } from "./Gathering";
@@ -90,8 +111,12 @@ import { Teams } from "./Teams";
 // subscriptions (Regions): a client gets a snapshot of each region it
 // subscribes to, then the region's changes, and PlayerStates only of the
 // players in its regions, so name labels no longer show from far away.
-// Until Task 4, platform admins place and remove entities directly with
-// the development flag (Build devPlace, devRemove).
+// Task 4 brings building (Build place, remove, configure; Building.ts):
+// placement rules, costs and refunds with dismantle crates, protection of
+// a team's buildings, the world owner's rights and the building limits,
+// which the lobby may change while the world runs (updateWorld). Platform
+// admins still place and remove directly with the development flag
+// (devPlace, devRemove).
 // Task 3 brings gathering and crafting (Gather, Craft): picked-up stones
 // and branches, felled trees and emptied formations stay harvested (#20)
 // and every subscriber of their region learns it (ObjectHarvested); a
@@ -99,7 +124,8 @@ import { Teams } from "./Teams";
 // items as each step completes, as long as the target stands, is in
 // reach and the right tool is in hand. A team's unlocks go to its players
 // after Welcome and whenever it obtains something new (#74). Gathering and
-// crafting count towards 10 actions a second per player (#52).
+// crafting count towards 10 actions a second per player (#52), as
+// building does.
 
 export const TICK_MS = 50; // 20 Hz
 const TICKS_PER_STATES = 2; // PlayerStates at 10 Hz
@@ -155,6 +181,10 @@ export interface RuntimeWorld {
   settings: WorldSettings;
   generatorVersion: number;
   createdAt: Date;
+  // Task 4: who owns it (#24) and its building limits (#87); without
+  // them nobody owns it and the defaults apply (#139)
+  ownerId?: string;
+  buildingLimits?: Required<BuildingLimits>;
 }
 
 export class WorldRuntime {
@@ -178,6 +208,8 @@ export class WorldRuntime {
   private readonly deleteEntity: (worldId: string, entityId: number) => void;
   private readonly saveWorldObject: (object: WorldObjectRecord) => void;
   private readonly actions: RateLimiter;
+  private ownerId: string | null;
+  private limits: Required<BuildingLimits>;
 
   // throws for a generator version this server does not know
   constructor(
@@ -214,6 +246,8 @@ export class WorldRuntime {
     this.deleteEntity = options.deleteEntity ?? (() => {});
     this.saveWorldObject = options.saveWorldObject ?? (() => {});
     this.actions = new RateLimiter(ACTIONS_AT_ONCE, ACTION_REFILL_MS, now);
+    this.ownerId = world.ownerId ?? null;
+    this.limits = { ...(world.buildingLimits ?? DEFAULT_BUILDING_LIMITS) };
   }
 
   get tick(): number {
@@ -569,12 +603,58 @@ export class WorldRuntime {
     this.sendSnapshots(player);
   }
 
-  // Build (Task 2): until Task 4 brings building with costs and rules,
-  // platform admins place and remove entities directly, only with
-  // AUTOMATA_DEV_COMMANDS (#227); anyone else is refused
+  // Build (Task 4): place, remove and configure with the rules, costs,
+  // protection and limits (Building.ts); each counts as an action (#52).
+  // devPlace and devRemove stay for platform admins with
+  // AUTOMATA_DEV_COMMANDS (#227).
   build(sessionId: number, request: BuildRequest): void {
     const player = this.players.get(sessionId);
     if (!player) return;
+    if (request.op === "devPlace" || request.op === "devRemove") {
+      this.devBuild(player, request);
+      return;
+    }
+    if (!this.actions.take(player.info.userId)) {
+      this.answer(sessionId, request.requestId, "rate.limited");
+      return;
+    }
+    if (request.op === "place") this.placeBuilding(player, request);
+    else if (request.op === "remove") {
+      this.removeBuilding(player, request.requestId, request.entityId);
+    } else this.configureBuilding(player, request);
+  }
+
+  // Container (Task 4; Task 6 brings the container window): takeAll
+  // empties a dismantle crate of the team as far as the inventory has
+  // room; counts as an action (#52)
+  container(sessionId: number, request: ContainerRequest): void {
+    const player = this.players.get(sessionId);
+    if (!player) return;
+    if (!this.actions.take(player.info.userId)) {
+      this.answer(sessionId, request.requestId, "rate.limited");
+      return;
+    }
+    this.answer(
+      sessionId,
+      request.requestId,
+      this.takeCrate(player, request.entityId),
+    );
+  }
+
+  // a lobby change of the running world (#175): a new owner, new
+  // building limits (a lower limit removes nothing, #87)
+  updateWorld(changes: WorldChanges): void {
+    if (changes.ownerId !== undefined) this.ownerId = changes.ownerId;
+    if (changes.buildingLimits !== undefined) {
+      this.limits = { ...changes.buildingLimits };
+    }
+  }
+
+  private devBuild(
+    player: Player,
+    request: Extract<BuildRequest, { op: "devPlace" | "devRemove" }>,
+  ): void {
+    const { sessionId } = player;
     if (!this.mayUseDevCommands(player.info)) {
       this.answer(sessionId, request.requestId, "permission.denied");
       return;
@@ -600,15 +680,184 @@ export class WorldRuntime {
       this.answer(sessionId, request.requestId, "build.occupied");
       return;
     }
-    this.send(
-      [sessionId],
-      encodeMessage({
-        type: "Result",
-        requestId: request.requestId,
-        code: "ok",
-        data: { entityId: entity.entityId },
-      }),
+    this.answerData(sessionId, request.requestId, {
+      entityId: entity.entityId,
+    });
+  }
+
+  // --- building (Task 4) -----------------------------------------------------
+
+  private builderOf(player: Player): Builder {
+    return {
+      userId: player.info.userId,
+      teamId: player.teamId,
+      worldOwner: player.info.userId === this.ownerId,
+      eye: this.eyeOf(player),
+      tier: this.teams.tierOf(player.teamId),
+      inventory: player.held.inventory,
+    };
+  }
+
+  // every player's body: nothing is placed where one stands (#104)
+  private bodies(): PlacementBody[] {
+    return [...this.players.values()].map(({ motion }) => ({
+      x: motion.x,
+      y: motion.y,
+      z: motion.z,
+      crouched: (motion.flags & MOVE_FLAGS.crouched) !== 0,
+    }));
+  }
+
+  // pays the cost, places the building and collects the loose stones and
+  // branches in its footprint in one step; what does not fit of those is
+  // voided (#99)
+  private placeBuilding(
+    player: Player,
+    request: Extract<BuildRequest, { op: "place" }>,
+  ): void {
+    const plan = planPlace(request, this.builderOf(player), {
+      terrain: this.terrain,
+      entities: this.entities,
+      bodies: this.bodies(),
+      limits: this.limits,
+    });
+    if (plan.code !== "ok") {
+      this.answer(player.sessionId, request.requestId, plan.code);
+      return;
+    }
+    const { inventory } = player.held;
+    if (!pay(inventory, plan.cost)) {
+      this.answer(player.sessionId, request.requestId, "build.cost");
+      return;
+    }
+    const entity = this.placeEntity({
+      kind: request.kind,
+      cell: plan.cell,
+      rotation: request.rotation,
+      height: request.height,
+      teamId: player.teamId,
+      builder: player.info.userId,
+      config: plan.config,
+    });
+    if (entity === null) {
+      // no entity id left: the cost goes back
+      addAll(inventory, plan.cost);
+      this.answer(player.sessionId, request.requestId, "build.occupied");
+      return;
+    }
+    let voided = 0;
+    for (const object of plan.collected) {
+      if (!this.harvestObject(object.id)) continue;
+      const amount = pickUpYield(object);
+      if (amount !== null) {
+        voided += addItems(inventory, amount.item, amount.count);
+      }
+    }
+    this.inventoryChanged(player);
+    this.answerData(player.sessionId, request.requestId, {
+      entityId: entity.entityId,
+      voided,
+    });
+  }
+
+  // gives the whole cost back; what does not fit goes into a dismantle
+  // crate of the remover's team at the building's cell (#89, #94). A crate
+  // is emptied instead.
+  private removeBuilding(
+    player: Player,
+    requestId: number,
+    entityId: number,
+  ): void {
+    const entity = this.entities.get(entityId);
+    if (entity === undefined) {
+      this.answer(player.sessionId, requestId, "build.notFound");
+      return;
+    }
+    if (isCrate(entity)) {
+      this.answer(
+        player.sessionId,
+        requestId,
+        this.takeCrate(player, entityId),
+      );
+      return;
+    }
+    const refused = removeRefusal(entity, this.builderOf(player));
+    if (refused !== null) {
+      this.answer(player.sessionId, requestId, refused);
+      return;
+    }
+    this.removeEntity(entityId);
+    const rest = addAll(player.held.inventory, refundOf(entity));
+    let crateId: number | null = null;
+    if (rest.length > 0) {
+      const crate = this.placeEntity({
+        kind: CRATE_KIND,
+        cell: entity.cell,
+        rotation: 0,
+        teamId: player.teamId,
+        builder: player.info.userId,
+        config: crateConfig(rest),
+      });
+      if (crate === null) {
+        console.warn(
+          `[automata] world ${this.worldId}: no dismantle crate for entity ${entityId}; its rest is lost`,
+        );
+      } else crateId = crate.entityId;
+    }
+    this.inventoryChanged(player);
+    this.answerData(
+      player.sessionId,
+      requestId,
+      crateId === null ? {} : { crateId },
     );
+  }
+
+  private configureBuilding(
+    player: Player,
+    request: Extract<BuildRequest, { op: "configure" }>,
+  ): void {
+    const entity = this.entities.get(request.entityId);
+    if (entity === undefined) {
+      this.answer(player.sessionId, request.requestId, "build.notFound");
+      return;
+    }
+    const refused = configureRefusal(
+      entity,
+      request.config,
+      this.builderOf(player),
+    );
+    if (refused !== null) {
+      this.answer(player.sessionId, request.requestId, refused);
+      return;
+    }
+    if (Object.keys(request.config).length > 0) {
+      this.updateEntity({
+        ...entity,
+        config: { ...entity.config, ...request.config },
+      });
+    }
+    this.answer(player.sessionId, request.requestId, "ok");
+  }
+
+  // moves what fits from a crate of the team into the inventory; an empty
+  // crate is removed
+  private takeCrate(player: Player, entityId: number): ReasonCode {
+    const crate = this.entities.get(entityId);
+    const refused = takeRefusal(crate, this.builderOf(player));
+    if (refused !== null || crate === undefined) {
+      return refused ?? "container.notFound";
+    }
+    const before = crateItems(crate);
+    const rest = takeFromCrate(player.held.inventory, crate);
+    const moved = before.some(
+      ({ item, count }) =>
+        count !== (rest.find((r) => r.item === item)?.count ?? 0),
+    );
+    if (!moved) return "inventory.full";
+    if (rest.length === 0) this.removeEntity(entityId);
+    else this.updateEntity({ ...crate, config: crateConfig(rest) });
+    this.inventoryChanged(player);
+    return "ok";
   }
 
   // --- the entity layer (Task 2): every change of entities goes through
@@ -748,6 +997,17 @@ export class WorldRuntime {
 
   private answer(sessionId: number, requestId: number, code: ReasonCode): void {
     this.send([sessionId], encodeMessage({ type: "Result", requestId, code }));
+  }
+
+  private answerData(
+    sessionId: number,
+    requestId: number,
+    data: { [key: string]: JsonValue },
+  ): void {
+    this.send(
+      [sessionId],
+      encodeMessage({ type: "Result", requestId, code: "ok", data }),
+    );
   }
 
   private mayUseDevCommands(info: PlayerInfo): boolean {

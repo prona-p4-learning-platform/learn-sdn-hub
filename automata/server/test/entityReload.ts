@@ -129,11 +129,23 @@ export function describeEntityReload(
       height: 6,
     });
     frame({ type: "Build", requestId: 5, op: "devRemove", entityId: 2 });
+    // a dismantle crate (Task 4): the kind appended to the catalogue's
+    frame({
+      type: "Build",
+      requestId: 8,
+      op: "devPlace",
+      kind: "dismantleCrate",
+      x: sx + 14,
+      y: sy,
+      z: sz,
+      rotation: 0,
+    });
     await waitFor(
-      () => messages().filter((m) => m.type === "Result").length === 5,
+      () => messages().filter((m) => m.type === "Result").length === 6,
     );
     const before = await snapshot();
-    expect(before.entities.map((e) => e.entityId)).toEqual([1, 3, 4]);
+    expect(before.entities.map((e) => e.entityId)).toEqual([1, 3, 4, 5]);
+    expect(before.entities.at(-1)?.kind).toBe("dismantleCrate");
     expect(before.harvested).toEqual([harvested]);
     await unload();
 
@@ -149,12 +161,12 @@ export function describeEntityReload(
     expect(messages().flatMap((m) => (m.type === "Result" ? [m] : []))).toEqual(
       [
         { type: "Result", requestId: 6, code: "build.occupied" },
-        { type: "Result", requestId: 7, code: "ok", data: { entityId: 5 } },
+        { type: "Result", requestId: 7, code: "ok", data: { entityId: 6 } },
       ],
     );
     await unload();
     expect(
       (await store.entitiesOfWorld(worldId)).map((e) => e.entityId).sort(),
-    ).toEqual([1, 3, 4, 5]);
+    ).toEqual([1, 3, 4, 5, 6]);
   }, 30_000);
 }
