@@ -460,6 +460,24 @@ describe("limits (review B8)", () => {
     expect(browser.frames).toHaveLength(0);
   });
 
+  it("closes on the announced length of an upstream frame over 64 KiB, before it arrives", async () => {
+    const { browser, session } = await openSession();
+    // the header of a binary frame of 16 MiB, without its payload
+    const header = Buffer.alloc(10);
+    header[0] = 0x82;
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(16 * MiB), 2);
+    const { _socket: tcp } = session.peer.socket as unknown as {
+      _socket: net.Socket;
+    };
+
+    tcp.write(header);
+
+    expect((await browser.closed).code).toBe(1009);
+    expect((await session.peer.closed).code).toBe(1009);
+    expect(browser.frames).toHaveLength(0);
+  });
+
   // bufferedAmount is simulated: loopback sockets drain too fast to fill
   // 1 MiB reliably. Only the proxy reads it.
   function simulateBacklog(isSlow: (socket: WebSocket) => boolean): void {

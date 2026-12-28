@@ -50,6 +50,9 @@ const CLOSE_REPLACED = 4409;
 
 const DEFAULT_HELLO_TIMEOUT_MS = 10_000;
 const MAX_USER_FIELD_LENGTH = 256;
+// lobby requests of one session waiting or running at once; a client has a
+// few open at most (Stage 1 review)
+const MAX_QUEUED_REQUESTS = 32;
 
 export interface HostOptions {
   internalToken: string;
@@ -75,6 +78,7 @@ interface Session {
   greeted: boolean; // the browser's Hello arrived
   worldId: string | null;
   requests: Promise<void>; // lobby requests run one after another
+  queued: number; // how many of them wait or run
   closed: boolean;
 }
 
@@ -263,6 +267,7 @@ export class Host implements PoolSink, LobbySessions {
       greeted: false,
       worldId: null,
       requests: Promise.resolve(),
+      queued: 0,
       closed: false,
     };
     this.sessions.set(session.id, session);
@@ -376,6 +381,12 @@ export class Host implements PoolSink, LobbySessions {
 
     // once greeted, only control tags get here: every one is a request
     const request = message as ControlMessage;
+    if (session.queued >= MAX_QUEUED_REQUESTS) {
+      if ("requestId" in request) {
+        this.result(session, request.requestId, "rate.limited");
+      }
+      return;
+    }
     this.queue(session, request.type, () => this.request(session, request), {
       onError: () => {
         if ("requestId" in request) {
@@ -393,14 +404,19 @@ export class Host implements PoolSink, LobbySessions {
     work: () => Promise<void>,
     { onError }: { onError?: () => void } = {},
   ): void {
+    session.queued++;
     session.requests = session.requests.then(() =>
-      work().catch((err: unknown) => {
-        console.error(
-          `[automata] session ${session.id}: ${what} failed:`,
-          err instanceof Error ? err.message : err,
-        );
-        onError?.();
-      }),
+      work()
+        .catch((err: unknown) => {
+          console.error(
+            `[automata] session ${session.id}: ${what} failed:`,
+            err instanceof Error ? err.message : err,
+          );
+          onError?.();
+        })
+        .finally(() => {
+          session.queued--;
+        }),
     );
   }
 

@@ -721,6 +721,65 @@ describe("lobby", () => {
   });
 });
 
+describe("queued lobby requests", () => {
+  // holds the store's profile reads, so requests queue behind the check for
+  // a display name that follows Hello
+  function holdProfiles(): () => void {
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const read = store.getProfile.bind(store);
+    jest.spyOn(store, "getProfile").mockImplementation(async (userId) => {
+      await held;
+      return read(userId);
+    });
+    return release;
+  }
+
+  function listWorlds(peer: Peer, requestId: number): void {
+    request(peer, { type: "ListWorlds", requestId, scope: "public" });
+  }
+
+  it("answers rate.limited beyond 32 waiting requests, and runs the others", async () => {
+    const release = holdProfiles();
+    const erin = await lobby("erin"); // the display name check waits first
+
+    for (let id = 1; id <= 33; id++) listWorlds(erin, id);
+
+    for (const requestId of [32, 33]) {
+      expect(await erin.nextMessage()).toEqual({
+        type: "Result",
+        requestId,
+        code: "rate.limited",
+      });
+    }
+    release();
+    for (let requestId = 1; requestId <= 31; requestId++) {
+      expect(await erin.nextMessage()).toMatchObject({
+        type: "WorldList",
+        requestId,
+      });
+    }
+  });
+
+  it("takes requests again once the waiting ones are done", async () => {
+    const release = holdProfiles();
+    const erin = await lobby("erin");
+    for (let id = 1; id <= 32; id++) listWorlds(erin, id);
+    expect(await erin.nextMessage()).toMatchObject({ code: "rate.limited" });
+    release();
+    for (let id = 1; id <= 31; id++) await erin.nextMessage();
+
+    listWorlds(erin, 40);
+
+    expect(await erin.nextMessage()).toMatchObject({
+      type: "WorldList",
+      requestId: 40,
+    });
+  });
+});
+
 describe("one session per user (#181)", () => {
   it("replaces the older session with Notice{session.replaced} and 4409", async () => {
     const first = await lobby("alice");

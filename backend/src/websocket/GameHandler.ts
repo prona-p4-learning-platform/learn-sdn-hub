@@ -139,7 +139,10 @@ export default function GameHandler(
   });
 
   const connect = (serverUrl: string, internalToken: string): void => {
-    const socket = new WebSocket(sessionUrl(serverUrl));
+    // ws refuses a longer frame by its announced length, before buffering it
+    const socket = new WebSocket(sessionUrl(serverUrl), {
+      maxPayload: MAX_FRAME_BYTES,
+    });
     upstream = socket;
 
     socket.on("open", () => {
@@ -170,10 +173,7 @@ export default function GameHandler(
 
     socket.on("message", (data, isBinary) => {
       if (closed) return;
-
-      const frame = { data: toBuffer(data), isBinary };
-      if (frame.data.length > MAX_FRAME_BYTES) closeBoth(CLOSE_TOO_BIG);
-      else forward(ws, frame);
+      forward(ws, { data: toBuffer(data), isBinary });
     });
 
     socket.on("close", (code, reason) => {
@@ -186,12 +186,15 @@ export default function GameHandler(
       closeLike(ws, code, reason);
     });
 
-    socket.on("error", (err) => {
+    socket.on("error", (err: NodeJS.ErrnoException) => {
       if (closed) return;
       console.error(
         "[GameHandler] world server connection error:",
         err.message,
       );
+      if (err.code === "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH") {
+        closeBoth(CLOSE_TOO_BIG);
+      }
     });
   };
 

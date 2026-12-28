@@ -1661,7 +1661,7 @@ Before Stage 3 Task 5 the author went through what was still open: how belts are
 | 240 | Gathering with a full inventory | A finished step's yields that do not fit drop into a ground pile at the player's feet instead of being lost, and gathering stops with `inventory.full`. | Changes the 2026-12-18 Task 3 entry. Built with the ground piles in Task 6. Gathering stops so that endless deposits cannot fill a world with piles. Assumed: starting with no room for one step stays refused. |
 | 241 | Saved keys and new actions | A player's saved bindings stay when a new action's default key is already taken; the new action gets a free key. | Replaces the reset to the defaults (2026-12-18 Task 1 and Task 3 entries). Two actions saved on one key are still refused. |
 
-- **Hardening from the Stage 1 review:** both notes are done before Task 5, as a commit of their own.
+- **Hardening from the Stage 1 review**, done before Task 5 as a commit of its own: a session may have 32 lobby requests waiting or running (_starting value_), and further ones are answered `rate.limited` at once; the proxy's upstream socket has ws's `maxPayload` at 64 KiB, so a longer frame closes both sides with 1009 by its announced length instead of being buffered first.
 - **Traversal gear (open question 93)** stays open: the author plays with belts, ramps and foundations first and is asked again at the end of Stage 3, before Stage 4 puts the catalogue into code.
 
 ## Where things stand (2026-12-28, before Stage 3 Task 5)
@@ -1691,7 +1691,7 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 4: placement, costs, protection and limits in core and on the server, and the build mode, ghost and build menu in the browser (2026-12-18 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-18); the build keys are asked again at the end of the stage.
    Next: Task 5 (supports, belts and drag placement), with #236–#239.
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
-6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are being done before Task 5.
+6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
 
 - **Re-checking numbers:** the reference factories (catalogue section 9) and the belt and pipe tables (section 6) come from a throwaway recipe model outside the repo. When a recipe, a machine rate or a phase quantity changes, re-check them from the recipe tables in section 4; from Stage 4 on, core tests do this (Stage 4 Task 1).
 - **Known thin spot:** tier 4's biggest line (256 items/min) is only 7 % above belt T3 (#150), because phase 4's lines grow little; playtests decide whether phase 4 or the belts change.
