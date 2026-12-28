@@ -4,10 +4,11 @@
 // dismantle crate (rules/crates.ts); loose stones and branches under a new
 // building go into the inventory, and what does not fit is lost (#99).
 
-import { buildingCost } from "../catalog/buildings";
+import { RUN_COSTS, type RunId, buildingCost } from "../catalog/buildings";
 import type { ItemAmount } from "../catalog/items";
 import { BUILDING_SHAPES, type BuildingId } from "../catalog/shapes";
 import type { Entity } from "../grid/entities";
+import { isRunKind, runMetres } from "../grid/runs";
 import {
   type Inventory,
   addItems,
@@ -16,14 +17,11 @@ import {
   takeItems,
 } from "../items/inventory";
 
-// what players do not place in Task 4, though it has a cost: the engine
-// link waits for Stage 4 (#64, #230), vertical belts for runs (Task 5)
-const NOT_PLACEABLE: ReadonlySet<BuildingId> = new Set([
-  "engineLink",
-  "verticalBelt",
-]);
+// what players do not place yet, though it has a cost: the engine link
+// waits for Stage 4 (#64, #230)
+const NOT_PLACEABLE: ReadonlySet<BuildingId> = new Set(["engineLink"]);
 
-// may players place it, with the build menu or Build{place}?
+// may players place it with Build{place}? Runs are dragged instead.
 export function buildingPlaceable(kind: BuildingId): boolean {
   return buildingCost(kind) !== null && !NOT_PLACEABLE.has(kind);
 }
@@ -35,6 +33,7 @@ export function placeableBuildings(kinds: readonly BuildingId[]): BuildingId[] {
 
 // the building's tier, or null for one without a cost
 export function buildingTier(kind: BuildingId): number | null {
+  if (isRunKind(kind)) return RUN_COSTS[kind].tier;
   return buildingCost(kind)?.tier ?? null;
 }
 
@@ -48,9 +47,34 @@ export function placeCost(kind: BuildingId, height?: number): ItemAmount[] {
   return cost.cost.map(({ item, count }) => ({ item, count: count * times }));
 }
 
+// what this many metres of a run cost
+export function runCost(kind: RunId, metres: number): ItemAmount[] {
+  return RUN_COSTS[kind].cost.map(({ item, count }) => ({
+    item,
+    count: count * metres,
+  }));
+}
+
+// the cost of a piece that stands or is planned: a run's by the metres
+// that are there
+export function pieceCost(
+  piece: Pick<Entity, "kind" | "cell" | "rotation" | "height" | "config">,
+): ItemAmount[] {
+  return isRunKind(piece.kind)
+    ? runCost(piece.kind, runMetres(piece))
+    : placeCost(piece.kind, piece.height);
+}
+
+// a whole drag, automatic supports included (#61)
+export function dragCost(
+  pieces: readonly Parameters<typeof pieceCost>[0][],
+): ItemAmount[] {
+  return mergeAmounts(pieces.flatMap(pieceCost));
+}
+
 // what removing it gives back: its whole cost (#4)
 export function refundOf(entity: Entity): ItemAmount[] {
-  return placeCost(entity.kind, entity.height);
+  return pieceCost(entity);
 }
 
 // does the inventory hold every item of the cost?

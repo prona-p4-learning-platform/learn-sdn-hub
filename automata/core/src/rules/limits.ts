@@ -1,5 +1,5 @@
 // Building limits (Stage 3 Task 4; #87, #139, #167): per player, per team
-// and per world, counted per entity (a run, from Task 5 on, is one; a
+// and per world, counted per entity (a run is one, each support too; a
 // dismantle crate is one, as piles are, #140). The world owner changes
 // them within the server's caps; a lower limit refuses new buildings and
 // removes nothing.
@@ -18,13 +18,14 @@ export type LimitCode = Extract<
   "limit.player" | "limit.team" | "limit.world"
 >;
 
-// why one more entity is refused, or null
+// why this many more entities are refused, or null; a drag brings several
 export function limitRefusal(
   counts: BuildingCounts,
   limits: Required<BuildingLimits>,
+  adding = 1,
 ): LimitCode | null {
-  if (counts.player >= limits.perPlayer) return "limit.player";
-  if (counts.team >= limits.perTeam) return "limit.team";
-  if (counts.world >= limits.perWorld) return "limit.world";
+  if (counts.player + adding > limits.perPlayer) return "limit.player";
+  if (counts.team + adding > limits.perTeam) return "limit.team";
+  if (counts.world + adding > limits.perWorld) return "limit.world";
   return null;
 }

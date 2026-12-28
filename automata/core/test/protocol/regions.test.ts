@@ -39,6 +39,17 @@ const support: Entity = {
   config: { label: "Höhe 8", list: [1, null, true], nested: { a: "b" } },
 };
 
+// a sloped belt with its last metres cut off (Task 5)
+const run: Entity = {
+  entityId: 7,
+  kind: "beltT1",
+  cell: { x: -3, y: 12, z: 60 },
+  rotation: 2,
+  height: 1,
+  teamId: 1,
+  config: { length: 15, rise: -7, from: 0, to: 9 },
+};
+
 const examples: BinaryMessage[] = [
   { type: "SubscribeRegions", regions: [] },
   {
@@ -68,6 +79,7 @@ const examples: BinaryMessage[] = [
     harvested: [],
   },
   { type: "EntityAdded", entity: furnace },
+  { type: "EntityAdded", entity: run },
   { type: "EntityUpdated", entity: support },
   { type: "EntityRemoved", entityId: 0xffff_ffff },
 ];

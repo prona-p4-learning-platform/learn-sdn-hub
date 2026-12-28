@@ -1,7 +1,6 @@
 // Entities (spec section 12, #36, #167): every placed building, with its
-// kind, cell, rotation, team and configuration; a belt, pipe or wire run
-// will be one entity as well (Stage 3 Task 5 adds their shape). The world
-// server keeps who built each one (#36); clients never learn it (#108).
+// kind, cell, rotation, team and configuration; a belt run is one entity
+// as well (grid/runs.ts), pipes and wires will be. The world server keeps who built each one (#36); clients never learn it (#108).
 // EntitySet holds the entities one side knows, their occupancy and the
 // generated objects that were harvested, and gives the physics what blocks
 // beyond the generated world (#104, #205): buildings collide, harvested
@@ -32,11 +31,21 @@ import {
   footprintCells,
   isRotation,
   isValidHeight,
-  modelToWorld,
+  modelOrigin,
   regionOfCell,
   regionOfMetre,
+  turnXZ,
 } from "./cells";
 import { Occupancy } from "./occupancy";
+import {
+  MAX_RUN_CELLS,
+  RUN_TOP,
+  isRunKind,
+  runBoxes,
+  runCells,
+  runFootprint,
+  runShape,
+} from "./runs";
 
 export type EntityConfig = { [key: string]: JsonValue };
 
@@ -47,15 +56,16 @@ export interface Entity {
   rotation: Rotation;
   height: number; // cells: the shape's own, or as chosen (#60)
   teamId: number; // the team it was built for (#86)
-  config: EntityConfig; // per kind; empty until Stage 3 Task 4
+  config: EntityConfig; // per kind: an extractor's deposit, a run's geometry
 }
 
 // the farthest a cell may lie from the world's centre: far beyond any
 // world's radius, and inside regionKey's range
 export const MAX_GRID_COORDINATE = 1 << 20;
 
-// the widest footprint along x or z, any rotation
+// the widest footprint along x or z, any rotation, runs included
 export const MAX_FOOTPRINT = Math.max(
+  MAX_RUN_CELLS,
   ...BUILDING_IDS.map((id) =>
     Math.max(BUILDING_SHAPES[id].size[0], BUILDING_SHAPES[id].size[1]),
   ),
@@ -87,6 +97,11 @@ export function entityProblem(entity: Entity): string | null {
   if (typeof config !== "object" || config === null || Array.isArray(config)) {
     return "config";
   }
+  if (isRunKind(kind)) {
+    const run = runShape(config);
+    if (run === null) return "config";
+    if (cell.y + Math.abs(run.rise) + 1 > GRID_MAX_Y) return "cell";
+  }
   return null;
 }
 
@@ -96,6 +111,7 @@ export function entityRegion(entity: Entity): number {
 }
 
 export function entityCells(entity: Entity): GridCell[] {
+  if (isRunKind(entity.kind)) return runCells(entity);
   return footprintCells(
     entity.kind,
     entity.cell,
@@ -118,7 +134,8 @@ const STAIR_STEPS = 32; // 4 m over 4 m: 0.125 m high and deep
 
 // what a piece is made of, in model space: its footprint's box, or for
 // ramps and stairs steps rising towards the front (+z), so bodies walk up
-// them; the entity layer draws the same boxes until the models (Task 10)
+// them; a support ends where its belt runs, 0.5 m below its top (#216).
+// The entity layer draws the same boxes until the models (Task 10)
 export function shapeBoxes(kind: BuildingId, height?: number): ModelBox[] {
   const shape = BUILDING_SHAPES[kind];
   const [width, depth] = shape.size;
@@ -132,36 +149,57 @@ export function shapeBoxes(kind: BuildingId, height?: number): ModelBox[] {
       max: [x1, (h * (i + 1)) / steps, z0 + (depth * (i + 1)) / steps],
     }));
   }
-  return [{ min: [x0, 0, z0], max: [x1, h, z1] }];
+  const top = shape.carriesRun ? h - 1 + RUN_TOP : h;
+  return [{ min: [x0, 0, z0], max: [x1, top, z1] }];
+}
+
+// the same for an entity: a run's boxes come from its configuration
+export function entityBoxes(
+  entity: Pick<Entity, "kind" | "height" | "config">,
+): ModelBox[] {
+  if (!isRunKind(entity.kind)) return shapeBoxes(entity.kind, entity.height);
+  const run = runShape(entity.config);
+  return run === null ? [] : runBoxes(run);
+}
+
+// an entity's model origin in world metres: the bottom centre of its
+// footprint, for a run of the whole run
+export function entityOrigin(
+  entity: Pick<Entity, "kind" | "cell" | "rotation" | "config">,
+): ModelPoint {
+  const { kind, cell, rotation } = entity;
+  if (!isRunKind(kind)) return modelOrigin(kind, cell, rotation);
+  const { width, depth } = runFootprint(entity);
+  return [cell.x + width / 2, cell.y, cell.z + depth / 2];
 }
 
 // the boxes that block bodies (#104): every Stage 3 piece; foundations,
-// ramps, stairs and machine tops are walked on like flat colliders. Wires
-// (Stage 5) will have none.
+// ramps, stairs, belts and machine tops are walked on like flat colliders.
+// Wires (Stage 5) will have none. The steps of a sloped belt may end
+// between two units of Q16.16 and are rounded, the same on every machine.
 export function entityColliders(entity: Entity): BoxCollider[] {
-  const { kind, cell, rotation, height } = entity;
-  return shapeBoxes(kind, height).map(({ min, max }) => {
-    const a = modelToWorld(min, kind, cell, rotation);
-    const b = modelToWorld(max, kind, cell, rotation);
+  const [ox, oy, oz] = entityOrigin(entity);
+  const q = (metres: number) => Math.round(metres * ONE);
+  return entityBoxes(entity).map(({ min, max }) => {
+    const [ax, az] = turnXZ(min[0], min[2], entity.rotation);
+    const [bx, bz] = turnXZ(max[0], max[2], entity.rotation);
     return {
       kind: "box",
-      minX: Math.min(a[0], b[0]) * ONE,
-      minY: Math.min(a[1], b[1]) * ONE,
-      minZ: Math.min(a[2], b[2]) * ONE,
-      maxX: Math.max(a[0], b[0]) * ONE,
-      maxY: Math.max(a[1], b[1]) * ONE,
-      maxZ: Math.max(a[2], b[2]) * ONE,
+      minX: q(ox + Math.min(ax, bx)),
+      minY: q(oy + min[1]),
+      minZ: q(oz + Math.min(az, bz)),
+      maxX: q(ox + Math.max(ax, bx)),
+      maxY: q(oy + max[1]),
+      maxZ: q(oz + Math.max(az, bz)),
     };
   });
 }
 
 // the metres an entity covers on the ground: x and z, both ends included
 function groundBox(entity: Entity): [number, number, number, number] {
-  const size = footprint(
-    BUILDING_SHAPES[entity.kind],
-    entity.rotation,
-    entity.height,
-  );
+  const size = isRunKind(entity.kind)
+    ? runFootprint(entity)
+    : footprint(BUILDING_SHAPES[entity.kind], entity.rotation, entity.height);
   const { x, z } = entity.cell;
   return [x, z, x + size.width, z + size.depth];
 }

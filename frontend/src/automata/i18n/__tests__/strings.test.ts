@@ -5,6 +5,7 @@ import {
   KEY_ACTIONS,
   PRESET_LABELS,
   REASON_CODES,
+  RUN_IDS,
   SETTING_OPTIONS,
   placeableBuildings,
 } from "@learn-sdn-hub/automata-core";
@@ -55,8 +56,12 @@ describe("string table", () => {
     expect(itemName("copperSheet")).toBe(en["item.copperSheet"]);
   });
 
-  it("names every building the build menu lists, and the crate (Task 4)", () => {
-    const missing = [...placeableBuildings(BUILDING_IDS), CRATE_KIND].filter(
+  it("names every building the build menu lists, belts and the crate", () => {
+    const missing = [
+      ...placeableBuildings(BUILDING_IDS),
+      ...RUN_IDS,
+      CRATE_KIND,
+    ].filter(
       (kind) => !(en as Record<string, string>)[`building.${kind}`]?.trim(),
     );
     expect(missing).toEqual([]);

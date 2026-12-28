@@ -1,81 +1,20 @@
 import { BUILDING_SHAPES, type BuildingId } from "../../src/catalog/shapes";
-import { DepositKind, type Deposit, depositId } from "../../src/gen/deposits";
-import { ObjectKind, type WorldObject, objectId } from "../../src/gen/objects";
-import {
-  type GridCell,
-  REGION_SIZE,
-  type Rotation,
-} from "../../src/grid/cells";
+import { DepositKind } from "../../src/gen/deposits";
+import { ObjectKind } from "../../src/gen/objects";
+import { type GridCell, type Rotation } from "../../src/grid/cells";
 import { type Entity, EntitySet } from "../../src/grid/entities";
 import {
   BUILD_REACH,
   type PlacementBody,
   type PlacementContext,
-  type PlacementWorld,
   placementVerdict,
 } from "../../src/grid/placement";
-import { ONE } from "../../src/math/fixed";
 import { UNIT } from "../../src/physics/world";
 import type { Point } from "../../src/rules/reach";
+import { Fixture } from "./worldFixture";
 
 // placement (Stage 3 Task 4): crafted terrain, objects and deposits, one
 // rule per case
-
-const region = (metre: number) => Math.floor(metre / REGION_SIZE);
-
-// a world with a height function (metres, may be fractional) and the
-// objects and deposits placed by hand
-class Fixture implements PlacementWorld {
-  radius = 4096;
-  objects: WorldObject[] = [];
-  deposits: Deposit[] = [];
-  constructor(public height: (x: number, z: number) => number = () => 10) {}
-
-  surfaceHeightQ(x: number, z: number): number {
-    return Math.round(this.height(x, z) * ONE);
-  }
-
-  depositsIn(rx: number, rz: number): Deposit[] {
-    return this.deposits.filter(
-      (d) => region(d.x) === rx && region(d.z) === rz,
-    );
-  }
-
-  objectsIn(rx: number, rz: number): WorldObject[] {
-    return this.objects.filter((o) => region(o.x) === rx && region(o.z) === rz);
-  }
-
-  object(kind: number, x: number, z: number): WorldObject {
-    const o: WorldObject = {
-      id: objectId(kind, region(x), region(z), this.objects.length),
-      kind,
-      x,
-      z,
-      groundQ: this.surfaceHeightQ(x, z),
-      yaw: 0,
-      scale: ONE,
-      biome: 0,
-      ore: null,
-    };
-    this.objects.push(o);
-    return o;
-  }
-
-  deposit(kind: number, x: number, z: number): Deposit {
-    const d: Deposit = {
-      id: depositId(region(x), region(z), this.deposits.length),
-      kind,
-      purity: 0,
-      x,
-      z,
-      groundQ: this.surfaceHeightQ(x, z),
-      cave: false,
-      biome: 0,
-    };
-    this.deposits.push(d);
-    return d;
-  }
-}
 
 // eyes standing at (x, z) on ground at 10 m
 function eyeAt(x: number, z: number, ground = 10): Point {
@@ -133,7 +72,7 @@ function place(kind: BuildingId, cell: GridCell, config = {}): Entity {
 }
 
 describe("placement: what players place", () => {
-  it.each(["engineLink", "verticalBelt", "dismantleCrate", "constructor"])(
+  it.each(["engineLink", "beltT1", "dismantleCrate", "constructor"])(
     "refuses %s",
     (kind) => {
       expect(code(kind as BuildingId, { x: 100, y: 10, z: 100 })).toBe(
@@ -141,6 +80,40 @@ describe("placement: what players place", () => {
       );
     },
   );
+
+  it("accepts vertical belts of 1 to 16 m, stacked on each other (#60)", () => {
+    expect(code("verticalBelt", { x: 100, y: 10, z: 100 }, 0, 16)).toBe("ok");
+    entities.add({
+      entityId: 900,
+      kind: "verticalBelt",
+      cell: { x: 100, y: 10, z: 100 },
+      rotation: 0,
+      height: 4,
+      teamId: 1,
+      config: {},
+    });
+    expect(
+      verdict("verticalBelt", { x: 100, y: 14, z: 100 }, 0, 3),
+    ).toMatchObject({ ok: true, cell: { y: 14 } });
+  });
+
+  it("lets nothing stand on a belt", () => {
+    entities.add({
+      entityId: 901,
+      kind: "beltT1",
+      cell: { x: 100, y: 10, z: 100 },
+      rotation: 0,
+      height: 1,
+      teamId: 1,
+      config: { length: 4, rise: 0 },
+    });
+    // snapped to the ground, where the belt is
+    expect(verdict("lantern", { x: 100, y: 11, z: 101 })).toMatchObject({
+      ok: false,
+      code: "build.occupied",
+      cell: { y: 10 },
+    });
+  });
 
   it("accepts a workbench on flat ground and snaps it to the ground", () => {
     const v = verdict("workbench", { x: 100, y: 40, z: 100 });

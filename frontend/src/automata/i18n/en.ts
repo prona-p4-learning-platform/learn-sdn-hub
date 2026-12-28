@@ -100,7 +100,7 @@ const reasons: ReasonTexts = {
   "reason.build.reach": "That is too far away.",
   "reason.build.bounds": "This is outside the area you can build in.",
   "reason.build.slope": "The ground is too steep here.",
-  "reason.build.buried": "This would be completely inside the ground.",
+  "reason.build.buried": "The ground is in the way here.",
   "reason.build.deposit": "An extractor has to stand on a deposit.",
   "reason.build.depositTaken": "This deposit already has an extractor.",
   "reason.build.blocked": "A tree or rock is in the way.",
@@ -113,6 +113,12 @@ const reasons: ReasonTexts = {
   "reason.limit.world": "This world has reached its building limit.",
   "reason.container.notFound": "That container is no longer there.",
   "reason.container.reach": "That container is too far away.",
+  "reason.build.anchor":
+    "A belt connects only to a matching port, a support or the end of a belt.",
+  "reason.build.taken": "This support already has a belt there.",
+  "reason.build.steep": "Too steep: a belt rises at most 1 m every 2 m.",
+  "reason.build.short": "There has to be at least 1 m of belt in between.",
+  "reason.build.long": "One drag is at most 128 m long.",
 };
 
 // the catalogue's items (#173), the tier 0-1 subset of Stage 3
@@ -148,12 +154,13 @@ const items: ItemTexts = {
 };
 
 // the buildings a player can place in Stage 3 (rules/costs.ts
-// placeableBuildings) and the dismantle crate; the rest of the catalogue
+// placeableBuildings), belts and the dismantle crate; the rest of the catalogue
 // follows with Stage 4 (strings.test.ts checks the list)
 const buildings = {
   "building.furnace": "Furnace",
   "building.burnerExtractor": "Burner extractor",
   "building.woodenSupport": "Wooden support",
+  "building.verticalBelt": "Vertical belt",
   "building.splitter": "Splitter",
   "building.merger": "Merger",
   "building.itemSink": "Item sink",
@@ -167,6 +174,7 @@ const buildings = {
   "building.railing": "Railing",
   "building.lantern": "Lantern",
   "building.dismantleCrate": "Dismantle crate",
+  "building.beltT1": "Belt",
 } as const;
 
 const presets: PresetTexts = {

@@ -1,4 +1,5 @@
 import {
+  type EntityConfig,
   type Message,
   type RegionSnapshot,
   createTerrain,
@@ -168,5 +169,49 @@ export function describeEntityReload(
     expect(
       (await store.entitiesOfWorld(worldId)).map((e) => e.entityId).sort(),
     ).toEqual([1, 3, 4, 5, 6]);
+  }, 30_000);
+
+  it("keeps belts as they were cut, and leaves out what is none (Task 5)", async () => {
+    await store.insertWorld(world);
+    const belt = (entityId: number, x: number, config: EntityConfig) =>
+      store.putEntity({
+        worldId,
+        entityId,
+        region: regionKey(home.rx, home.rz),
+        kind: "beltT1",
+        x: sx + x,
+        y: sy,
+        z: sz,
+        rotation: 0,
+        height: 1,
+        teamId: 1,
+        builder: "t",
+        config,
+        placedAt: world.createdAt,
+      });
+    const cut = { length: 9, rise: -4, from: 2, to: 7 };
+    await belt(1, 0, cut);
+    await belt(2, 4, { length: 9, rise: 5 }); // too steep
+    jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    await enter();
+    const before = await snapshot();
+    expect(before.entities).toMatchObject([{ entityId: 1, config: cut }]);
+    frame({
+      type: "Build",
+      requestId: 1,
+      op: "remove",
+      entityId: 1,
+      metre: 2,
+    });
+    await waitFor(() => messages().some((m) => m.type === "Result"));
+    await unload();
+
+    await enter();
+    expect((await snapshot()).entities).toMatchObject([
+      { entityId: 1, config: { ...cut, from: 3 } },
+    ]);
+    // the unreadable record stays in the store, for a later catalogue
+    expect(await store.entitiesOfWorld(worldId)).toHaveLength(2);
   }, 30_000);
 }

@@ -3,6 +3,7 @@ import {
   type BuildingId,
   DEFAULT_BUILDING_LIMITS,
   type Deposit,
+  type DragRequest,
   type Entity,
   EntitySet,
   type GridCell,
@@ -11,19 +12,24 @@ import {
   type Message,
   ObjectKind,
   PhysicsWorld,
+  type PlannedPiece,
   type RegionCoords,
   type Rotation,
   bodyBlocked,
   crateItems,
   createTerrain,
+  dragCost,
   decodeMessage,
   eyeOf,
   groundLevel,
   groundUnder,
   placeCost,
   placementVerdict,
+  planDrag,
+  refundOf,
   regionCoords,
   regionOfCell,
+  runShape,
 } from "@learn-sdn-hub/automata-core";
 
 import type { PlayerRecord, StoredSlot } from "../../../src/store/Store";
@@ -33,7 +39,7 @@ import {
 } from "../../../src/world/WorldRuntime";
 import { CREATED_AT, worldRecord } from "../../fixtures";
 
-// Stage 3 Task 4 in a loaded world: placing with the rules and the cost,
+// Stage 3 Tasks 4 and 5 in a loaded world: placing with the rules and the cost,
 // removing with the refund and the dismantle crate, protection of a team's
 // buildings and the world owner's rights, the limits and their changes,
 // and the action limit (#52). Alice owns the world; Bob is in his own solo
@@ -494,6 +500,218 @@ describe("limits (#87, #139)", () => {
   });
 });
 
+describe("belts (#61, #167, #236-#239)", () => {
+  // a straight drag of this many metres near the pose that core's plan
+  // accepts without stones in the way, and its pieces
+  function dragSite(
+    metres: number,
+    pose: Pose = spawn,
+    teamId = 1,
+  ): { request: DragRequest; pieces: PlannedPiece[] } {
+    const px = Math.floor(pose.x / M);
+    const pz = Math.floor(pose.z / M);
+    for (let r = 2; r <= 14; r++) {
+      for (const dz of [r, -r]) {
+        for (let dx = -14; dx + metres <= 14; dx++) {
+          const cell = (x: number): GridCell => ({
+            x,
+            y: groundLevel(groundUnder(terrain, x, pz + dz, 1, 1).min),
+            z: pz + dz,
+          });
+          const request: DragRequest = {
+            kind: "beltT1",
+            from: cell(px + dx),
+            to: cell(px + dx + metres),
+            first: "x",
+          };
+          const plan = planDrag(request, {
+            world: terrain,
+            entities: runtime.entities.set,
+            eye: eyeOf(pose.x, pose.y, pose.z, false),
+            bodies: [{ ...pose, crouched: false }],
+            teamId,
+          });
+          if (plan.ok && plan.collected.length === 0) {
+            return { request, pieces: plan.pieces };
+          }
+        }
+      }
+    }
+    throw new Error("no site for a belt");
+  }
+
+  const drag = (sessionId: number, request: DragRequest): number =>
+    build(sessionId, { op: "drag", ...request });
+
+  const dragged = (sessionId: number, requestId: number): Entity[] => {
+    const ids = result(sessionId, requestId)?.data?.entityIds as number[];
+    return ids.map((id) => runtime.entities.get(id) as Entity);
+  };
+
+  const beltsOf = () =>
+    [...runtime.entities.set.values()].filter((e) => e.kind === "beltT1");
+
+  const KIT = slots(["wood", 40], ["copperSheet", 80]);
+
+  it("are paid and placed in one step, and the region learns every piece", () => {
+    runtime.join(1, alice, record(spawn, KIT));
+    runtime.join(2, bob, record(spawn, [], "bob"));
+    const { request, pieces } = dragSite(10);
+    subscribeAll(2, request.from);
+    sent = [];
+
+    const id = drag(1, request);
+
+    expect(result(1, id)).toMatchObject({ code: "ok", data: { voided: 0 } });
+    const entities = dragged(1, id);
+    expect(entities.map(({ kind }) => kind)).toEqual([
+      "woodenSupport",
+      "beltT1",
+      "woodenSupport",
+    ]);
+    expect(entities).toMatchObject(pieces);
+    expect(entities.every((e) => e.teamId === 1)).toBe(true);
+    expect(count(1, "copperSheet")).toBe(80 - 9);
+    expect(count(1, "wood")).toBe(40 - 4);
+    expect(messages(2, "EntityAdded").map((m) => m.entity)).toEqual(entities);
+    // the run is one building (#167), and so is each support
+    expect(runtime.entities.builtBy("alice")).toBe(3);
+  });
+
+  it("are refused as a whole when one part cannot be paid (#61)", () => {
+    // enough belt, one support short
+    runtime.join(
+      1,
+      alice,
+      record(spawn, slots(["wood", 3], ["copperSheet", 80])),
+    );
+    const { request, pieces } = dragSite(10);
+    expect(dragCost(pieces)).toContainEqual({ item: "wood", count: 4 });
+    expect(code(1, drag(1, request))).toBe("build.cost");
+    expect(runtime.entities.size).toBe(0);
+    expect(messages(1, "InventoryView")).toHaveLength(1); // after Welcome
+  });
+
+  it("count every piece towards the limits, or none is placed", () => {
+    start({}, { perPlayer: 2, perTeam: 6000, perWorld: 20000 });
+    runtime.join(1, alice, record(spawn, KIT));
+    const { request } = dragSite(10);
+    expect(code(1, drag(1, request))).toBe("limit.player");
+    expect(runtime.entities.size).toBe(0);
+    expect(count(1, "copperSheet")).toBe(80);
+  });
+
+  it("answer the plan's reason", () => {
+    runtime.join(1, alice, record(spawn, KIT));
+    const { request } = dragSite(10);
+    expect(code(1, drag(1, { ...request, to: request.from }))).toBe(
+      "build.short",
+    );
+    expect(code(1, drag(1, request))).toBe("ok");
+    // both ends have a belt already
+    expect(code(1, drag(1, request))).toBe("build.taken");
+  });
+
+  it("lose a metre and stay as two runs, then a whole stretch (#238)", () => {
+    runtime.join(1, alice, record(spawn, KIT));
+    const { request } = dragSite(10);
+    const run = dragged(1, drag(1, request))[1];
+    later();
+    subscribeAll(1, request.from);
+    sent = [];
+
+    const cut = build(1, { op: "remove", entityId: run.entityId, metre: 4 });
+
+    expect(result(1, cut)).toMatchObject({ code: "ok", data: {} });
+    expect(count(1, "copperSheet")).toBe(80 - 8);
+    expect(beltsOf().map((e) => runShape(e.config))).toEqual([
+      { length: 9, rise: run.config.rise, from: 0, to: 4 },
+      { length: 9, rise: run.config.rise, from: 5, to: 9 },
+    ]);
+    expect(messages(1, "EntityUpdated")).toHaveLength(1);
+    expect(messages(1, "EntityAdded")).toHaveLength(1);
+    expect(runtime.entities.builtBy("alice")).toBe(4);
+    // the metre is gone
+    expect(
+      code(1, build(1, { op: "remove", entityId: run.entityId, metre: 4 })),
+    ).toBe("build.notFound");
+    // the first stretch as a whole
+    later();
+    expect(code(1, build(1, { op: "remove", entityId: run.entityId }))).toBe(
+      "ok",
+    );
+    expect(count(1, "copperSheet")).toBe(80 - 4);
+    expect(beltsOf()).toHaveLength(1);
+  });
+
+  it("go metre by metre until nothing is left", () => {
+    runtime.join(1, alice, record(spawn, KIT));
+    const run = dragged(1, drag(1, dragSite(4).request))[1];
+    later();
+    for (const metre of [0, 1, 2]) {
+      expect(
+        code(1, build(1, { op: "remove", entityId: run.entityId, metre })),
+      ).toBe("ok");
+    }
+    expect(beltsOf()).toEqual([]);
+    expect(count(1, "copperSheet")).toBe(80);
+  });
+
+  it("stay when a support is removed, and connect to it again (#239)", () => {
+    runtime.join(1, alice, record(spawn, KIT));
+    const { request } = dragSite(10);
+    const [support, run] = dragged(1, drag(1, request));
+    later();
+    expect(
+      code(1, build(1, { op: "remove", entityId: support.entityId })),
+    ).toBe("ok");
+    expect(runtime.entities.get(run.entityId)).toEqual(run);
+    expect(
+      code(1, placeAt(1, "woodenSupport", support.cell, support.rotation)),
+    ).toBe("ok");
+    expect(code(1, drag(1, request))).toBe("build.taken");
+  });
+
+  it("put the refund of a cut into a crate in the gap (#94)", () => {
+    runtime.join(1, alice, record(spawn, KIT));
+    const run = dragged(1, drag(1, dragSite(10).request))[1];
+    runtime.leave(1);
+    runtime.join(1, alice, record(spawn, fullWith("resin", 100)));
+    later();
+    const cut = build(1, { op: "remove", entityId: run.entityId, metre: 4 });
+    const crate = runtime.entities.get(
+      result(1, cut)?.data?.crateId as number,
+    ) as Entity;
+    expect(crateItems(crate)).toEqual([{ item: "copperSheet", count: 1 }]);
+    expect(crate.cell).toEqual({
+      ...run.cell,
+      x: run.cell.x + 4,
+      y: expect.any(Number) as number,
+    });
+  });
+
+  it("are cut by their team and the world owner only", () => {
+    runtime.join(1, alice, record(spawn, []));
+    runtime.join(2, bob, record(spawn, KIT, "bob"));
+    runtime.join(
+      3,
+      { ...bob, userId: "carol", displayName: "Carol" },
+      record(spawn, [], "carol"),
+    );
+    const site = dragSite(10, spawn, 2);
+    const run = dragged(2, drag(2, site.request))[1];
+    later();
+    const op = { op: "remove", entityId: run.entityId, metre: 4 } as const;
+    expect(code(3, build(3, op))).toBe("protected");
+    expect(code(1, build(1, op))).toBe("ok");
+    // the refund is the remover's, both parts stay Bob's
+    expect(count(1, "copperSheet")).toBe(1);
+    expect(beltsOf().map((e) => e.teamId)).toEqual([2, 2]);
+    expect(runtime.entities.builtBy("bob")).toBe(4);
+    expect(runtime.entities.builtBy("alice")).toBe(0);
+  });
+});
+
 describe("extractors (#72, #230)", () => {
   it("stand on a free solid deposit, one per deposit", () => {
     // the nearest solid surface deposit with a free spot beside it
@@ -591,7 +809,7 @@ describe("random sequences keep items and occupancy", () => {
       const items =
         entity.kind === "dismantleCrate"
           ? crateItems(entity)
-          : placeCost(entity.kind, entity.height);
+          : refundOf(entity);
       for (const { item, count: n } of items) add(item, n);
     }
     return sum;
@@ -611,7 +829,12 @@ describe("random sequences keep items and occupancy", () => {
       alice,
       record(
         spawn,
-        slots(["stoneBrick", 60], ["wood", 60], ["woodenBeam", 20]),
+        slots(
+          ["stoneBrick", 60],
+          ["wood", 60],
+          ["woodenBeam", 20],
+          ["copperSheet", 60],
+        ),
       ),
     );
     const px = Math.floor(spawn.x / M);
@@ -621,7 +844,23 @@ describe("random sequences keep items and occupancy", () => {
     for (let step = 0; step < 40; step++) {
       later(200);
       const standing = [...runtime.entities.set.values()];
-      if (next() < 0.6 || standing.length === 0) {
+      const roll = next();
+      const run = standing.find((e) => e.kind === "beltT1");
+      if (roll < 0.25) {
+        const cell = () => ({
+          x: px - 10 + Math.floor(next() * 20),
+          y: py + Math.floor(next() * 2),
+          z: pz - 10 + Math.floor(next() * 20),
+        });
+        const request = { from: cell(), to: cell(), first: "x" } as const;
+        const id = build(1, { op: "drag", kind: "beltT1", ...request });
+        if (code(1, id) === "ok") placedCount++;
+      } else if (roll < 0.4 && run !== undefined) {
+        const metre = runShape(run.config)?.from ?? 0;
+        expect(
+          code(1, build(1, { op: "remove", entityId: run.entityId, metre })),
+        ).toBe("ok");
+      } else if (roll < 0.75 || standing.length === 0) {
         const id = placeAt(
           1,
           KINDS[Math.floor(next() * KINDS.length)],
@@ -647,6 +886,7 @@ describe("random sequences keep items and occupancy", () => {
       const sum = total(1);
       expect(sum.get("stoneBrick")).toBe(60);
       expect(sum.get("woodenBeam")).toBe(20);
+      expect(sum.get("copperSheet")).toBe(60);
       expect(sum.get("wood")).toBeGreaterThanOrEqual(60);
     }
     expect(placedCount).toBeGreaterThan(0);

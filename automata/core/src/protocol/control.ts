@@ -11,11 +11,14 @@ import { type BuildingId, isBuildingId } from "../catalog/shapes";
 import {
   GRID_MAX_Y,
   GRID_MIN_Y,
+  type GridCell,
   type Rotation,
   isRotation,
   isValidHeight,
 } from "../grid/cells";
+import type { DragRequest } from "../grid/drag";
 import { MAX_GRID_COORDINATE } from "../grid/entities";
+import { MAX_RUN_CELLS, isRunKind } from "../grid/runs";
 import { HOTBAR_SLOTS, INVENTORY_SLOTS, SUIT_SLOT } from "../items/inventory";
 import { MAX_CRAFT_COUNT } from "../rules/crafting";
 import { isPickUpKind, parseTargetId } from "../rules/gathering";
@@ -348,11 +351,16 @@ export type InventoryRequest = {
 //   and pays the cost (build.cost) in the same step. Result data
 //   { entityId, voided }: the loose stones and branches in the footprint
 //   go into the inventory, voided counts those that did not fit (#99).
+// - drag (Task 5): a belt between two cells at the level it passes, with
+//   its supports and at most one corner, after following the axis first
+//   (grid/drag.ts, #236); paid in full or refused (#61). Result data
+//   { entityIds, voided }.
 // - remove (Task 4): an entity of the caller's team, or any as the world
 //   owner (protected otherwise), within the build reach; its cost goes
 //   back into the inventory, the rest into a dismantle crate (#89, #94).
 //   Result data { crateId } when a crate was left. On a crate: takes what
-//   fits, as Container{takeAll}.
+//   fits, as Container{takeAll}. With metre, only that metre of a run,
+//   counted along its flow (Task 5, #238); build.notFound if it is gone.
 // - configure (Task 4): settings of an entity, merged into its
 //   configuration; protected as remove; build.config for a setting the
 //   kind does not have (none has one before Task 6)
@@ -371,7 +379,8 @@ export interface PlaceFields {
 
 export type BuildOp =
   | ({ op: "place" } & PlaceFields)
-  | { op: "remove"; entityId: number }
+  | ({ op: "drag" } & DragRequest)
+  | { op: "remove"; entityId: number; metre?: number }
   | { op: "configure"; entityId: number; config: { [key: string]: JsonValue } }
   | ({ op: "devPlace" } & PlaceFields)
   | { op: "devRemove"; entityId: number };
@@ -625,6 +634,29 @@ function placeFields(value: Record<string, unknown>): PlaceFields | null {
     : { kind, x, y, z, rotation, height };
 }
 
+function gridCell(value: unknown): GridCell | null {
+  if (!isRecord(value)) return null;
+  const { x, y, z } = value;
+  return isGridCoordinate(x) &&
+    isInteger(y, GRID_MIN_Y, GRID_MAX_Y - 1) &&
+    isGridCoordinate(z)
+    ? { x, y, z }
+    : null;
+}
+
+function dragFields(value: Record<string, unknown>): DragRequest | null {
+  const { kind, first } = value;
+  const from = gridCell(value.from);
+  const to = gridCell(value.to);
+  return typeof kind === "string" &&
+    isRunKind(kind) &&
+    from !== null &&
+    to !== null &&
+    (first === "x" || first === "z")
+    ? { kind, from, to, first }
+    : null;
+}
+
 // a configuration change: a plain object whose JSON fits an entity's
 function configChange(value: unknown): { [key: string]: JsonValue } | null {
   if (!isRecord(value)) return null;
@@ -641,15 +673,29 @@ function configChange(value: unknown): { [key: string]: JsonValue } | null {
 
 function buildOp(value: Record<string, unknown>): BuildOp | null {
   switch (value.op) {
-    case "place":
+    case "place": {
+      const fields = placeFields(value);
+      return fields === null ? null : { op: "place", ...fields };
+    }
     case "devPlace": {
       const fields = placeFields(value);
-      return fields === null ? null : { op: value.op, ...fields };
+      return fields === null ? null : { op: "devPlace", ...fields };
     }
-    case "remove":
+    case "drag": {
+      const fields = dragFields(value);
+      return fields === null ? null : { op: "drag", ...fields };
+    }
+    case "remove": {
+      const { entityId, metre } = value;
+      if (!isInteger(entityId, 1, U32_MAX)) return null;
+      if (metre === undefined) return { op: "remove", entityId };
+      return isInteger(metre, 0, MAX_RUN_CELLS - 1)
+        ? { op: "remove", entityId, metre }
+        : null;
+    }
     case "devRemove":
       return isInteger(value.entityId, 1, U32_MAX)
-        ? { op: value.op, entityId: value.entityId }
+        ? { op: "devRemove", entityId: value.entityId }
         : null;
     case "configure": {
       const config = configChange(value.config);

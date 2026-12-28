@@ -152,6 +152,61 @@ describe("buildings collide (#104)", () => {
     expect(run.refused).toEqual([]);
   });
 
+  describe("belts (#216)", () => {
+    const TOP = M / 2 - 1; // the surface less a unit, so it is stepped on
+    // towards +x at z 0: a support, a run and a support, all at a level
+    function line(level: number, length: number, rise = 0): Entity[] {
+      const support = (id: number, x: number, top: number): Entity =>
+        entity(id, "woodenSupport", x, 0, 0, 0, top + 1);
+      return [
+        support(1, 0, level),
+        {
+          ...entity(2, "beltT1", 1, level, 0, 3),
+          config: { length, rise },
+        },
+        support(3, length + 1, level + rise),
+      ];
+    }
+
+    it("on the ground are walked over without a jump", () => {
+      const world = withEntities(...line(0, 8));
+      const run = play(world, bodyAt(4 * M, 0, -2 * M), south, 1500);
+      expect(run.highest).toBe(TOP);
+      expect(run.body.z).toBeGreaterThan(2 * M);
+      expect(run.body.y).toBe(0);
+      expect(run.refused).toEqual([]);
+    });
+
+    it("are walked along, over their supports too", () => {
+      const world = withEntities(...line(0, 8));
+      const start = bodyAt(-2 * M, 0, 0.5 * M);
+      const run = play(world, start, east, 2000);
+      expect(run.highest).toBe(TOP);
+      expect(run.body.x).toBeGreaterThan(6 * M);
+      expect(run.body.y).toBe(TOP);
+      expect(run.refused).toEqual([]);
+    });
+
+    it.each([
+      ["1:2", 8, 4],
+      ["gentle", 15, 1],
+    ])("lead a body up a %s slope", (_, length, rise) => {
+      const world = withEntities(...line(0, length, rise));
+      const start = bodyAt(-2 * M, 0, 0.5 * M);
+      const run = play(world, start, east, 6000);
+      expect(run.highest).toBe(rise * M + TOP);
+      expect(run.refused).toEqual([]);
+    });
+
+    it("two metres up leave room to walk under", () => {
+      const world = withEntities(...line(2, 8));
+      const run = play(world, bodyAt(4 * M, 0, -2 * M), south, 1500);
+      expect(run.highest).toBe(0);
+      expect(run.body.z).toBeGreaterThan(3 * M);
+      expect(run.refused).toEqual([]);
+    });
+  });
+
   it("follow their rotation", () => {
     // a turned ramp rises towards the west (-x)
     const [low, high] = [0, 7].map(

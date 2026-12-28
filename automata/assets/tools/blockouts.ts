@@ -33,6 +33,7 @@ import {
   PIPE_DIAMETER,
   PORT_HEIGHT,
   type PortSpec,
+  RUN_IDS,
   faceNormal,
   portAnchor,
   wireAnchors,
@@ -456,11 +457,16 @@ function addBuilding(gltf: GlbWriter, id: BuildingId, at: V3): number {
   });
 }
 
+// belts have pieces of their own in the brief (#226), no building's box
+const BLOCKOUT_IDS = BUILDING_IDS.filter(
+  (id) => !(RUN_IDS as readonly string[]).includes(id),
+);
+
 function main(): void {
   const out = join(__dirname, "..", "blockouts");
   mkdirSync(out, { recursive: true });
 
-  for (const id of BUILDING_IDS) {
+  for (const id of BLOCKOUT_IDS) {
     const gltf = new GlbWriter();
     gltf.root(addBuilding(gltf, id, [0, 0, 0]));
     writeFileSync(join(out, `${id}.glb`), gltf.toGlb());
@@ -472,7 +478,7 @@ function main(): void {
   let x = 0;
   let z = 0;
   let rowDepth = 0;
-  for (const id of BUILDING_IDS) {
+  for (const id of BLOCKOUT_IDS) {
     const [width, depth] = BUILDING_SHAPES[id].size;
     if (x > 0 && x + width > ROW_LENGTH) {
       x = 0;
@@ -485,7 +491,7 @@ function main(): void {
   }
   writeFileSync(join(out, "all.glb"), all.toGlb());
 
-  console.log(`${BUILDING_IDS.length} blockouts and all.glb written to ${out}`);
+  console.log(`${BLOCKOUT_IDS.length} blockouts and all.glb written to ${out}`);
 }
 
 main();

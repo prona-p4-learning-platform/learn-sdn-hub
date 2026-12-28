@@ -62,6 +62,7 @@ describe("costs (#1, #4, #56, #230)", () => {
       "furnace",
       "burnerExtractor",
       "woodenSupport",
+      "verticalBelt",
       "splitter",
       "merger",
       "itemSink",
@@ -80,6 +81,9 @@ describe("costs (#1, #4, #56, #230)", () => {
     expect(buildingTier("furnace")).toBe(0);
     expect(buildingTier("foundation")).toBe(1);
     expect(buildingTier("dismantleCrate")).toBeNull();
+    // belts are dragged, not placed, and have a tier all the same
+    expect(buildingPlaceable("beltT1")).toBe(false);
+    expect(buildingTier("beltT1")).toBe(1);
   });
 
   it("costs per piece, or per metre of height", () => {
@@ -215,6 +219,15 @@ describe("limits (#87, #139)", () => {
     );
     expect(limitRefusal({ player: 1, team: 2, world: 5 }, limits)).toBe(
       "limit.world",
+    );
+  });
+
+  it("counts every piece of a drag (#167)", () => {
+    const counts = { player: 0, team: 1, world: 1 };
+    expect(limitRefusal(counts, limits, 2)).toBeNull();
+    expect(limitRefusal(counts, limits, 3)).toBe("limit.player");
+    expect(limitRefusal(counts, { ...limits, perPlayer: 9 }, 3)).toBe(
+      "limit.team",
     );
   });
 

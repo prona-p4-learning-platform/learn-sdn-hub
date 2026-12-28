@@ -11,7 +11,7 @@
 //    - foundations and ramps stand where asked, need nothing underneath
 //      and may sink into the terrain, but not completely (build.buried);
 //    - other pieces stand on top of buildings when every cell under the
-//      footprint is taken;
+//      footprint is taken, by anything but a belt;
 //    - otherwise on the ground: it may vary by at most 1 m under the
 //      footprint (build.slope), and the piece snaps to the grid level of
 //      its lowest point and sinks into the higher side. Under shallow
@@ -54,6 +54,7 @@ import {
   regionOfMetre,
 } from "./cells";
 import { type Entity, type EntitySet, MAX_FOOTPRINT } from "./entities";
+import { isRunKind } from "./runs";
 
 export const BUILD_REACH = 24 * UNIT; // #52, _starting value_
 export const GROUND_VARIATION = ONE; // 1 m (#58)
@@ -169,6 +170,7 @@ export function groundLevel(lowestQ: number): number {
 }
 
 // is the footprint's every column on top of a building, one cell below?
+// Belts carry nothing.
 function onTop(
   entities: EntitySet,
   cell: GridCell,
@@ -177,18 +179,16 @@ function onTop(
 ): boolean {
   for (let dz = 0; dz < depth; dz++) {
     for (let dx = 0; dx < width; dx++) {
-      if (
-        entities.occupancy.at(cell.x + dx, cell.y - 1, cell.z + dz) === null
-      ) {
-        return false;
-      }
+      const below = entities.occupancy.at(cell.x + dx, cell.y - 1, cell.z + dz);
+      const entity = below === null ? undefined : entities.get(below);
+      if (entity === undefined || isRunKind(entity.kind)) return false;
     }
   }
   return true;
 }
 
 // is every corner of the footprint within the world's radius?
-function withinRadius(
+export function withinRadius(
   radius: number,
   x: number,
   z: number,
@@ -325,6 +325,56 @@ function collectable(o: WorldObject): boolean {
   return o.kind === ObjectKind.stone || o.kind === ObjectKind.branch;
 }
 
+// what stands in the boxes a piece takes: checks 8 to 10, for one building
+// or for every metre of a run (grid/drag.ts)
+export function boxObstacle(
+  boxes: readonly ReachBox[],
+  world: PlacementWorld,
+  entities: EntitySet,
+  bodies: readonly PlacementBody[],
+  occupied: () => boolean,
+):
+  | { ok: true; collected: WorldObject[] }
+  | { ok: false; code: "build.blocked" | "build.occupied" | "build.player" } {
+  const metres = (values: number[], pick: (...v: number[]) => number) =>
+    floorDiv(pick(...values), UNIT);
+  // 8. generated objects
+  const collected: WorldObject[] = [];
+  for (const [rx, rz] of regionsNear(
+    metres(
+      boxes.map((b) => b.minX),
+      Math.min,
+    ),
+    metres(
+      boxes.map((b) => b.minZ),
+      Math.min,
+    ),
+    metres(
+      boxes.map((b) => b.maxX),
+      Math.max,
+    ),
+    metres(
+      boxes.map((b) => b.maxZ),
+      Math.max,
+    ),
+    OBJECT_MARGIN,
+  )) {
+    for (const o of world.objectsIn(rx, rz)) {
+      if (entities.isHarvested(o.id)) continue;
+      if (!boxes.some((box) => objectInBox(o, box))) continue;
+      if (!collectable(o)) return { ok: false, code: "build.blocked" };
+      collected.push(o);
+    }
+  }
+  // 9. other entities
+  if (occupied()) return { ok: false, code: "build.occupied" };
+  // 10. players
+  if (bodies.some((body) => boxes.some((box) => bodyInBox(body, box)))) {
+    return { ok: false, code: "build.player" };
+  }
+  return { ok: true, collected };
+}
+
 export function placementVerdict(
   request: PlacementRequest,
   context: PlacementContext,
@@ -389,23 +439,7 @@ export function placementVerdict(
     return refuse("build.depositTaken");
   }
 
-  // 8. generated objects
-  const collected: WorldObject[] = [];
-  for (const [rx, rz] of regionsNear(
-    cell.x,
-    cell.z,
-    cell.x + size.width,
-    cell.z + size.depth,
-    OBJECT_MARGIN,
-  )) {
-    for (const o of world.objectsIn(rx, rz)) {
-      if (entities.isHarvested(o.id) || !objectInBox(o, box)) continue;
-      if (!collectable(o)) return refuse("build.blocked");
-      collected.push(o);
-    }
-  }
-
-  // 9. other entities
+  // 8. to 10. what stands there
   const candidate: Entity = {
     entityId: 0,
     kind,
@@ -415,14 +449,16 @@ export function placementVerdict(
     teamId: 0,
     config: {},
   };
-  if (entities.blocking(candidate) !== null) return refuse("build.occupied");
+  const obstacle = boxObstacle(
+    [box],
+    world,
+    entities,
+    context.bodies,
+    () => entities.blocking(candidate) !== null,
+  );
+  if (!obstacle.ok) return refuse(obstacle.code);
 
-  // 10. players
-  for (const body of context.bodies) {
-    if (bodyInBox(body, box)) return refuse("build.player");
-  }
-
-  return { ok: true, cell, collected, deposit };
+  return { ok: true, cell, collected: obstacle.collected, deposit };
 }
 
 // the grid level a piece put on the ground here stands at (the ghost aims

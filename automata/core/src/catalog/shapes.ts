@@ -121,6 +121,9 @@ export const BUILDING_IDS = [
   // fit (#89, #94); never placed by players, emptied with E (Stage 3
   // Task 4). Appended, so the other indices on the wire stay.
   "dismantleCrate",
+  // runs (#167): no building of their own, but entities on the wire; their
+  // cells come from their configuration (grid/runs.ts)
+  "beltT1",
 ] as const;
 
 export type BuildingId = (typeof BUILDING_IDS)[number];
@@ -315,6 +318,7 @@ export const BUILDING_SHAPES: Readonly<Record<BuildingId, BuildingShape>> =
     lantern: shape([1, 1, 1]),
     window: shape([4, 1, 4]),
     dismantleCrate: shape([1, 1, 1]),
+    beltT1: shape([1, 1, 1]), // one metre of it
   });
 
 export type ModelPoint = readonly [number, number, number];

@@ -2,11 +2,19 @@ import type { ItemAmount, ItemId } from "../../src/catalog/items";
 import { BUILDING_SHAPES, type BuildingId } from "../../src/catalog/shapes";
 import { ObjectKind, type WorldObject, objectId } from "../../src/gen/objects";
 import { type Rotation } from "../../src/grid/cells";
-import { type Entity, EntitySet } from "../../src/grid/entities";
+import { planDrag } from "../../src/grid/drag";
+import { type Entity, EntitySet, entityProblem } from "../../src/grid/entities";
 import {
   type PlacementWorld,
   placementVerdict,
 } from "../../src/grid/placement";
+import {
+  cutRun,
+  isRunKind,
+  runConfig,
+  runMetreCells,
+  runShape,
+} from "../../src/grid/runs";
 import {
   type Inventory,
   addItems,
@@ -16,7 +24,14 @@ import {
 import { ONE } from "../../src/math/fixed";
 import { UNIT } from "../../src/physics/world";
 import { pickUpYield } from "../../src/rules/gathering";
-import { addAll, pay, placeCost, refundOf } from "../../src/rules/costs";
+import {
+  addAll,
+  dragCost,
+  pay,
+  placeCost,
+  refundOf,
+  runCost,
+} from "../../src/rules/costs";
 import {
   CRATE_KIND,
   crateConfig,
@@ -25,8 +40,8 @@ import {
   takeFromCrate,
 } from "../../src/rules/crates";
 
-// Property test (Stage 3 Task 4): random place, remove and take sequences,
-// seeded so a failure can be run again. After every step the occupancy is
+// Property test (Stage 3 Tasks 4 and 5): random place, drag, remove, cut
+// and take sequences, seeded so a failure can be run again. After every step the occupancy is
 // the one rebuilt from the entities, and no item appears or vanishes:
 // what is held, in crates and built equals what the player started with
 // and collected, less what a full inventory voided (#99).
@@ -42,9 +57,26 @@ const KINDS: BuildingId[] = [
   "furnace",
 ];
 // what the sequences did, so the test knows it covered each case
-const seen = { placed: 0, removed: 0, crates: 0, emptied: 0, voided: 0 };
+const seen = {
+  placed: 0,
+  dragged: 0,
+  corners: 0,
+  slopes: 0,
+  removed: 0,
+  cut: 0,
+  split: 0,
+  crates: 0,
+  emptied: 0,
+  voided: 0,
+};
 
-const ITEMS: ItemId[] = ["stoneBrick", "wood", "stone", "woodenBeam"];
+const ITEMS: ItemId[] = [
+  "stoneBrick",
+  "wood",
+  "stone",
+  "woodenBeam",
+  "copperSheet",
+];
 
 // mulberry32: a small seeded generator for the test only
 function random(seed: number): () => number {
@@ -133,10 +165,97 @@ function run(seed: number): void {
   let nextId = 1;
   const eye = { x: 72 * UNIT, y: 12 * UNIT, z: 72 * UNIT };
 
+  const add = (entity: Entity, step: number): void => {
+    const problem = entityProblem(entity);
+    if (problem !== null || !set.add(entity)) {
+      throw new Error(
+        `seed ${seed}, step ${step}: ${problem ?? "the verdict let it overlap"}`,
+      );
+    }
+  };
+  const collect = (objects: readonly WorldObject[]): void => {
+    for (const o of objects) {
+      set.harvest(o.id);
+      const item = pickUpYield(o);
+      if (item === null) continue;
+      const voided = addItems(inventory, item.item, item.count);
+      seen.voided += voided;
+      tally(expected, [{ item: item.item, count: item.count - voided }]);
+    }
+  };
+  // what does not fit goes into a crate at the cell
+  const giveBack = (
+    items: readonly ItemAmount[],
+    cell: Entity["cell"],
+    step: number,
+  ): void => {
+    const rest = addAll(inventory, items);
+    if (rest.length === 0) return;
+    seen.crates++;
+    add(
+      {
+        entityId: nextId++,
+        kind: CRATE_KIND,
+        cell,
+        rotation: 0,
+        height: 1,
+        teamId: 1,
+        config: crateConfig(rest),
+      },
+      step,
+    );
+  };
+
   for (let step = 0; step < STEPS; step++) {
     const roll = next();
     const standing = [...set.values()];
-    if (roll < 0.55 || standing.length === 0) {
+    const runs = standing.filter((e) => isRunKind(e.kind));
+    if (roll < 0.2) {
+      // drag a belt, sometimes from a support that stands
+      const cell = () => ({
+        x: 60 + Math.floor(next() * 24),
+        y: 10 + Math.floor(next() * 4),
+        z: 60 + Math.floor(next() * 24),
+      });
+      const supports = standing.filter((e) => e.kind === "woodenSupport");
+      const from = cell();
+      if (supports.length > 0 && next() < 0.5) {
+        const support = pick(supports);
+        from.x = support.cell.x;
+        from.y = support.cell.y + support.height - 1;
+        from.z = support.cell.z;
+      }
+      const to = cell();
+      if (next() < 0.5) to.x = from.x;
+      const plan = planDrag(
+        { kind: "beltT1", from, to, first: next() < 0.5 ? "x" : "z" },
+        { world, entities: set, eye, bodies: [], teamId: 1 },
+      );
+      if (!plan.ok || !pay(inventory, dragCost(plan.pieces))) continue;
+      for (const piece of plan.pieces) {
+        add({ ...piece, entityId: nextId++, teamId: 1 }, step);
+      }
+      collect(plan.collected);
+      seen.dragged++;
+      if (from.x !== to.x && from.z !== to.z) seen.corners++;
+      if (from.y !== to.y) seen.slopes++;
+    } else if (roll < 0.3 && runs.length > 0) {
+      // cut a metre out of a run
+      const run = pick(runs);
+      const shape = runShape(run.config);
+      if (shape === null) throw new Error("no run");
+      const metre = shape.from + Math.floor(next() * (shape.to - shape.from));
+      const cell = runMetreCells(run, metre)[0];
+      const parts = cutRun(run, metre);
+      if (parts === null || !isRunKind(run.kind)) throw new Error("no metre");
+      set.remove(run.entityId);
+      for (const part of parts) {
+        add({ ...run, entityId: nextId++, config: runConfig(part) }, step);
+      }
+      seen.cut++;
+      if (parts.length === 2) seen.split++;
+      giveBack(runCost(run.kind, 1), cell, step);
+    } else if (roll < 0.55 || standing.length === 0) {
       // place
       const kind = pick(KINDS);
       const height =
@@ -166,19 +285,8 @@ function run(seed: number): void {
         config: {},
       };
       seen.placed++;
-      if (!set.add(entity)) {
-        throw new Error(
-          `seed ${seed}, step ${step}: the verdict let it overlap`,
-        );
-      }
-      for (const o of verdict.collected) {
-        set.harvest(o.id);
-        const item = pickUpYield(o);
-        if (item === null) continue;
-        const voided = addItems(inventory, item.item, item.count);
-        seen.voided += voided;
-        tally(expected, [{ item: item.item, count: item.count - voided }]);
-      }
+      add(entity, step);
+      collect(verdict.collected);
     } else if (roll < 0.85) {
       // remove a building: its cost back, the rest into a crate
       const buildings = standing.filter((e) => !isCrate(e));
@@ -186,19 +294,10 @@ function run(seed: number): void {
       const entity = pick(buildings);
       set.remove(entity.entityId);
       seen.removed++;
-      const rest = addAll(inventory, refundOf(entity));
-      if (rest.length > 0) {
-        seen.crates++;
-        set.add({
-          entityId: nextId++,
-          kind: CRATE_KIND,
-          cell: entity.cell,
-          rotation: 0,
-          height: 1,
-          teamId: 1,
-          config: crateConfig(rest),
-        });
-      }
+      const metre = runShape(entity.config)?.from;
+      const cell =
+        metre === undefined ? entity.cell : runMetreCells(entity, metre)[0];
+      giveBack(refundOf(entity), cell, step);
     } else {
       // empty a crate as far as there is room
       const crate = standing.find(isCrate);
@@ -241,6 +340,11 @@ describe("building: random sequences keep items and occupancy", () => {
   it(`holds for ${SEQUENCES} seeded sequences`, () => {
     for (let seed = 1; seed <= SEQUENCES; seed++) run(seed);
     expect(seen.placed).toBeGreaterThan(1000);
+    expect(seen.dragged).toBeGreaterThan(300);
+    expect(seen.corners).toBeGreaterThan(50);
+    expect(seen.slopes).toBeGreaterThan(50);
+    expect(seen.cut).toBeGreaterThan(100);
+    expect(seen.split).toBeGreaterThan(50);
     expect(seen.removed).toBeGreaterThan(500);
     expect(seen.crates).toBeGreaterThan(50);
     expect(seen.emptied).toBeGreaterThan(10);

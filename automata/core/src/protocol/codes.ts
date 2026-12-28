@@ -51,7 +51,7 @@ export const REASON_CODES = [
   "craft.locked", // Craft: the team has not unlocked the recipe (#18, #64)
   "craft.station", // Craft: no workbench of the team within reach (#110)
   "craft.inputs", // Craft: the inventory lacks inputs
-  "build.notPlaceable", // Build: players do not place this kind (yet): runs, the engine link, crates
+  "build.notPlaceable", // Build: players do not place this kind: runs (dragged instead), the engine link (yet), crates
   "build.locked", // Build: the building is above the team's tier (#64)
   "build.reach", // Build: the footprint or the entity is beyond the build reach (#52)
   "build.bounds", // Build: beyond the world's radius, the build ceiling or bedrock (#132)
@@ -69,6 +69,11 @@ export const REASON_CODES = [
   "limit.world", // Build: the world's building limit is reached (#87)
   "container.notFound", // Container: no container with this id
   "container.reach", // Container: the container is out of reach
+  "build.anchor", // Build{drag}: no port, support or belt end to connect to there, or its flow is the wrong way (#98, #217)
+  "build.taken", // Build{drag}: the support already has a belt in or out
+  "build.steep", // Build{drag}: a belt would rise more than 1 m per 2 m (#60)
+  "build.short", // Build{drag}: less than a metre of belt between two anchors
+  "build.long", // Build{drag}: longer than one drag may be (MAX_DRAG)
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

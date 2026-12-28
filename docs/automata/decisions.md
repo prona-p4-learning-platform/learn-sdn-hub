@@ -1664,7 +1664,35 @@ Before Stage 3 Task 5 the author went through what was still open: how belts are
 - **Hardening from the Stage 1 review**, done before Task 5 as a commit of its own: a session may have 32 lobby requests waiting or running (_starting value_), and further ones are answered `rate.limited` at once; the proxy's upstream socket has ws's `maxPayload` at 64 KiB, so a longer frame closes both sides with 1009 by its announced length instead of being buffered first.
 - **Traversal gear (open question 93)** stays open: the author plays with belts, ramps and foundations first and is asked again at the end of Stage 3, before Stage 4 puts the catalogue into code.
 
-## Where things stand (2026-12-28, before Stage 3 Task 5)
+## 2026-12-28 — Stage 3 Task 5, part 1: supports, runs and drags
+
+Stage 3 Task 5 in core and on the server, with #236–#239; the browser part follows.
+
+### Done
+
+- **Core**: runs (`grid/runs.ts`), support columns (`grid/supports.ts`) and the drag's plan (`grid/drag.ts`), one function for the ghost and the server as `placementVerdict` is; the entity kind `beltT1`; `Build{drag}` and `Build{remove}` with a `metre`; the codes `build.anchor`, `build.taken`, `build.steep`, `build.short` and `build.long`; run costs and refunds; limits for several pieces at once; vertical belts are placeable.
+- **Server**: a drag is paid and placed in one step or refused; a metre is cut out of a run, or the whole stretch removed.
+- **Frontend**: the texts of the new codes, belts and vertical belts.
+
+### Checks
+
+- **Gates**: core 52 suites, 1 519 tests; server 22 suites, 480 tests, and 46 integration tests; frontend 268 Automata tests and the build; lint and type-check in all three.
+- The seeded property tests now drag and cut belts as well: items are conserved and the occupancy stays the one rebuilt from the entities.
+- **Found by the walking test**: a belt's surface at exactly the 0.5 m step height (#216) stops a body, so bodies walk 1/256 m below it, on belts and on support heads.
+
+### Proposed, awaiting confirmation
+
+- **A run's cells**: a run takes the cells strictly between its anchors' cells, so 1–15 m of belt for anchors up to 16 m apart; the support's top cell and the port's cell stay the building's own and cost no belt. A slope takes every cell its belt and the items on it pass through.
+- **A run as an entity**: the kind `beltT1`, appended to `BUILDING_IDS`; its rotation is the direction of flow, its cell the lowest corner of the whole run, and its configuration `{ length, rise }`, with `{ from, to }` once it was cut, so a cut slope keeps its exact incline.
+- **Connections are not stored**: a run connects to what its ends face, a port of the own team, a support's top cell or another run's end. So putting a support back connects it again (#239), and a missing metre closes with one drag from end to end. A cut end of a slope connects to nothing. Support and port side by side, without belt in between, do not connect.
+- **Flow**: from the first click to the second, unless a port or a belt's end says otherwise (an input clicked first): then the belt flows the other way. Two outputs or two inputs are `build.anchor`. A support takes one run in and one out (`build.taken`).
+- **Automatic supports**: evenly between the fixed points, at most 16 m apart, on the straight line from start to end; own supports whose top cell lies exactly on the line are used. Where the ground is in the belt's way they rise, as far as 1:2 allows; between two fixed anchors the drag is refused instead (`build.buried`). Above 8 m supports stack. All are wooden supports.
+- **Limits of a drag**: 128 m in all (_starting value_), only its end within the build reach, since one may walk between the clicks (#236). A drag is one action of the 10 a second, and every piece counts towards the building limits.
+- **Cutting**: the first part keeps the entity's id, the second is a new entity of the same builder and team; a cut is never refused for a limit, as no removal is. A refund that does not fit goes into a crate in the gap.
+- **Vertical belts**: placed with `Build{place}` and a height of 1–16 m, on the ground, on buildings or on each other; they only lead up (in at the bottom, out at the top, catalogue section 12).
+- **Nothing stands on a belt**; belts and supports are walked on.
+
+## Where things stand (2026-12-28, Stage 3 Task 5 part 1)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.
 
@@ -1689,7 +1717,8 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 2: entities, region replication and the entity layer (2026-12-18 entry): the grid, occupancy and building colliders in core, harvested objects, region subscriptions with paced snapshots, presence by region, the development Build ops, and the client's entity store and placeholder layer; browser check passed with two users. Its proposals are confirmed (2026-12-28), loading a world's entities with the world among them.
    - Task 3: gathering, harvested state, crafting and unlocks (2026-12-18 entry): reach, gathering, crafting and unlock rules in core, `Gather`, `Craft`, `Unlocks`, `GatherProgress` and `ObjectHarvested` on the wire, held progress and partly mined formations on the server, the crosshair, aiming, progress bar and crafting list in the browser; browser check passed with two users. Its proposals are confirmed (2026-12-28), but for gathering with a full inventory (#240, built in Task 6).
    - Task 4: placement, costs, protection and limits in core and on the server, and the build mode, ghost and build menu in the browser (2026-12-18 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-18); the build keys are asked again at the end of the stage.
-   Next: Task 5 (supports, belts and drag placement), with #236–#239.
+   - Task 5, part 1: supports, runs and drags in core and on the server (2026-12-28 entry). Its proposals wait in that entry for confirmation.
+   Next: Task 5, part 2 (dragging, heights and cutting in the browser).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
 6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
 

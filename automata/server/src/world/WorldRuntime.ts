@@ -10,6 +10,7 @@ import {
   type Entity,
   ExploredArea,
   type GatherRequest,
+  type GridCell,
   HEIGHT,
   type InventoryRequest,
   type ItemAmount,
@@ -34,11 +35,18 @@ import {
   addItems,
   crateConfig,
   crateItems,
+  cutRun,
+  entityCells,
   isCrate,
+  isRunKind,
   pay,
   refundOf,
+  runConfig,
+  runCost,
+  runMetreCells,
   takeFromCrate,
   type Terrain,
+  type WorldObject,
   type WorldSettings,
   bodyBlocked,
   createTerrain,
@@ -70,9 +78,12 @@ import { RateLimiter } from "../lobby/rateLimit";
 import type { PlayerInfo } from "../worker/messages";
 import { Batch } from "./Batch";
 import {
+  type BuildContext,
   type Builder,
   configureRefusal,
+  cutRefusal,
   planPlace,
+  planRun,
   removeRefusal,
   takeRefusal,
 } from "./Building";
@@ -114,7 +125,9 @@ import { Teams } from "./Teams";
 // Task 4 brings building (Build place, remove, configure; Building.ts):
 // placement rules, costs and refunds with dismantle crates, protection of
 // a team's buildings, the world owner's rights and the building limits,
-// which the lobby may change while the world runs (updateWorld). Platform
+// which the lobby may change while the world runs (updateWorld). Task 5
+// adds belts: dragged with their supports in one step, and cut metre by
+// metre. Platform
 // admins still place and remove directly with the development flag
 // (devPlace, devRemove).
 // Task 3 brings gathering and crafting (Gather, Craft): picked-up stones
@@ -603,8 +616,9 @@ export class WorldRuntime {
     this.sendSnapshots(player);
   }
 
-  // Build (Task 4): place, remove and configure with the rules, costs,
-  // protection and limits (Building.ts); each counts as an action (#52).
+  // Build (Tasks 4 and 5): place, drag, remove and configure with the
+  // rules, costs, protection and limits (Building.ts); each counts as one
+  // action, a whole drag too (#52).
   // devPlace and devRemove stay for platform admins with
   // AUTOMATA_DEV_COMMANDS (#227).
   build(sessionId: number, request: BuildRequest): void {
@@ -619,9 +633,12 @@ export class WorldRuntime {
       return;
     }
     if (request.op === "place") this.placeBuilding(player, request);
-    else if (request.op === "remove") {
+    else if (request.op === "drag") this.dragRun(player, request);
+    else if (request.op === "configure") {
+      this.configureBuilding(player, request);
+    } else if (request.metre === undefined) {
       this.removeBuilding(player, request.requestId, request.entityId);
-    } else this.configureBuilding(player, request);
+    } else this.cutBuilding(player, request, request.metre);
   }
 
   // Container (Task 4; Task 6 brings the container window): takeAll
@@ -715,12 +732,11 @@ export class WorldRuntime {
     player: Player,
     request: Extract<BuildRequest, { op: "place" }>,
   ): void {
-    const plan = planPlace(request, this.builderOf(player), {
-      terrain: this.terrain,
-      entities: this.entities,
-      bodies: this.bodies(),
-      limits: this.limits,
-    });
+    const plan = planPlace(
+      request,
+      this.builderOf(player),
+      this.buildContext(),
+    );
     if (plan.code !== "ok") {
       this.answer(player.sessionId, request.requestId, plan.code);
       return;
@@ -745,19 +761,73 @@ export class WorldRuntime {
       this.answer(player.sessionId, request.requestId, "build.occupied");
       return;
     }
-    let voided = 0;
-    for (const object of plan.collected) {
-      if (!this.harvestObject(object.id)) continue;
-      const amount = pickUpYield(object);
-      if (amount !== null) {
-        voided += addItems(inventory, amount.item, amount.count);
-      }
-    }
+    const voided = this.collect(player, plan.collected);
     this.inventoryChanged(player);
     this.answerData(player.sessionId, request.requestId, {
       entityId: entity.entityId,
       voided,
     });
+  }
+
+  private buildContext(): BuildContext {
+    return {
+      terrain: this.terrain,
+      entities: this.entities,
+      bodies: this.bodies(),
+      limits: this.limits,
+    };
+  }
+
+  // loose stones and branches under something new go into the inventory;
+  // returns how many did not fit and are gone (#99)
+  private collect(player: Player, objects: readonly WorldObject[]): number {
+    let voided = 0;
+    for (const object of objects) {
+      if (!this.harvestObject(object.id)) continue;
+      const amount = pickUpYield(object);
+      if (amount !== null) {
+        voided += addItems(player.held.inventory, amount.item, amount.count);
+      }
+    }
+    return voided;
+  }
+
+  // a belt with its supports (Task 5): paid and placed in one step, all of
+  // it or nothing (#61)
+  private dragRun(
+    player: Player,
+    request: Extract<BuildRequest, { op: "drag" }>,
+  ): void {
+    const { sessionId } = player;
+    const plan = planRun(request, this.builderOf(player), this.buildContext());
+    if (plan.code !== "ok") {
+      this.answer(sessionId, request.requestId, plan.code);
+      return;
+    }
+    const { inventory } = player.held;
+    if (!pay(inventory, plan.cost)) {
+      this.answer(sessionId, request.requestId, "build.cost");
+      return;
+    }
+    const entityIds: number[] = [];
+    for (const piece of plan.pieces) {
+      const entity = this.placeEntity({
+        ...piece,
+        teamId: player.teamId,
+        builder: player.info.userId,
+      });
+      if (entity === null) {
+        // no entity id left: everything goes back
+        for (const entityId of entityIds) this.removeEntity(entityId);
+        addAll(inventory, plan.cost);
+        this.answer(sessionId, request.requestId, "build.occupied");
+        return;
+      }
+      entityIds.push(entity.entityId);
+    }
+    const voided = this.collect(player, plan.collected);
+    this.inventoryChanged(player);
+    this.answerData(sessionId, request.requestId, { entityIds, voided });
   }
 
   // gives the whole cost back; what does not fit goes into a dismantle
@@ -787,12 +857,70 @@ export class WorldRuntime {
       return;
     }
     this.removeEntity(entityId);
-    const rest = addAll(player.held.inventory, refundOf(entity));
+    // a run's cell may be one that was cut out: its first metre instead
+    const cell = isRunKind(entity.kind) ? entityCells(entity)[0] : entity.cell;
+    this.giveBack(player, requestId, entityId, refundOf(entity), cell);
+  }
+
+  // cuts a metre out of a run (Task 5, #75, #238): its cost comes back, and
+  // what is left stays as one or two runs, for the same builder. The cut is
+  // never refused for a limit, as no removal is.
+  private cutBuilding(
+    player: Player,
+    { requestId, entityId }: Extract<BuildRequest, { op: "remove" }>,
+    metre: number,
+  ): void {
+    const run = this.entities.get(entityId);
+    const refused =
+      run === undefined
+        ? "build.notFound"
+        : cutRefusal(run, metre, this.builderOf(player));
+    if (refused !== null || run === undefined || !isRunKind(run.kind)) {
+      this.answer(player.sessionId, requestId, refused ?? "build.notFound");
+      return;
+    }
+    const builder = this.entities.builderOf(entityId) ?? player.info.userId;
+    const [first, second] = cutRun(run, metre) ?? [];
+    if (first === undefined) this.removeEntity(entityId);
+    else this.updateEntity({ ...run, config: runConfig(first) });
+    if (second !== undefined) {
+      const { kind, cell, rotation, height, teamId } = run;
+      const config = runConfig(second);
+      this.placeEntity({
+        kind,
+        cell,
+        rotation,
+        height,
+        teamId,
+        builder,
+        config,
+      });
+    }
+    this.giveBack(
+      player,
+      requestId,
+      entityId,
+      runCost(run.kind, 1),
+      runMetreCells(run, metre)[0],
+    );
+  }
+
+  // a refund into the inventory; what does not fit goes into a dismantle
+  // crate of the remover's team at the cell (#89, #94). Answers the
+  // removal.
+  private giveBack(
+    player: Player,
+    requestId: number,
+    entityId: number,
+    items: readonly ItemAmount[],
+    cell: GridCell,
+  ): void {
+    const rest = addAll(player.held.inventory, items);
     let crateId: number | null = null;
     if (rest.length > 0) {
       const crate = this.placeEntity({
         kind: CRATE_KIND,
-        cell: entity.cell,
+        cell,
         rotation: 0,
         teamId: player.teamId,
         builder: player.info.userId,

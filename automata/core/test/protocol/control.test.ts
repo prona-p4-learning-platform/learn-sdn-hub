@@ -197,6 +197,16 @@ const examples: ControlMessage[] = [
   { type: "Build", requestId: 44, op: "remove", entityId: 7 },
   {
     type: "Build",
+    requestId: 47,
+    op: "drag",
+    kind: "beltT1",
+    from: { x: -5, y: 10, z: 7 },
+    to: { x: 5, y: 12, z: 70 },
+    first: "z",
+  },
+  { type: "Build", requestId: 48, op: "remove", entityId: 7, metre: 14 },
+  {
+    type: "Build",
     requestId: 45,
     op: "configure",
     entityId: 7,
@@ -214,7 +224,8 @@ const examples: ControlMessage[] = [
 const optional: Partial<Record<ControlType, string[]>> = {
   Result: ["data"],
   ListMembers: ["offset"],
-  Build: ["height"], // place and devPlace: the shape's own height
+  // place and devPlace: the shape's own height; remove: the whole entity
+  Build: ["height", "metre"],
 };
 
 type Payload = Record<string, unknown>;
@@ -797,6 +808,36 @@ describe("build messages (Stage 3 Task 2)", () => {
     expect(
       check("Build", { ...configure, config: { a: "x".repeat(1100) } }),
     ).toBeNull();
+  });
+
+  it("drags runs between two cells, one axis first (Task 5)", () => {
+    const drag = {
+      requestId: 1,
+      op: "drag",
+      kind: "beltT1",
+      from: { x: 0, y: 0, z: 0 },
+      to: { x: 9, y: 1, z: 0 },
+      first: "x",
+    };
+    expect(check("Build", drag)).toEqual({ type: "Build", ...drag });
+    expect(check("Build", { ...drag, kind: "furnace" })).toBeNull();
+    expect(check("Build", { ...drag, first: "y" })).toBeNull();
+    expect(check("Build", { ...drag, to: { x: 9, y: 1 } })).toBeNull();
+    expect(check("Build", { ...drag, to: { x: 9, y: 192, z: 0 } })).toBeNull();
+    expect(
+      check("Build", { ...drag, from: { x: 0.5, y: 0, z: 0 } }),
+    ).toBeNull();
+    // unknown fields never reach the server
+    expect(
+      check("Build", { ...drag, to: { x: 9, y: 1, z: 0, team: 2 } }),
+    ).toEqual({ type: "Build", ...drag });
+  });
+
+  it("removes one metre of a run (Task 5)", () => {
+    const remove = { requestId: 1, op: "remove", entityId: 3, metre: 0 };
+    expect(check("Build", remove)).toEqual({ type: "Build", ...remove });
+    expect(check("Build", { ...remove, metre: 15 })).toBeNull();
+    expect(check("Build", { ...remove, metre: -1 })).toBeNull();
   });
 
   it("takes all from a container on tag 0x38", () => {

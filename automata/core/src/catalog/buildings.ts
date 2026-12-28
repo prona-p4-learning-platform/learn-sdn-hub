@@ -29,7 +29,7 @@ function cost(
 
 // The constructor (tier 2) has no cost here, and an object without its own
 // "constructor" finds Object.prototype's: look costs up with buildingCost.
-type CostedId = Exclude<BuildingId, "constructor">;
+type CostedId = Exclude<BuildingId, "constructor" | "beltT1">;
 
 const costs: Partial<Record<CostedId, BuildingCost>> = {
   // tier 0
