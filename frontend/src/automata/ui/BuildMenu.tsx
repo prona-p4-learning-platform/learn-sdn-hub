@@ -1,7 +1,8 @@
 // The build menu (Stage 3 Task 4, #113): the build menu key (Q) opens it
 // and frees the mouse, like the inventory. It lists every building a player
-// may place (core's placeableBuildings, in catalogue order) with its cost
-// and how much of each item the inventory holds; one above the team's tier
+// may place (core's placeableBuildings, in catalogue order) and the belt
+// (Task 5), with its cost, for some per metre, and how much of each item
+// the inventory holds; one above the team's tier
 // or that the inventory cannot pay is greyed. Choosing one closes the menu
 // and starts the build mode with it; "Stop building" ends the build mode.
 
@@ -18,17 +19,27 @@ import {
 import {
   BUILDING_IDS,
   type BuildingId,
+  buildingCost,
   buildingTier,
   canPay,
   countOf,
+  isRunKind,
   placeCost,
   placeableBuildings,
+  runCost,
 } from "@learn-sdn-hub/automata-core";
 
 import { buildingName, itemName, t } from "../i18n/t";
 import type { InventoryState } from "../world/inventory";
 import type { UnlockState } from "../world/unlocks";
 import { useInventory } from "./useInventory";
+
+// what the menu lists: the belt right after the support that carries it
+export const MENU_KINDS: readonly BuildingId[] = placeableBuildings(
+  BUILDING_IDS,
+).flatMap((kind): BuildingId[] =>
+  kind === "woodenSupport" ? [kind, "beltT1"] : [kind],
+);
 
 interface BuildMenuProps {
   inventory: InventoryState;
@@ -58,11 +69,21 @@ export default function BuildMenu({
   const tier = unlocks.unlocks.tier;
 
   const row = (kind: BuildingId) => {
-    const cost = placeCost(kind);
+    const cost = isRunKind(kind) ? runCost(kind, 1) : placeCost(kind);
+    const perMetre = isRunKind(kind) || buildingCost(kind)?.per === "metre";
     const kindTier = buildingTier(kind) ?? 0;
     const locked = kindTier > tier;
     const affordable = canPay(held, cost);
     const name = buildingName(kind);
+    const amounts = cost
+      .map(({ item, count }) =>
+        t("world.build.cost", {
+          count,
+          item: itemName(item),
+          held: countOf(held, item),
+        }),
+      )
+      .join(", ");
     return (
       <Stack
         key={kind}
@@ -77,15 +98,9 @@ export default function BuildMenu({
             {name}
           </Typography>
           <Typography variant="caption" color="text.secondary" component="div">
-            {cost
-              .map(({ item, count }) =>
-                t("world.build.cost", {
-                  count,
-                  item: itemName(item),
-                  held: countOf(held, item),
-                }),
-              )
-              .join(", ")}
+            {perMetre
+              ? t("world.build.costPerMetre", { cost: amounts })
+              : amounts}
           </Typography>
           {locked && (
             <Typography variant="caption" component="div">
@@ -135,7 +150,7 @@ export default function BuildMenu({
           <CloseIcon />
         </IconButton>
       </Stack>
-      <Stack spacing={1}>{placeableBuildings(BUILDING_IDS).map(row)}</Stack>
+      <Stack spacing={1}>{MENU_KINDS.map(row)}</Stack>
       {current !== null && (
         <Button sx={{ mt: 1 }} onClick={() => onChoose(null)}>
           {t("world.build.stop")}

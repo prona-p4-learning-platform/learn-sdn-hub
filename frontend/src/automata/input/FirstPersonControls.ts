@@ -14,6 +14,8 @@
 // window over the world closes (the inventory, the map). Task 4 adds the
 // rotate (R) and remove (X) keys and the right button, which stops
 // building; the build menu key is the world view's, like the inventory's.
+// Task 5 also passes on the remove key coming up (a tap on a belt takes one
+// metre, holding it more), or the mouse being freed while it is down.
 //
 // Mouse look reads raw movement where the browser offers it
 // (unadjustedMovement). Under pointer lock on Windows, browsers now and then
@@ -51,7 +53,14 @@ export type HotbarChange = { slot: number } | { step: 1 | -1 };
 // the interact key, the gathering button going down and up, and the
 // build mode's keys and the right button (Task 4)
 export type ControlAction =
-  "interact" | "press" | "release" | "rotate" | "remove" | "cancel";
+  | "interact"
+  | "press"
+  | "release"
+  | "rotate"
+  | "remove"
+  | "removeUp"
+  | "removeCancel"
+  | "cancel";
 
 const HOTBAR_KEY = /^Digit([1-8])$/;
 
@@ -73,6 +82,7 @@ export class FirstPersonControls {
   private lastMoveAt = 0;
   private droppedLast = false;
   private buttonDown = false; // the left button, under pointer lock
+  private removeDown = false; // the remove key, under pointer lock
 
   constructor(
     private readonly element: HTMLElement,
@@ -216,7 +226,10 @@ export class FirstPersonControls {
       if (digit) this.onHotbar({ slot: Number(digit[1]) - 1 });
       if (this.is(event.code, "interact")) this.onAction("interact");
       if (this.is(event.code, "rotate")) this.onAction("rotate");
-      if (this.is(event.code, "remove")) this.onAction("remove");
+      if (this.is(event.code, "remove")) {
+        this.removeDown = true;
+        this.onAction("remove");
+      }
     }
     // Space would scroll the page behind the canvas
     if (this.is(event.code, "jump")) event.preventDefault();
@@ -225,6 +238,10 @@ export class FirstPersonControls {
 
   private readonly keyUp = (event: KeyboardEvent): void => {
     this.pressed.delete(event.code);
+    if (this.removeDown && this.is(event.code, "remove")) {
+      this.removeDown = false;
+      this.onAction("removeUp");
+    }
   };
 
   private readonly wheel = (event: WheelEvent): void => {
@@ -253,6 +270,10 @@ export class FirstPersonControls {
     this.pressed.clear();
     this.sprintOn = false;
     this.crouchOn = false;
+    if (this.removeDown) {
+      this.removeDown = false;
+      this.onAction("removeCancel");
+    }
     if (this.buttonDown) {
       this.buttonDown = false;
       this.onAction("release");

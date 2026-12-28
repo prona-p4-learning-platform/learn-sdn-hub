@@ -303,6 +303,13 @@ describe("FirstPersonControls", () => {
     document.dispatchEvent(new MouseEvent("mousedown", { button: 0 }));
     document.dispatchEvent(new MouseEvent("mouseup", { button: 0 }));
     expect(actions).toEqual(["rotate", "remove", "cancel", "press", "release"]);
+    // the remove key comes up, once; then the mouse is freed while it is down
+    release("KeyX");
+    release("KeyX");
+    hold("KeyX");
+    window.dispatchEvent(new Event("blur"));
+    release("KeyX");
+    expect(actions.slice(5)).toEqual(["removeUp", "remove", "removeCancel"]);
   });
 
   it("ignores hotbar keys and the wheel while the mouse is free", () => {

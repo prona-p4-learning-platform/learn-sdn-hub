@@ -19,7 +19,9 @@
 // the mouse like the inventory; in the build mode a ghost follows the
 // crosshair (build/BuildMode.ts, render/layers/GhostLayer.ts), the left
 // button places, R turns and the right button stops building; X removes
-// the building under the crosshair and E empties a dismantle crate. The
+// the building under the crosshair and E empties a dismantle crate. Task 5
+// adds belts: two clicks in the build mode (#236), the wheel for heights
+// (#237), and X on a belt for a metre or, held, the whole stretch. The
 // renderer lives behind the canvas ref and is never created in tests
 // (jsdom has no WebGPU).
 
@@ -42,7 +44,8 @@ import {
   workbenchInReach,
 } from "@learn-sdn-hub/automata-core";
 
-import { BUILD_RANGE, BuildMode } from "../build/BuildMode";
+import { BUILD_RANGE } from "../build/aim";
+import { BuildMode } from "../build/BuildMode";
 import { Camera, fovFromHorizontal } from "../render/camera";
 import { ChunkManager } from "../render/ChunkManager";
 import { FrameUniforms } from "../render/frameUniforms";
@@ -191,7 +194,13 @@ interface WorldDebug {
     z: number,
     rotation?: Rotation,
   ) => Promise<unknown>;
-  removeBuilding: (entityId: number) => Promise<unknown>;
+  removeBuilding: (entityId: number, metre?: number) => Promise<unknown>;
+  // Task 5: a belt between two cells [x, y, z], as the second click sends
+  dragBelt: (
+    from: [number, number, number],
+    to: [number, number, number],
+    first?: "x" | "z",
+  ) => Promise<unknown>;
   take: (entityId: number) => Promise<unknown>;
 }
 
@@ -304,12 +313,8 @@ export default function WorldView({
   const build = useMemo(
     () =>
       new BuildMode(
-        async (fields) => {
-          const reply = await connection.request({
-            type: "Build",
-            op: "place",
-            ...fields,
-          });
+        async (op) => {
+          const reply = await connection.request({ type: "Build", ...op });
           return reply.type === "WorldList" ? "protocol.malformed" : reply.code;
         },
         (code) => gathering.refuse(code, performance.now()),
@@ -330,7 +335,8 @@ export default function WorldView({
           if (bench.teamId === welcome.teamId) openInventory();
         },
         {
-          // E on a dismantle crate, X on a building (Task 4)
+          // E on a dismantle crate, X on a building (Task 4), or on a metre
+          // of a belt (Task 5)
           take: (crate) => {
             void connection
               .request({
@@ -346,12 +352,13 @@ export default function WorldView({
                 if (code !== "ok") gathering.refuse(code, performance.now());
               });
           },
-          remove: (entity) => {
+          remove: (entity, metre) => {
             void connection
               .request({
                 type: "Build",
                 op: "remove",
                 entityId: entity.entityId,
+                ...(metre === undefined ? {} : { metre }),
               })
               .then((reply) => {
                 const code =
@@ -604,8 +611,11 @@ export default function WorldView({
         new GhostLayer(device, gpu.format, camera, frameUniforms, build),
       );
       const labels = new NameLabels(labelLayer);
-      // 1-8 and the wheel pick the hotbar slot in hand; the server keeps it
+      // 1-8 and the wheel pick the hotbar slot in hand; the server keeps it.
+      // Rolled up, the wheel raises what the build mode places instead, if
+      // that has a height (#237).
       const onHotbar = (change: HotbarChange) => {
+        if ("step" in change && build.raise(change.step === 1 ? -1 : 1)) return;
         const before = inventory.selected;
         if ("slot" in change) inventory.select(change.slot);
         else inventory.step(change.step);
@@ -625,6 +635,8 @@ export default function WorldView({
           if (action === "interact") interaction.interact();
           // buildings within the build reach, as the server allows (no
           // regions: entities only)
+          else if (action === "removeUp") interaction.removeUp();
+          else if (action === "removeCancel") interaction.removeCancel();
           else if (action === "remove") {
             interaction.remove(
               aimAt(
@@ -636,7 +648,7 @@ export default function WorldView({
               ),
             );
           } else if (action === "rotate") build.rotate();
-          else if (action === "cancel") build.select(null);
+          else if (action === "cancel") build.cancel();
           // in the build mode the left button places instead of gathering
           else if (action === "press" && build.kind !== null) build.place();
           else if (action === "press") interaction.press();
@@ -833,8 +845,22 @@ export default function WorldView({
               z,
               rotation,
             }),
-          removeBuilding: (entityId: number) =>
-            connection.request({ type: "Build", op: "remove", entityId }),
+          removeBuilding: (entityId: number, metre?: number) =>
+            connection.request({
+              type: "Build",
+              op: "remove",
+              entityId,
+              ...(metre === undefined ? {} : { metre }),
+            }),
+          dragBelt: (from, to, first = "x") =>
+            connection.request({
+              type: "Build",
+              op: "drag",
+              kind: "beltT1",
+              from: { x: from[0], y: from[1], z: from[2] },
+              to: { x: to[0], y: to[1], z: to[2] },
+              first,
+            }),
           take: (entityId: number) =>
             connection.request({
               type: "Container",
@@ -914,6 +940,7 @@ export default function WorldView({
               ],
               inventory: inventory.toInventory(),
               tier: unlocks.unlocks.tier,
+              teamId: welcome.teamId,
             });
           }
         }
@@ -993,6 +1020,7 @@ export default function WorldView({
         offWorld();
         workbenchCheck.current = null;
         interaction.release();
+        interaction.removeCancel();
         interaction.update(null);
         build.update(null);
         entities.set.detach(movement.physics);

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   type Deposit,
+  type Entity,
   EntitySet,
   type Inventory,
   ONE,
@@ -11,10 +12,11 @@ import {
 } from "@learn-sdn-hub/automata-core";
 
 import { forward } from "../../render/math";
+import { aimPoint } from "../aim";
 import {
   type BuildInput,
   BuildMode,
-  aimPoint,
+  type BuildSend,
   ghostFor,
   lostItems,
 } from "../BuildMode";
@@ -43,10 +45,7 @@ function holding(item: string, count: number): Inventory {
 }
 
 // standing at (0, 0, 0.5) and looking north at the ground `ahead` metres away
-function input(
-  ahead: number,
-  overrides: Partial<BuildInput> = {},
-): BuildInput {
+function input(ahead: number, overrides: Partial<BuildInput> = {}): BuildInput {
   return {
     eye: [0, 1.6, 0.5],
     dir: forward(0, -Math.atan2(1.6, ahead)),
@@ -55,6 +54,7 @@ function input(
     bodies: [{ x: 0, y: 0, z: 128, crouched: false }],
     inventory: holding("stoneBrick", 20),
     tier: 1,
+    teamId: 1,
     ...overrides,
   };
 }
@@ -129,15 +129,13 @@ describe("ghostFor", () => {
     const cost = [{ item: "stoneBrick" as const, count: 4 }];
     // paying frees the first slot: the stone fits there, the branch not
     expect(lostItems(full, cost, [stone, branch])).toBe(1);
-    expect(lostItems(holding("stoneBrick", 20), cost, [stone, branch])).toBe(
-      0,
-    );
+    expect(lostItems(holding("stoneBrick", 20), cost, [stone, branch])).toBe(0);
   });
 });
 
 describe("BuildMode", () => {
   it("places a valid ghost, turns it with R and stops on request", async () => {
-    const send = vi.fn(() => Promise.resolve("limit.player" as const));
+    const send = vi.fn<BuildSend>(() => Promise.resolve("limit.player"));
     const refused: string[] = [];
     const build = new BuildMode(send, (code) => refused.push(code));
     build.update(input(6));
@@ -147,6 +145,7 @@ describe("BuildMode", () => {
     expect(build.ghost?.code).toBe("ok");
     build.place();
     expect(send).toHaveBeenCalledWith({
+      op: "place",
       kind: "foundation",
       ...build.ghost?.cell,
       rotation: 0,
@@ -158,9 +157,30 @@ describe("BuildMode", () => {
     build.rotate();
     expect(build.rotation).toBe(1);
     expect(build.version).toBeGreaterThan(version);
-    build.select(null);
+    build.cancel(); // the right button
+    expect(build.kind).toBeNull();
     build.update(input(6));
     expect(build.ghost).toBeNull();
+  });
+
+  it("changes the height of supports and vertical belts only (#237)", () => {
+    const send = vi.fn<BuildSend>(() => Promise.resolve("ok"));
+    const build = new BuildMode(send, () => {});
+    expect(build.raise(1)).toBe(false); // the wheel stays the hotbar's
+    build.select("foundation");
+    expect(build.raise(1)).toBe(false);
+    build.select("woodenSupport");
+    for (let i = 0; i < 9; i++) expect(build.raise(1)).toBe(true);
+    build.update(input(6, { inventory: holding("wood", 9) }));
+    expect(build.ghost).toMatchObject({ code: "ok", height: 8 });
+    build.raise(-1);
+    build.update(input(6, { inventory: holding("wood", 9) }));
+    build.place();
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ op: "place", height: 7 }),
+    );
+    build.select("verticalBelt");
+    expect(build.height).toBe(1); // starts low again
   });
 
   it("does not send an invalid ghost; the hint shows why", () => {
@@ -173,5 +193,182 @@ describe("BuildMode", () => {
     expect(build.ghost?.code).toBe("build.player");
     expect(send).not.toHaveBeenCalled();
     expect(refused).toEqual([]);
+  });
+});
+
+describe("dragging a belt (#236)", () => {
+  // looking down at the ground around (x, z) from 8 m above (0, 0)
+  function at(
+    x: number,
+    z: number,
+    overrides: Partial<BuildInput> = {},
+  ): BuildInput {
+    const eye: [number, number, number] = [0, 9.6, 0];
+    const flatDistance = Math.hypot(x, z);
+    const yaw = Math.atan2(x, -z);
+    const inventory = holding("copperSheet", 100);
+    inventory.slots[1] = { item: "wood", count: 100 };
+    return {
+      ...input(6),
+      eye,
+      dir: forward(yaw, -Math.atan2(9.6, flatDistance)),
+      bodies: [],
+      inventory,
+      ...overrides,
+    };
+  }
+
+  function mode() {
+    const send = vi.fn<BuildSend>(() => Promise.resolve("ok"));
+    const refused: string[] = [];
+    const build = new BuildMode(send, (code) => refused.push(code));
+    build.select("beltT1");
+    return { build, send, refused };
+  }
+
+  it("starts with one click and builds with the next", () => {
+    const { build, send } = mode();
+    build.update(at(2.5, 2.5));
+    expect(build.ghost).toMatchObject({
+      stage: "start",
+      code: "ok",
+      pieces: [{ kind: "woodenSupport", cell: { x: 2, y: 0, z: 2 } }],
+    });
+    build.place();
+    expect(send).not.toHaveBeenCalled();
+    // walking and looking around in between is fine
+    build.update(at(10.5, 2.5));
+    expect(build.ghost).toMatchObject({
+      stage: "end",
+      code: "ok",
+      metres: 7,
+      cost: [
+        { item: "wood", count: 4 },
+        { item: "copperSheet", count: 7 },
+      ],
+    });
+    expect(build.ghost?.pieces.map((p) => p.kind)).toEqual([
+      "woodenSupport",
+      "beltT1",
+      "woodenSupport",
+    ]);
+    build.place();
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({
+      op: "drag",
+      kind: "beltT1",
+      from: { x: 2, y: 0, z: 2 },
+      to: { x: 10, y: 0, z: 2 },
+      first: "x",
+    });
+    // the next click starts another belt
+    build.update(at(2.5, 6.5));
+    expect(build.ghost?.stage).toBe("start");
+  });
+
+  it("flips its corner with R", () => {
+    const { build } = mode();
+    build.update(at(2.5, 2.5));
+    build.place();
+    const corner = () =>
+      build.ghost?.pieces.filter((p) => p.kind === "woodenSupport")[1].cell;
+    build.update(at(8.5, 9.5));
+    expect(corner()).toEqual({ x: 8, y: 0, z: 2 });
+    build.rotate();
+    build.update(at(8.5, 9.5));
+    expect(corner()).toEqual({ x: 2, y: 0, z: 9 });
+    expect(build.rotation).toBe(0); // buildings keep their turn
+  });
+
+  it("raises its free ends with the wheel (#237)", () => {
+    const { build } = mode();
+    build.raise(1);
+    build.raise(1);
+    build.update(at(2.5, 2.5));
+    expect(build.ghost?.pieces).toMatchObject([{ height: 3 }]);
+    build.place();
+    build.raise(-1);
+    build.update(at(10.5, 2.5));
+    expect(build.ghost?.pieces).toMatchObject([
+      { kind: "woodenSupport", height: 3 },
+      { kind: "beltT1", config: { length: 7, rise: -1 } },
+      { kind: "woodenSupport", height: 2 },
+    ]);
+  });
+
+  it("gives up the start with the right button, then the belt", () => {
+    const { build } = mode();
+    build.update(at(2.5, 2.5));
+    build.place();
+    build.cancel();
+    expect(build.kind).toBe("beltT1");
+    build.update(at(10.5, 2.5));
+    expect(build.ghost?.stage).toBe("start");
+    build.cancel();
+    expect(build.kind).toBeNull();
+  });
+
+  it("says why it cannot start or be built, and sends nothing", () => {
+    const { build, send } = mode();
+    const entities = new EntitySet();
+    const add = (entity: Partial<Entity> & Pick<Entity, "entityId">) =>
+      entities.add({
+        kind: "workbench",
+        cell: { x: 4, y: 0, z: 2 },
+        rotation: 0,
+        height: 1,
+        teamId: 1,
+        config: {},
+        ...entity,
+      });
+    add({ entityId: 1 });
+    build.update(at(2.5, 2.5, { entities }));
+    build.place();
+    build.update(at(10.5, 2.5, { entities }));
+    expect(build.ghost?.code).toBe("build.occupied");
+    build.place();
+    build.update(at(10.5, 2.5, { inventory: holding("wood", 9) }));
+    expect(build.ghost?.code).toBe("build.cost");
+    build.place();
+    build.update(at(10.5, 2.5, { tier: 0 }));
+    expect(build.ghost?.code).toBe("build.locked");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("finds the ports, supports and belt ends it points at", () => {
+    const { build } = mode();
+    const entities = new EntitySet();
+    const base = { rotation: 0, teamId: 1, config: {} } as const;
+    entities.add({
+      ...base,
+      entityId: 1,
+      kind: "furnace",
+      cell: { x: 4, y: 0, z: 4 },
+      height: 2,
+    });
+    entities.add({
+      ...base,
+      entityId: 2,
+      kind: "woodenSupport",
+      cell: { x: 4, y: 0, z: 12 },
+      height: 1,
+    });
+    // the furnace's front half: its output port, at the lower x
+    build.update(at(4.4, 5.6, { entities }));
+    expect(build.ghost).toMatchObject({
+      stage: "start",
+      code: "ok",
+      cell: { x: 4, y: 0, z: 5 },
+      // a metre of belt shows the port
+      pieces: [{ kind: "beltT1", cell: { x: 4, y: 0, z: 6 } }],
+    });
+    build.place();
+    build.update(at(4.5, 12.5, { entities }));
+    expect(build.ghost).toMatchObject({ stage: "end", code: "ok", metres: 6 });
+    expect(build.ghost?.pieces).toHaveLength(1);
+    // another team's furnace
+    build.cancel();
+    build.update(at(4.4, 5.6, { entities, teamId: 2 }));
+    expect(build.ghost?.code).toBe("protected");
   });
 });

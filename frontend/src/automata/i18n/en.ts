@@ -416,16 +416,24 @@ const ui = {
   "world.aim.craft": "{key}: craft",
   "world.aim.otherTeam": "Another team's",
   "world.aim.remove": "{key}: remove",
+  "world.aim.cut": "{key}: remove 1 m · hold {key}: remove the whole stretch",
   "world.aim.take": "{key}: take the items",
   "world.build.title": "Build",
   "world.build.help":
-    "Choose a building, then aim where it should stand: left click places it, {rotate} turns it, right click stops building. Removing a building with {remove} gives back its whole cost.",
+    "Choose a building, then aim where it should stand: left click places it, {rotate} turns it, right click stops building. The mouse wheel changes the height of supports and vertical belts. A belt takes two clicks: its start and its end. Removing a building with {remove} gives back its whole cost.",
   "world.build.cost": "{count} {item} ({held})",
+  "world.build.costPerMetre": "{cost} per metre",
   "world.build.locked": "Locked until your team reaches tier {tier}.",
   "world.build.cannotPay": "Not enough materials.",
   "world.build.stop": "Stop building",
   "world.build.placeHint":
     "Left click: place · {rotate}: turn · right click: stop",
+  "world.build.placeTallHint":
+    "Left click: place · wheel: height ({height} m) · {rotate}: turn · right click: stop",
+  "world.build.startHint":
+    "Left click: start here · wheel: height ({height} m) · right click: stop",
+  "world.build.endHint":
+    "Left click: build {metres} m · {rotate}: corner · wheel: height ({height} m) · right click: back",
   "world.build.aimHint": "Aim at the ground within 24 m.",
   "world.build.lost": "{count} stones or branches will not fit and are lost.",
   "world.craft.title": "Crafting",

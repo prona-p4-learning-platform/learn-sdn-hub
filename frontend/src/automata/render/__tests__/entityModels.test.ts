@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { BUILDING_IDS, type Entity } from "@learn-sdn-hub/automata-core";
+import {
+  BUILDING_IDS,
+  BUILDING_SHAPES,
+  type Entity,
+  entityBoxes,
+  portAnchor,
+} from "@learn-sdn-hub/automata-core";
 
 import {
   ENTITY_INSTANCE_FLOATS,
@@ -7,6 +13,8 @@ import {
   entityInstances,
   entityModel,
   entityModelKey,
+  ghostModel,
+  portColour,
 } from "../entityModels";
 import { PLACEHOLDER_FLOATS } from "../placeholders";
 
@@ -69,12 +77,102 @@ describe("entity instances", () => {
 
   it("has a model for every building, of whole triangles", () => {
     for (const kind of BUILDING_IDS) {
-      const model = entityModel(kind, kind === "woodenSupport" ? 4 : 2);
+      const model = entityModel(kind, kind === "woodenSupport" ? 4 : 2, {
+        length: 3, // a belt's; buildings have no use for it
+        rise: 0,
+      });
       expect(model.length % (PLACEHOLDER_FLOATS * 3)).toBe(0);
       expect(model.length).toBeGreaterThan(0);
       expect(entityColour(kind)).toHaveLength(3);
     }
     expect(entityModelKey("furnace", 2)).toBe("furnace");
     expect(entityModelKey("verticalBelt", 7)).toBe("verticalBelt:7");
+  });
+
+  it("has a model per shape of belt, at the middle of the whole run", () => {
+    const belt = (entityId: number, config: Entity["config"]): Entity => ({
+      ...entity(entityId, "beltT1", 0, 3, 1),
+      config,
+    });
+    const groups = entityInstances(
+      [
+        belt(1, { length: 6, rise: 0 }),
+        belt(2, { length: 6, rise: 2 }),
+        belt(3, { length: 6, rise: 2, from: 0, to: 4 }),
+        belt(4, { length: 6, rise: 2 }),
+      ],
+      0,
+      0,
+    );
+    expect(groups.size).toBe(3);
+    // towards +x: 6 m along x from the cell, 1 m along z
+    for (const { data } of groups.values()) {
+      expect(data.slice(0, 4)).toEqual([3, 4, -9.5, (3 * Math.PI) / 2]);
+    }
+    const sizes = [...groups.values()].map(
+      ({ kind, height, config }) => entityModel(kind, height, config).length,
+    );
+    expect(sizes[2]).toBeLessThan(sizes[1]); // cut off
+  });
+
+  it("marks every port at its anchor, inputs unlike outputs (#218)", () => {
+    const colours = (model: Float32Array, spot: readonly number[]) => {
+      const found = new Set<string>();
+      for (let i = 0; i < model.length; i += PLACEHOLDER_FLOATS) {
+        const [x, y, z] = model.subarray(i, i + 3);
+        // a collar stays on its cell's face, close to the wall
+        const off = [x - spot[0], y - spot[1], z - spot[2]].map(Math.abs);
+        if (Math.max(...off) > 0.5) continue;
+        found.add([...model.subarray(i + 6, i + 9)].join());
+      }
+      return found;
+    };
+    for (const kind of BUILDING_IDS) {
+      const shape = BUILDING_SHAPES[kind];
+      const height = shape.heights === null ? shape.size[2] : 4;
+      for (const model of [
+        entityModel(kind, height),
+        ghostModel(kind, height),
+      ]) {
+        for (const port of shape.ports) {
+          const colour = [...Float32Array.from(portColour(port))].join();
+          expect(colours(model, portAnchor(shape, port, height))).toContain(
+            colour,
+          );
+        }
+      }
+    }
+    const [fromBehind, fuel, out] = BUILDING_SHAPES.furnace.ports;
+    expect(
+      new Set([fromBehind, fuel, out].map((port) => portColour(port).join()))
+        .size,
+    ).toBe(3);
+  });
+
+  it("lays every arrow of a sloped belt on its steps", () => {
+    for (const rise of [-1, 1, 3]) {
+      const config = { length: 11, rise };
+      const steps = entityBoxes({ kind: "beltT1", height: 1, config });
+      const model = entityModel("beltT1", 1, config);
+      const perBox = PLACEHOLDER_FLOATS * 36; // 12 triangles
+      const boxes = Array.from({ length: model.length / perBox }, (_, b) => {
+        const at = (axis: number) =>
+          Array.from(
+            { length: 36 },
+            (_v, v) => model[b * perBox + v * PLACEHOLDER_FLOATS + axis],
+          );
+        const [y, z] = [at(1), at(2)];
+        return { y: Math.min(...y), z0: Math.min(...z), z1: Math.max(...z) };
+      });
+      const arrows = boxes.slice(steps.length); // two boxes a metre
+      expect(arrows).toHaveLength(2 * 11);
+      for (const { y, z0, z1 } of arrows) {
+        const under = steps.filter(
+          ({ min, max }) => max[2] > z0 + 0.001 && min[2] < z1 - 0.001,
+        );
+        // neither above the belt nor in it
+        expect(y).toBeCloseTo(Math.max(...under.map(({ max }) => max[1])), 4);
+      }
+    }
   });
 });

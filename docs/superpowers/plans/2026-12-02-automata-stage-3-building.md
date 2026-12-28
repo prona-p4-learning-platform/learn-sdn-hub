@@ -132,11 +132,11 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 
 - [x] **Step 1:** Failing core tests: support heights and stacking; a run from a furnace's output port to a support 16 m away is level and valid, 17 m is not; slopes over 1:2 refused; corners only at supports and ports; automatic supports every ≤ 16 m on a long drag; the drag's total cost; a run into another team's port refused.
 - [x] **Step 2:** Failing server tests: a drag is paid in full or refused; removing the middle of a run refunds that part and leaves two runs, removing the stretch takes all of it (#238); removing a support or a machine leaves its runs (#239); the run counts as one building (#167); occupancy property test extended to runs.
-- [ ] **Step 3:** Failing frontend tests: after the first click the ghost shows the supports, the run and the total cost; the second click sends one `Build{drag}`; R flips the corner's direction and the right button cancels (#236); the wheel sets the height of supports and vertical belts (#237); a tap on X removes a metre, holding it the stretch (#238).
-- [ ] **Step 4:** Implement.
-- [ ] **Step 5:** Browser check: give copper sheets and wood (#227); drag a belt from a burner extractor over two automatic supports to a furnace; walk on a belt on the ground; remove part of it.
-- [ ] **Step 6:** Record the support and run details in the decision log.
-- [ ] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): supports, runs and drag placement`
+- [x] **Step 3:** Failing frontend tests: after the first click the ghost shows the supports, the run and the total cost; the second click sends one `Build{drag}`; R flips the corner's direction and the right button cancels (#236); the wheel sets the height of supports and vertical belts (#237); a tap on X removes a metre, holding it the stretch (#238).
+- [x] **Step 4:** Implement.
+- [x] **Step 5:** Browser check: give copper sheets and wood (#227); drag a belt from a burner extractor over two automatic supports to a furnace; walk on a belt on the ground; remove part of it.
+- [x] **Step 6:** Record the support and run details in the decision log.
+- [x] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): supports, runs and drag placement`
 
 ### Task 6: Containers, ground piles, crates and saplings
 

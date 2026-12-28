@@ -4,8 +4,9 @@ Automata is a multiplayer factory game in a shared, persistent 3D world. You and
 other players gather resources, build machines, connect them with belts, pipes
 and power lines, and grow an automated factory together, phase by phase.
 
-> The game is under construction. This version has the main menu and worlds in
-> which players see each other move; terrain, building and machines follow.
+> The game is under construction. This version has worlds to explore,
+> gathering, crafting and building; machines and belts can be built but do not
+> work yet.
 
 ## Starting
 
@@ -49,9 +50,12 @@ everyone sees only display names.
 | Open or close the map                  | M                        |
 | Open or close the build menu           | Q                        |
 | Place the chosen building              | left click               |
-| Turn the building                      | R                        |
-| Stop building                          | right click              |
+| Build a belt                           | left click start and end |
+| Turn a building, flip a belt's corner  | R                        |
+| Height of supports and vertical belts  | mouse wheel              |
+| Stop building, give up a belt's start  | right click              |
 | Remove a building                      | X                        |
+| Remove 1 m of a belt, a whole stretch  | tap X, hold X            |
 | Take the items from a dismantle crate  | E                        |
 | Release the mouse, show the world menu | Esc                      |
 
@@ -74,8 +78,24 @@ inventory, R turns it, right click stops building.
   a building go into your inventory, and what does not fit is lost.
 - A burner extractor stands on a deposit, one extractor per deposit.
 - Nothing is placed where a player stands.
+- Coloured frames show where belts connect: blue goes in, red takes fuel,
+  orange comes out.
 
-X removes the building under the crosshair and gives back its whole cost.
+**Belts** take two clicks: one on the start, one on the end. Each is the
+opening of a machine, a support, the end of another belt, or the ground, where
+a support is added. You can walk and look around in between; right click gives
+up the start. An end that is not in line with the start gives one corner, and
+R flips which way the belt goes first. Supports stand at most 16 m apart and
+are added on their own; the cost under the crosshair includes them. A belt
+rises at most 1 m every 2 m. The mouse wheel raises a belt's free ends, and
+sets the height of supports (up to 8 m) and vertical belts (up to 16 m) before
+you place them. On uneven ground a machine sinks in a little and its openings
+may end up in the grass; put it on foundations to avoid that.
+
+X removes the building under the crosshair and gives back its whole cost. On a
+belt, a tap removes the metre you aim at, and holding X removes everything up
+to the next support or machine on both sides. Belts stay when their support or
+machine is removed, and connect again when it is put back.
 What does not fit into your inventory is left in a dismantle crate where the
 building stood; E on the crate takes as much as fits, and the empty crate
 disappears. Only your team and the world's owner may remove your buildings or

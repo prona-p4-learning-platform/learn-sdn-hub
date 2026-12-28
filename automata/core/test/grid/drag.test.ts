@@ -6,6 +6,7 @@ import {
   type DragPlan,
   MAX_DRAG,
   type PlannedPiece,
+  clearLevel,
   planDrag,
 } from "../../src/grid/drag";
 import { type Entity, EntitySet, entityProblem } from "../../src/grid/entities";
@@ -235,6 +236,73 @@ describe("slopes (#60, #226)", () => {
         Number(run.config.length),
       );
     }
+  });
+
+  // buildings sink to the grid level below the ground (#58), so on ground
+  // at 8.8 m a port's belt starts at 8.5 m
+  describe("on ground between two grid levels", () => {
+    it("come out of the ground from a sunken port, and stay out", () => {
+      world.height = () => 8.8;
+      lookFrom(100, 138, 9);
+      add("furnace", at(100, 8, 100)); // output at z 101
+      add("woodenChest", at(100, 8, 139));
+      const plan = drag(at(100, 8, 101), at(100, 8, 139));
+      expect(supports(plan).map((p) => [p.cell.y, p.height])).toEqual([
+        [8, 2],
+        [8, 2],
+      ]);
+      expect(runs(plan).map((r) => r.config.rise)).toEqual([1, 0, -1]);
+    });
+
+    it("follow it down to a lower building", () => {
+      // as the first deposit of the browser check: 8.8 m, falling to 6.6
+      world.height = (_, z) =>
+        Math.max(6.6, Math.min(8.8, 8.8 - (z - 110) / 4));
+      lookFrom(100, 130, 7);
+      add("furnace", at(100, 8, 100));
+      add("furnace", at(100, 6, 135)); // input at z 135
+      const plan = drag(at(100, 8, 101), at(100, 6, 135));
+      expect(supports(plan)).toHaveLength(2);
+      // out of the ground at each support, at most a grid level above it
+      for (const { cell, height } of supports(plan)) {
+        const surface = cell.y + height - 0.5;
+        const ground = world.height(cell.x, cell.z);
+        expect(surface).toBeGreaterThanOrEqual(ground);
+        expect(surface).toBeLessThan(ground + 1.5);
+      }
+    });
+
+    it("go over a flat place that ends in a fall", () => {
+      // level for 3 m past the port, then down 2.2 m within 7 m: ground
+      // below the port, but above a belt that falls to the first support
+      world.height = (_, z) =>
+        z <= 105 ? 8.8 : Math.max(6.6, 8.8 - (z - 105) * 0.35);
+      lookFrom(100, 130, 7);
+      add("furnace", at(100, 8, 100));
+      add("furnace", at(100, 6, 135));
+      const plan = drag(at(100, 8, 101), at(100, 6, 135));
+      expect(plan.ok ? "ok" : plan.code).toBe("ok");
+      expect(supports(plan)).toHaveLength(2);
+      expect(supports(plan).every((p) => p.height <= 3)).toBe(true);
+    });
+
+    it("start on free ground at the level that shows them", () => {
+      world.height = () => 8.8;
+      expect(clearLevel(world, 100, 100)).toBe(9);
+      world.height = () => 8.5;
+      expect(clearLevel(world, 100, 100)).toBe(8);
+      world.height = () => 8;
+      expect(clearLevel(world, 100, 100)).toBe(8);
+    });
+  });
+
+  it("lift the support next to a fixed anchor just enough", () => {
+    // a bank right after the start, which only the far end can clear
+    lookFrom(120, 100);
+    world.height = (x) => (x >= 104 && x <= 116 ? 12 : 10);
+    const plan = drag(at(100, 11, 100), at(130, 11, 100));
+    const [, middle] = supports(plan);
+    expect(middle.cell.y + middle.height - 1).toBeLessThanOrEqual(14);
   });
 
   it("refuse a belt through the ground between two anchors", () => {

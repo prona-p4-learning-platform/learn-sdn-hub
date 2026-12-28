@@ -1692,7 +1692,44 @@ Stage 3 Task 5 in core and on the server, with #236–#239; the browser part fol
 - **Vertical belts**: placed with `Build{place}` and a height of 1–16 m, on the ground, on buildings or on each other; they only lead up (in at the bottom, out at the top, catalogue section 12).
 - **Nothing stands on a belt**; belts and supports are walked on.
 
-## Where things stand (2026-12-28, Stage 3 Task 5 part 1)
+## 2026-12-28 — Stage 3 Task 5, part 2: dragging, heights and cutting in the browser
+
+The browser part of Stage 3 Task 5, with #236–#239; Task 5 is finished.
+
+### Done
+
+- **Build mode** (`build/BuildMode.ts`, `build/belts.ts`, `build/aim.ts`): a belt takes two clicks; between them the ghost shows the belt, its supports, its length and the whole cost, and the reason if it cannot be built. R flips the corner, the wheel sets heights, the right button gives up the start first and then stops building.
+- **Removing**: a tap on X removes the metre of the belt under the crosshair, holding it the stretch; the hint under the crosshair says so.
+- **Models**: belts with an arrow per metre, stepped slopes, cut belts, and port collars as placeholders on every building and its ghost.
+- **Build menu**: the belt after the wooden support; belts and vertical belts priced per metre.
+- The lab sheet's controls and a part on belts.
+
+### Changed in part 1's plan of a drag
+
+The first belt of the browser check, from an extractor on ground at 8.8 m to a furnace at 6.6 m, was refused as too steep, with supports of 7 m on nearly flat ground. A machine sinks to the grid level below the ground (#58), so its port may lie up to 0.5 m in the ground, and the plan raised supports until even the metre at the port was free. Now:
+
+- Automatic supports are tall enough to bring the belt out of the ground, and between two of them it stays out.
+- Next to a fixed anchor (a port, a support that stands, a clicked end) the belt may lie up to 0.5 m in the ground; the next support rises only as far as the ground in between needs.
+- A free end on the ground starts at the lowest level that shows the belt (`clearLevel`), for the client's aim and for the plan.
+
+### Checks
+
+- **Gates**: core 53 suites, 1 525 tests; server 22 suites, 480 tests, and 46 integration tests; frontend 285 Automata tests and the build; backend 13 suites, 124 tests; lint and type-check in all four (7 lint warnings in frontend files this task does not touch).
+- **New core test**: 400 seeded uneven grounds; more than 95 % of the belts can be built, none with a support over 4 m.
+- **Browser check** (headless Chromium, software WebGPU, two users in one world): a belt of 31 m from a burner extractor over two automatic supports to a furnace for 31 copper sheets and 4 wood; a tap on X gave back 1 sheet and left two belts, holding X removed each rest; a new belt between the same two supports cost only its 11 sheets; the corner flipped with R; the wheel raised a belt's end, a support to 4 m and a vertical belt to 6 m, and left the hotbar alone; walked onto a belt on the ground and along it. Both users saw the same entities, without console errors.
+- **Found by it**, besides the plan above: arrows floated up to 0.125 m above sloped belts; they lie on the steps now.
+- **Not checked**: frame rates with many belts, as the software renderer says nothing about them (Task 11).
+
+### Proposed, awaiting confirmation
+
+- **Aiming**: at a machine, a belt takes the item port nearest to the point aimed at; at a belt, its nearer end; at a support, its head; anywhere else a new support.
+- **Wheel**: up raises, 1 m a notch; supports 1–8 m, vertical belts 1–16 m, a belt's free ends up to 16 m (_starting value_) above the lowest level. The height stays for the next piece of the same kind and starts at 1 m for another.
+- **Holding X** counts from 0.4 s (_starting value_). The metre is the one under the crosshair when the key went down; freeing the mouse meanwhile removes nothing.
+- **After a belt** the build mode keeps the belt chosen, for the next start.
+- **Port colours**, as the blockouts have them: blue in, red fuel, orange out, green both; what goes in has a brow, what comes out a lip, so colour is not the only sign. The shared collar models (#218) replace them in Task 11.
+- **Belts in the grass**: where a machine sinks into the ground, the belt's last metre at its port may be hidden, as #216 accepts for ports; foundations avoid it.
+
+## Where things stand (2026-12-28, Stage 3 Task 5)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.
 
@@ -1717,8 +1754,8 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 2: entities, region replication and the entity layer (2026-12-18 entry): the grid, occupancy and building colliders in core, harvested objects, region subscriptions with paced snapshots, presence by region, the development Build ops, and the client's entity store and placeholder layer; browser check passed with two users. Its proposals are confirmed (2026-12-28), loading a world's entities with the world among them.
    - Task 3: gathering, harvested state, crafting and unlocks (2026-12-18 entry): reach, gathering, crafting and unlock rules in core, `Gather`, `Craft`, `Unlocks`, `GatherProgress` and `ObjectHarvested` on the wire, held progress and partly mined formations on the server, the crosshair, aiming, progress bar and crafting list in the browser; browser check passed with two users. Its proposals are confirmed (2026-12-28), but for gathering with a full inventory (#240, built in Task 6).
    - Task 4: placement, costs, protection and limits in core and on the server, and the build mode, ghost and build menu in the browser (2026-12-18 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-18); the build keys are asked again at the end of the stage.
-   - Task 5, part 1: supports, runs and drags in core and on the server (2026-12-28 entry). Its proposals wait in that entry for confirmation.
-   Next: Task 5, part 2 (dragging, heights and cutting in the browser).
+   - Task 5: supports, runs and drags in core and on the server, and dragging, heights and cutting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals wait in those entries for confirmation.
+   Next: Task 6 (containers, ground piles, crates and saplings).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
 6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
 

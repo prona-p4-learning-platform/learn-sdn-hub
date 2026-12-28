@@ -1,17 +1,16 @@
 // Placed entities (Stage 3 Task 2), drawn with the objects' shader
 // (shaders/objects.wgsl): one instance per entity of the placeholder model
-// of its kind and height (entityModels.ts) until the team's models (Task
+// of its kind and height, or a belt's geometry (entityModels.ts), until the team's models (Task
 // 10). Instance positions are relative to an anchor near the eye, moved
 // when the eye wanders off, so float32 stays exact (#91). The instances
 // are rebuilt when the entities change.
-
-import type { BuildingId } from "@learn-sdn-hub/automata-core";
 
 import type { EntityState } from "../../world/entities";
 import type { Camera } from "../camera";
 import { DEPTH_FORMAT } from "../depth";
 import {
   ENTITY_INSTANCE_FLOATS,
+  type ModelInstances,
   entityInstances,
   entityModel,
 } from "../entityModels";
@@ -144,10 +143,10 @@ export class EntityLayer implements RenderLayer {
     this.anchorBuffer.destroy();
   }
 
-  private modelFor(key: string, kind: BuildingId, height: number): Model {
+  private modelFor(key: string, group: ModelInstances): Model {
     let model = this.models.get(key);
     if (model === undefined) {
-      const vertices = entityModel(kind, height);
+      const vertices = entityModel(group.kind, group.height, group.config);
       const buffer = this.device.createBuffer({
         label: `entity ${key}`,
         size: vertices.byteLength,
@@ -175,8 +174,9 @@ export class EntityLayer implements RenderLayer {
       this.anchorX,
       this.anchorZ,
     );
-    for (const [key, { kind, height, data }] of groups) {
-      const model = this.modelFor(key, kind, height);
+    for (const [key, group] of groups) {
+      const { data } = group;
+      const model = this.modelFor(key, group);
       model.count = data.length / ENTITY_INSTANCE_FLOATS;
       total += model.count;
       if (model.count > model.capacity || !model.instances) {

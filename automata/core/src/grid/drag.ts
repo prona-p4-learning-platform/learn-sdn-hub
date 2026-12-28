@@ -18,6 +18,11 @@
 // belt's way. A run needs at least a metre between its anchors and rises
 // at most 1 m per 2 m.
 //
+// Buildings sink to the grid level below the ground (#58), so a port's belt
+// may start up to half a metre under it. Supports the plan adds are tall
+// enough to bring the belt out of the ground; between two of them it stays
+// out, and next to an anchor that is fixed it may dip in by SUNK.
+//
 // The first check that fails decides: the path (build.short, build.long),
 // the anchors (protected, build.anchor, build.taken), the end's reach, the
 // levels (build.buried, build.steep), then piece by piece along the path
@@ -48,9 +53,9 @@ import {
   BUILD_REACH,
   type PlacementCode,
   type PlacementContext,
+  type PlacementWorld,
   boxObstacle,
   footprintBox,
-  groundLevel,
   groundUnder,
   withinRadius,
 } from "./placement";
@@ -69,6 +74,7 @@ import { SUPPORT_KIND, supportColumn } from "./supports";
 
 export const MAX_DRAG = 128; // metres, _starting value_
 const MAX_ROUNDS = 64; // of lifting supports over the ground
+const SUNK = ONE / 2; // how far a belt from a fixed anchor may lie in the ground
 
 export interface DragRequest {
   kind: RunId;
@@ -226,6 +232,21 @@ function legsOf(request: DragRequest): Leg[] {
   );
 }
 
+// the lowest level at which a belt through this column is out of the
+// ground, whose highest corner counts: where its free ends are held
+export function clearLevel(
+  world: PlacementWorld,
+  x: number,
+  z: number,
+): number {
+  const ground = groundUnder(world, x, z, 1, 1);
+  return ceilDiv(ground.max - ONE / 2, ONE);
+}
+
+function ceilDiv(a: number, b: number): number {
+  return floorDiv(a + b - 1, b);
+}
+
 export function planDrag(request: DragRequest, context: DragContext): DragPlan {
   const { from, to, kind } = request;
   const { world, entities, teamId } = context;
@@ -330,24 +351,43 @@ export function planDrag(request: DragRequest, context: DragContext): DragPlan {
     return floorDiv(a + b, 2);
   };
   const edges = Array.from({ length: total }, (_, t) => groundAt(t));
-  // how many whole metres the ground stands above the belt from a to b
-  const lack = (a: Node, b: Node): number => {
+  const surfaceOf = (node: Node) => node.level * ONE + ONE / 2;
+  // how far the ground stands above the belt from a to b at most, less what
+  // it may, in whole metres
+  const lack = (a: Node, b: Node, sunk: number): number => {
     const length = b.t - a.t - 1;
     let most = 0;
     for (let i = 0; i <= length; i++) {
       const surface =
-        a.level * ONE +
-        ONE / 2 +
-        floorDiv((b.level - a.level) * ONE * i, length);
-      most = Math.max(most, edges[a.t + i] - surface);
+        surfaceOf(a) + floorDiv((b.level - a.level) * ONE * i, length);
+      most = Math.max(most, edges[a.t + i] - sunk - surface);
     }
-    return floorDiv(most + ONE - 1, ONE);
+    return ceilDiv(most, ONE);
+  };
+  // the level the far end needs for the belt from a fixed anchor to clear
+  // the ground, or null if it is in the way at the anchor itself
+  const levelFrom = (anchor: Node, far: Node): number | null => {
+    const length = Math.abs(far.t - anchor.t) - 1;
+    const first = Math.min(anchor.t, far.t);
+    const surface = surfaceOf(anchor);
+    let level = far.level;
+    for (let i = 0; i <= length; i++) {
+      // negative where the belt may fall below its anchor
+      const missing = edges[first + i] - SUNK - surface;
+      const away = anchor.t < far.t ? i : length - i;
+      if (away === 0) {
+        if (missing > 0) return null;
+        continue;
+      }
+      const needed = surface + ceilDiv(missing * length, away);
+      level = Math.max(level, ceilDiv(needed - ONE / 2, ONE));
+    }
+    return level;
   };
   for (const node of nodes) {
     if (!node.lift) continue;
     const { x, z } = cellAt(node.t, 0);
-    const ground = groundUnder(world, x, z, 1, 1);
-    node.level = Math.max(node.level, groundLevel(ground.min));
+    node.level = Math.max(node.level, clearLevel(world, x, z));
   }
   let refused: DragCode | null = null;
   for (let round = 0, lifted = true; lifted && refused === null; round++) {
@@ -355,14 +395,19 @@ export function planDrag(request: DragRequest, context: DragContext): DragPlan {
     if (round === MAX_ROUNDS) refused = "build.steep";
     for (let i = 1; i < nodes.length && refused === null; i++) {
       const [a, b] = [nodes[i - 1], nodes[i]];
-      const missing = lack(a, b);
-      if (missing > 0) {
-        if (!a.lift && !b.lift) refused = "build.buried";
-        for (const node of [a, b]) if (node.lift) node.level += missing;
+      const missing = lack(a, b, a.lift && b.lift ? 0 : SUNK);
+      if (missing > 0 && a.lift && b.lift) {
+        a.level += missing;
+        b.level += missing;
+        lifted = true;
+      } else if (missing > 0) {
+        const [anchor, far] = a.lift ? [b, a] : [a, b];
+        const level = far.lift ? levelFrom(anchor, far) : null;
+        if (level === null) refused = "build.buried";
+        else far.level = level;
         lifted = true;
       }
-      const steepest = floorDiv(b.t - a.t - 1, 2);
-      const over = Math.abs(b.level - a.level) - steepest;
+      const over = Math.abs(b.level - a.level) - floorDiv(b.t - a.t - 1, 2);
       if (over > 0) {
         const low = a.level < b.level ? a : b;
         if (!low.lift) refused ??= "build.steep";

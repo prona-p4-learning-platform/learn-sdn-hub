@@ -2,7 +2,8 @@
 // E or the held left button does with it, judged with core's gathering
 // rules for the item in hand and the team's tier, or why it would do
 // nothing (the server decides again). Buildings (Task 4) show their name
-// and, for the own team's, the remove key; a dismantle crate shows E.
+// and, for the own team's, the remove key, which takes a metre of a belt or
+// the whole stretch when held (Task 5); a dismantle crate shows E.
 
 import { useSyncExternalStore } from "react";
 import { Typography } from "@mui/material";
@@ -13,6 +14,7 @@ import {
   ObjectKind,
   gatherPlan,
   isCrate,
+  isRunKind,
 } from "@learn-sdn-hub/automata-core";
 
 import { buildingName, codeText, itemName, t } from "../i18n/t";
@@ -94,7 +96,11 @@ function hintFor(
       if (isCrate(entity)) {
         return { name, action: t("world.aim.take", { key: interactKey }) };
       }
-      const actions = [t("world.aim.remove", { key: removeKey })];
+      const actions = [
+        t(isRunKind(entity.kind) ? "world.aim.cut" : "world.aim.remove", {
+          key: removeKey,
+        }),
+      ];
       if (entity.kind === "workbench") {
         actions.unshift(t("world.aim.craft", { key: interactKey }));
       }

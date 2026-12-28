@@ -54,7 +54,7 @@ describe("BuildMenu", () => {
       />,
     );
     expect(screen.getAllByTestId("building")).toHaveLength(
-      placeableBuildings(BUILDING_IDS).length,
+      placeableBuildings(BUILDING_IDS).length + 1, // and the belt
     );
     expect(screen.queryByText(buildingName("engineLink"))).toBeNull();
     // 4 bricks for a foundation, 5 held
@@ -69,6 +69,28 @@ describe("BuildMenu", () => {
     expect(
       screen.getAllByText(t("world.build.cannotPay")).length,
     ).toBeGreaterThan(0);
+  });
+
+  it("offers belts and vertical belts by the metre (Task 5)", () => {
+    const onChoose = vi.fn();
+    render(
+      <BuildMenu
+        inventory={holding(["copperSheet", 1])}
+        unlocks={atTier(1)}
+        current={null}
+        rotateKey="R"
+        removeKey="X"
+        onChoose={onChoose}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("1 Copper sheet (1) per metre")).toBeTruthy();
+    expect(screen.getByText("2 Copper sheet (1) per metre")).toBeTruthy();
+    expect((chooseButton("verticalBelt") as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    fireEvent.click(chooseButton("beltT1"));
+    expect(onChoose).toHaveBeenCalledWith("beltT1");
   });
 
   it("keeps tier 1 buildings locked at tier 0", () => {
@@ -139,8 +161,13 @@ describe("BuildHint", () => {
         world: flat,
         entities: new EntitySet(),
         bodies: [{ x: 0, y: 0, z: 128, crouched: false }],
-        inventory: holding(["stoneBrick", stones]).toInventory(),
+        inventory: holding(
+          ["stoneBrick", stones],
+          ["wood", 50],
+          ["copperSheet", 50],
+        ).toInventory(),
         tier: 1,
+        teamId: 1,
       }),
     );
   }
@@ -166,5 +193,32 @@ describe("BuildHint", () => {
     expect(screen.getByTestId("build-status").textContent).toBe(
       codeText("build.player"),
     );
+  });
+
+  it("shows the height of a support, and leads through a belt's clicks (Task 5)", () => {
+    const build = new BuildMode(
+      () => Promise.resolve("ok"),
+      () => {},
+    );
+    const { container } = render(<BuildHint build={build} rotateKey="R" />);
+    const status = () => screen.getByTestId("build-status").textContent;
+    act(() => build.select("woodenSupport"));
+    act(() => {
+      build.raise(1);
+    });
+    aimed(build, 6, 0);
+    expect(status()).toBe(
+      t("world.build.placeTallHint", { height: 2, rotate: "R" }),
+    );
+    act(() => build.select("beltT1"));
+    aimed(build, 4, 0);
+    expect(status()).toBe(t("world.build.startHint", { height: 1 }));
+    act(() => build.place());
+    aimed(build, 12, 0);
+    expect(status()).toBe(
+      t("world.build.endHint", { metres: 7, rotate: "R", height: 1 }),
+    );
+    // the whole cost, both supports included
+    expect(container.textContent).toContain("4 Wood, 7 Copper sheet");
   });
 });

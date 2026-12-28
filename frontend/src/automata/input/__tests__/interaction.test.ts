@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type Deposit,
   type Entity,
@@ -10,7 +10,12 @@ import {
 
 import { forward } from "../../render/math";
 import type { PlacedObject, RegionData } from "../../workers/messages";
-import { type AimTarget, Interaction, aimAt } from "../interaction";
+import {
+  type AimTarget,
+  Interaction,
+  REMOVE_HOLD_MS,
+  aimAt,
+} from "../interaction";
 
 // aiming and interacting (Stage 3 Task 3, #113): the crosshair picks the
 // nearest object, deposit or entity within reach (core's shapes), E picks
@@ -102,6 +107,38 @@ describe("aimAt", () => {
   });
 });
 
+describe("aiming at belts (Stage 3 Task 5)", () => {
+  // north from (0, 0), sloping up from 0 to 2 m between z -2 and -10
+  const belt: Entity = {
+    entityId: 9,
+    kind: "beltT1",
+    cell: { x: 0, y: 0, z: -10 },
+    rotation: 2,
+    height: 1,
+    teamId: 1,
+    config: { length: 8, rise: 2 },
+  };
+  const above: [number, number, number] = [0.5, 6, 0];
+  const at = (z: number, y: number) =>
+    forward(0, -Math.atan2(above[1] - y, above[2] - z));
+
+  it("finds the metre along the flow", () => {
+    const entities = new EntitySet();
+    entities.add(belt);
+    // 2.5 m into the belt: z -4.5, a little over 1 m high
+    const aim = aimAt(above, at(-4.5, 1.1), [], entities, 24);
+    expect(aim).toMatchObject({ kind: "entity", entity: belt, metre: 2 });
+  });
+
+  it("looks past a slope's empty corners", () => {
+    const entities = new EntitySet();
+    entities.add(belt);
+    // under the high end, inside the box around the whole belt
+    const low: [number, number, number] = [0.5, 0.4, -14];
+    expect(aimAt(low, [0, 0, 1], [], entities, 3)).toBeNull();
+  });
+});
+
 describe("Interaction", () => {
   const aimed = (o: PlacedObject): AimTarget => ({
     kind: "object",
@@ -175,6 +212,71 @@ describe("Interaction", () => {
     interaction.update({ kind: "entity", entity: bench, distance: 2 });
     interaction.interact();
     expect(onWorkbench).toHaveBeenCalledWith(bench);
+  });
+
+  describe("the remove key on a belt (#238)", () => {
+    const belt: Entity = {
+      entityId: 9,
+      kind: "beltT1",
+      cell: { x: 0, y: 0, z: 0 },
+      rotation: 0,
+      height: 1,
+      teamId: 1,
+      config: { length: 8, rise: 0 },
+    };
+    const aim: AimTarget = {
+      kind: "entity",
+      entity: belt,
+      metre: 3,
+      distance: 2,
+    };
+
+    function removing() {
+      const remove = vi.fn();
+      const interaction = new Interaction(
+        () => Promise.resolve("ok"),
+        () => {},
+        () => {},
+        { take: () => {}, remove },
+      );
+      return { interaction, remove };
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("removes the metre on a tap", () => {
+      const { interaction, remove } = removing();
+      interaction.remove(aim);
+      vi.advanceTimersByTime(REMOVE_HOLD_MS - 1);
+      expect(remove).not.toHaveBeenCalled();
+      interaction.removeUp();
+      expect(remove.mock.calls).toEqual([[belt, 3]]);
+      vi.advanceTimersByTime(1000);
+      expect(remove).toHaveBeenCalledTimes(1);
+    });
+
+    it("removes the whole stretch when held, once", () => {
+      const { interaction, remove } = removing();
+      interaction.remove(aim);
+      vi.advanceTimersByTime(REMOVE_HOLD_MS);
+      expect(remove.mock.calls).toEqual([[belt]]);
+      interaction.removeUp();
+      expect(remove).toHaveBeenCalledTimes(1);
+    });
+
+    it("removes nothing when the mouse is freed meanwhile", () => {
+      const { interaction, remove } = removing();
+      interaction.remove(aim);
+      interaction.removeCancel();
+      interaction.removeUp();
+      vi.advanceTimersByTime(1000);
+      expect(remove).not.toHaveBeenCalled();
+    });
   });
 
   it("takes from a crate with E and removes the building under the crosshair (Task 4)", () => {
