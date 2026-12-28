@@ -1,3 +1,4 @@
+export * from "./chat";
 export * from "./dayCycle";
 export * from "./explored";
 export * from "./markers";

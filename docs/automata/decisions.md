@@ -1944,6 +1944,42 @@ The browser part of Stage 3 Task 8; Task 8 is finished.
 - **The hurt sound** is cued at most once a second in a hazard zone.
 - **A window open at death** closes, but the browser keeps the mouse free; one click plays on.
 
+## 2026-12-29 — Stage 3 Task 9, part 1: chat, pings and going to a player in core and on the server
+
+Stage 3 Task 9 in core and on the server; the browser part follows.
+
+### Decided (by the author)
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 250 | What a mute covers, and how long (#107) | World chat, team chat and pings; the player still reads everything. It lasts until a world admin, the owner or a platform admin lifts it, and is stored with the world like a ban. | Mute and Unmute are requests to the lobby with the ranks of kick and ban (#185), in the members dialog, and also work while the player is away. |
+| 251 | Who reads the last 100 messages (#107) | Everyone their own channels: whoever enters sees the world chat and their own team's messages among the last 100. | Moderators read the world chat like everyone else; another team's chat stays private, also from the world's owner, world admins and platform admins. |
+| 252 | Setting a ping (#107) | While playing, V pings the spot under the crosshair, up to the view distance; on the map, the form that a click opens gets a Ping button beside Add marker. | V is a key action like the others and can be changed. The team sees a ping for 10 s in the world, on the map and on the minimap, with the sender's name and the distance. |
+| 253 | The chat window (#113) | One list at the bottom left for both channels, told apart by colour and a [Team] or [World] in front. Tab switches the channel of the line being typed; it starts with the team in a shared team and with the world otherwise, then stays at the last choice. Enter sends and goes back to the game, Esc closes without sending. | While playing, new messages show for 10 s and then fade. |
+
+### Done
+
+- **Core**: `world/chat.ts` (what counts as a message); `Chat` (0x3A) with `say` and `ping`, `ChatMessage` (0x3E), `Ping` (0x51), `Player{goTo}`, the lobby requests `Mute` (0x28) and `Unmute` (0x29), the world setting `worldChat`, and four reason codes. `physics/spots.ts` finds the spot beside a player.
+- **Server**: `world/Chat.ts` keeps the last 100 messages, the mutes, the owner's switch and the rates; `WorldRuntime` delivers messages and pings and puts platform admins beside a player; the lobby writes mutes and the switch into the world's metadata, and the running world applies them at once.
+- **Frontend**: the texts of the new codes.
+- 0x3F is the last free tag for in-world control messages. `Ping` is therefore a binary message, although pings are rare.
+
+### Checks
+
+- **Gates**: core 65 suites, 1 876 tests; server 26 suites, 623 tests, and 53 integration tests; lint and type-check in both; the frontend's type-check.
+- A server test puts a platform admin beside a player on a cave floor of the test world; the moves after it are accepted.
+
+### Proposed, awaiting confirmation
+
+- **A message** is one line of at most 200 code points. Line breaks become spaces; control characters, and those that turn the writing direction around, are removed.
+- **The last 100** count both channels together, so a busy team pushes out older world messages. A message belongs to the team its sender was in; whoever joins a team reads its earlier messages the next time they enter the world.
+- **World chat off** holds for everyone, the owner too. Whoever enters meanwhile does not get the earlier world messages either.
+- **A mute** goes by user, so it stays when a player quits the world and joins again. Nobody lifts their own. The player is not told; they learn it when they write or ping.
+- **Dead players** write and ping too.
+- **A ping** reaches the team's players wherever they are in the world.
+- **Going to a player** ends on the nearest free spot 1 to 3 m from them, in the same room or cave, or in their own place where nothing beside them is free, since players do not collide. It is refused while they are high in the air. A flying platform admin keeps flying. The player is not told.
+- **Rates**: messages and pings have their own (2026-12-10 refinement entry) and do not count towards the 10 actions a second; going to a player does.
+
 ## Where things stand (2026-12-28, Stage 3 Task 8)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.

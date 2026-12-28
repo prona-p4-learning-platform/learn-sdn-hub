@@ -194,7 +194,7 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 **Files:**
 
 - Modify: `automata/core/src/protocol/*`: `Chat` (0x3A: `op` say to team or world, ping a spot; the server's `ChatMessage` and `Ping`), `Player{op: goTo}` (#228); size and rate limits (_starting values_ in the 2026-12-10 refinement entry, #107).
-- Create: `automata/server/src/world/Chat.ts` (the last 100 messages per world in memory only; the owner switches world chat off; world admins mute, #107); `WorldRuntime.goTo` (platform admins only, the nearest free spot within 3 m of the player, #228).
+- Create: `automata/server/src/world/Chat.ts` (the last 100 messages per world in memory only; the owner switches world chat off; world admins mute, #107, through the lobby's `Mute` and `Unmute`, since a mute is stored, #250); `WorldRuntime.goTo` (platform admins only, the nearest free spot within 3 m of the player, #228).
 - Create: `frontend/src/automata/ui/ChatPanel.tsx` (T opens it, #113); pings on the map and in the world; "Go to" in the presence list for platform admins.
 
 - [ ] **Step 1:** Failing core tests: guards, length limits.

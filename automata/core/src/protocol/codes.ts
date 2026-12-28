@@ -101,6 +101,10 @@ export const REASON_CODES = [
   "use.locked", // Player{useItem}: the item is above the team's tier (#141)
   "use.full", // Player{useItem}: health is full, so nothing is used up
   "use.stopped", // Player{useItem}: another item in hand, or death, before the second was over (#247)
+  "chat.muted", // Chat: a world admin muted the player (#107, #250)
+  "chat.off", // Chat{say}: the world's owner switched the world chat off (#107)
+  "player.notFound", // Player{goTo}: no other player with this id in the world
+  "player.noRoom", // Player{goTo}: nowhere to stand beside them (#228)
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

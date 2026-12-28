@@ -71,6 +71,8 @@ export interface WorldRecord {
   invites: InviteRecord[];
   bans: BanRecord[];
   cleared?: ClearedRecord[]; // one per user; missing before Stage 3 Task 7
+  mutes?: MuteRecord[]; // one per user; missing before the first (Task 9)
+  worldChat?: boolean; // #107; on while missing, until the owner changes it
   deletedAt: Date | null; // set while the world waits for its purge (#44)
 }
 
@@ -79,6 +81,13 @@ export interface WorldRecord {
 export interface ClearedRecord {
   userId: string;
   at: Date;
+}
+
+// who may not write or ping in the world until it is lifted (#107, #250);
+// by user id, so it outlasts their membership
+export interface MuteRecord {
+  userId: string;
+  mutedAt: Date;
 }
 
 export type WorldChanges = Partial<

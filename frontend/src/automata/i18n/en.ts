@@ -150,6 +150,11 @@ const reasons: ReasonTexts = {
   "reason.use.locked": "This item works from a tier your team has not reached.",
   "reason.use.full": "You are at full health.",
   "reason.use.stopped": "You stopped before it worked. Nothing was used up.",
+  "reason.chat.muted":
+    "You are muted in this world. You can read the chat, but not write or ping.",
+  "reason.chat.off": "The world chat is switched off in this world.",
+  "reason.player.notFound": "This player is no longer in the world.",
+  "reason.player.noRoom": "There is no free spot beside this player right now.",
 };
 
 // the catalogue's items (#173), the tier 0-1 subset of Stage 3

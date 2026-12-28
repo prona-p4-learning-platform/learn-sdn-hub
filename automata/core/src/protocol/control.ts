@@ -31,6 +31,7 @@ import {
   type TeamRole,
 } from "../rules/teams";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
+import { type ChatChannel, isChatChannel, isChatText } from "../world/chat";
 import {
   type MapCrate,
   MAX_MARKERS,
@@ -166,6 +167,7 @@ export interface WorldSettingsChanges {
   maxPlayers?: number;
   buildingLimits?: BuildingLimits;
   itemsOnDeath?: ItemsOnDeath;
+  worldChat?: boolean; // #107
 }
 
 export interface UpdateWorldSettings {
@@ -240,6 +242,23 @@ export interface Unban {
 // who is not banned.
 export interface RemoveBuildings {
   type: "RemoveBuildings";
+  requestId: number;
+  worldId: string;
+  memberId: string;
+}
+
+// a muted member reads the chat, but writes and pings nowhere in the world
+// until someone who may mute them lifts it (#107, #250); by the ranks of
+// Kick and Ban. Either is ok if nothing changes.
+export interface Mute {
+  type: "Mute";
+  requestId: number;
+  worldId: string;
+  memberId: string;
+}
+
+export interface Unmute {
+  type: "Unmute";
   requestId: number;
   worldId: string;
   memberId: string;
@@ -565,15 +584,44 @@ export interface TeamView {
   notes: TeamNote[];
 }
 
+// Chat (Stage 3 Task 9, #107): one request per subject with an op, with
+// rates of their own: messages 1 a second, 5 at once; pings 1 per 2 s. Dead
+// players chat and ping too. Answered ok, chat.muted, chat.off or
+// rate.limited.
+// - say: a line (world/chat.ts) to the player's team or to the world; those
+//   who read it, the sender too, get a ChatMessage
+// - ping: a spot, 1/256 m; the player's team, and they, get a Ping
+export type ChatOp =
+  | { op: "say"; channel: ChatChannel; text: string }
+  | { op: "ping"; x: number; y: number; z: number };
+
+export type ChatRequest = {
+  type: "Chat";
+  requestId: number;
+} & ChatOp;
+
+// server → client: a line of the chat, when it is written; after Welcome
+// those of the last 100 that the player may read, oldest first (#251)
+export interface ChatMessage {
+  type: "ChatMessage";
+  channel: ChatChannel;
+  from: string; // the display name when it was written (#108)
+  text: string;
+  agoMs: number; // how long ago it was written
+}
+
 // Player (Stage 3 Task 8): what the player does with themselves; counts
 // towards the 10 actions a second (#52).
 // - useItem: the healing item in hand (rules/health.ts), pressed once
 //   (#247). Answered when it is over: ok once it healed, after USE_MS, or
 //   use.stopped when another item came in hand or the player died; at once
 //   with use.nothing, use.locked or use.full. Only ok uses the item up.
+// - goTo (Task 9, #228): platform admins only; to a spot beside another
+//   player, wherever they are, with a PositionCorrection. permission.denied,
+//   player.notFound or player.noRoom.
 // A dead player comes back without a request (#246); the choice of a
 // teleport beacon (#105) will need one.
-export type PlayerOp = { op: "useItem" };
+export type PlayerOp = { op: "useItem" } | { op: "goTo"; playerId: number };
 
 export type PlayerRequest = {
   type: "Player";
@@ -621,6 +669,8 @@ export type ControlMessage =
   | GetProfile
   | SaveSettings
   | RemoveBuildings
+  | Mute
+  | Unmute
   | ReturnToSpawn
   | AddMapMarker
   | RemoveMapMarker
@@ -633,6 +683,8 @@ export type ControlMessage =
   | Unlocks
   | TeamRequest
   | TeamView
+  | ChatRequest
+  | ChatMessage
   | PlayerRequest;
 
 export type ControlType = ControlMessage["type"];
@@ -732,6 +784,10 @@ function settingsChanges(value: unknown): WorldSettingsChanges | null {
   if (value.itemsOnDeath !== undefined) {
     if (!isItemsOnDeath(value.itemsOnDeath)) return null;
     changes.itemsOnDeath = value.itemsOnDeath;
+  }
+  if (value.worldChat !== undefined) {
+    if (typeof value.worldChat !== "boolean") return null;
+    changes.worldChat = value.worldChat;
   }
 
   return Object.keys(changes).length > 0 ? changes : null;
@@ -945,6 +1001,30 @@ function teamOp(value: Record<string, unknown>): TeamOp | null {
     default:
       return null;
   }
+}
+
+const isPosition = (value: unknown): value is number =>
+  isInteger(value, I32_MIN, I32_MAX);
+
+function chatOp(value: Record<string, unknown>): ChatOp | null {
+  const { op, channel, text, x, y, z } = value;
+  switch (op) {
+    case "say":
+      return isChatChannel(channel) && isChatText(text)
+        ? { op, channel, text }
+        : null;
+    case "ping":
+      return isPosition(x) && isPosition(y) && isPosition(z)
+        ? { op, x, y, z }
+        : null;
+    default:
+      return null;
+  }
+}
+
+function playerOp({ op, playerId }: Record<string, unknown>): PlayerOp | null {
+  if (op === "useItem") return { op };
+  return op === "goTo" && isNumber(playerId) ? { op, playerId } : null;
 }
 
 // every entry of a bounded list, or null if one is not valid
@@ -1260,6 +1340,8 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
   Ban: memberRequest("Ban"),
   Unban: memberRequest("Unban"),
   RemoveBuildings: memberRequest("RemoveBuildings"),
+  Mute: memberRequest("Mute"),
+  Unmute: memberRequest("Unmute"),
   TransferOwnership: memberRequest("TransferOwnership"),
 
   DeleteWorld: (value) =>
@@ -1387,10 +1469,32 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
 
   TeamView: (value) => (isRecord(value) ? teamView(value) : null),
 
-  Player: (value) =>
-    isRecord(value) && isRequestId(value.requestId) && value.op === "useItem"
-      ? { type: "Player", requestId: value.requestId, op: value.op }
+  Chat: (value) => {
+    if (!isRecord(value) || !isRequestId(value.requestId)) return null;
+    const op = chatOp(value);
+    return op ? { type: "Chat", requestId: value.requestId, ...op } : null;
+  },
+
+  ChatMessage: (value) =>
+    isRecord(value) &&
+    isChatChannel(value.channel) &&
+    isName(value.from) &&
+    isChatText(value.text) &&
+    isInteger(value.agoMs, 0, U32_MAX)
+      ? {
+          type: "ChatMessage",
+          channel: value.channel,
+          from: value.from,
+          text: value.text,
+          agoMs: value.agoMs,
+        }
       : null,
+
+  Player: (value) => {
+    if (!isRecord(value) || !isRequestId(value.requestId)) return null;
+    const op = playerOp(value);
+    return op ? { type: "Player", requestId: value.requestId, ...op } : null;
+  },
 
   Gather: (value) => {
     if (!isRecord(value) || !isRequestId(value.requestId)) return null;

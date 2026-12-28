@@ -89,6 +89,7 @@ const examples: BinaryMessage[] = [
   { type: "PlayerJoined", playerId: 3, displayName: "Jürgen Müßig" },
   { type: "PlayerJoined", playerId: 4, displayName: "東京の🙂" },
   { type: "PlayerLeft", playerId: 3 },
+  { type: "Ping", playerId: 0xffff_ffff, x: -5376, y: 2052, z: 13_312 },
   {
     type: "PositionCorrection",
     seq: 7,

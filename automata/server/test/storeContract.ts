@@ -86,6 +86,25 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
       });
     });
 
+    it("keeps mutes and the world chat's switch (Stage 3 Task 9)", async () => {
+      await store.insertWorld(world);
+      const mutes = [
+        { userId: "bob", mutedAt: new Date("2026-12-02T10:05:00Z") },
+      ];
+      await store.updateWorld("w1", { mutes, worldChat: false });
+      expect(await store.getWorld("w1")).toEqual({
+        ...world,
+        mutes,
+        worldChat: false,
+      });
+      // lifted and on again, not missing
+      await store.updateWorld("w1", { mutes: [], worldChat: true });
+      expect(await store.getWorld("w1")).toMatchObject({
+        mutes: [],
+        worldChat: true,
+      });
+    });
+
     it("ignores fields given as undefined", async () => {
       await store.insertWorld(world);
       await store.updateWorld("w1", { name: undefined, visibility: "public" });

@@ -442,6 +442,16 @@ function checkHealth({ health, zone, suit, dead }: Health): void {
   }
 }
 
+// server → client, to the team of whoever pinged, them too (Stage 3 Task 9,
+// #107): a spot to look at, shown for PING_SHOWN_MS (world/chat.ts)
+export interface Ping {
+  type: "Ping";
+  playerId: number; // who pinged
+  x: number; // 1/256 m
+  y: number;
+  z: number;
+}
+
 const ENDLESS = 0xffff; // GatherProgress.remaining of a deposit
 // GatherProgress's target kind for a planted tree, whose entity id takes
 // the place of region and index
@@ -450,6 +460,7 @@ const GATHER_PROGRESS_BYTES = 1 + 1 + 2 + 2 + 2 + 2 + 2 + 2 + 1;
 
 export type BinaryMessage =
   | Health
+  | Ping
   | ContainerView
   | GatherProgress
   | ObjectHarvested
@@ -962,6 +973,13 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
         .u16("index", parts.index)
         .frame();
     }
+    case "Ping":
+      return new Writer("Ping", 4 + 4 + 4 + 4)
+        .u32("playerId", message.playerId)
+        .i32("x", message.x)
+        .i32("y", message.y)
+        .i32("z", message.z)
+        .frame();
     case "PositionCorrection":
       return new Writer("PositionCorrection", 4 + 1 + 4 + 4 + 4)
         .u32("seq", message.seq)
@@ -1285,6 +1303,18 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
           : null,
       };
       checkHealth(message);
+      return message;
+    }
+    case "Ping": {
+      const reader = new Reader(type, payload);
+      const message: Ping = {
+        type,
+        playerId: reader.u32(),
+        x: reader.i32(),
+        y: reader.i32(),
+        z: reader.i32(),
+      };
+      reader.end();
       return message;
     }
     case "ObjectHarvested": {

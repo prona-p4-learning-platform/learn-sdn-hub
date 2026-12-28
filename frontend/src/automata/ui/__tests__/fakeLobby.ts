@@ -90,6 +90,7 @@ export function details(overrides: Partial<WorldDetails> = {}): WorldDetails {
     maxPlayers: 32,
     buildingLimits: { ...DEFAULT_BUILDING_LIMITS },
     itemsOnDeath: "deathCrate",
+    worldChat: true,
     playerCount: 0,
     role: "owner",
     memberId: "m-owner",

@@ -453,6 +453,7 @@ export class Host implements PoolSink, LobbySessions {
       message.type === "Gather" ||
       message.type === "Craft" ||
       message.type === "Team" ||
+      message.type === "Chat" ||
       message.type === "Player"
     ) {
       this.result(session, message.requestId, "permission.denied");

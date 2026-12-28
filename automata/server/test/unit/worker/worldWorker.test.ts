@@ -373,6 +373,48 @@ describe("world worker", () => {
       });
     });
 
+    it("hands Chat to the runtime, and a mute to the running world (Task 9)", async () => {
+      const store = new MemoryStore();
+      await loaded(store);
+      await joined(1, alice);
+      const say = (requestId: number) =>
+        send(
+          1,
+          encodeMessage({
+            type: "Chat",
+            requestId,
+            op: "say",
+            channel: "world",
+            text: "Hallo",
+          }),
+        );
+      const code = (requestId: number) =>
+        messages(1).flatMap((m) =>
+          m.type === "Result" && m.requestId === requestId ? [m.code] : [],
+        );
+      say(9);
+      expect(code(9)).toEqual(["ok"]);
+      expect(messages(1)).toContainEqual({
+        type: "ChatMessage",
+        channel: "world",
+        from: "Alice",
+        text: "Hallo",
+        agoMs: 0,
+      });
+
+      const mutes = [{ userId: "alice", mutedAt: new Date() }];
+      worker.handle({
+        op: "update",
+        worldId: "w1",
+        updateId: 1,
+        changes: { mutes },
+      });
+      await waitFor(() => posted.some((p) => p.op === "updated"));
+      say(10);
+      expect(code(10)).toEqual(["chat.muted"]);
+      expect((await store.getWorld("w1"))?.mutes).toEqual(mutes);
+    });
+
     it("reports an inventory request for a slot that does not exist as malformed", async () => {
       await loaded(new MemoryStore());
       await joined(1, alice);

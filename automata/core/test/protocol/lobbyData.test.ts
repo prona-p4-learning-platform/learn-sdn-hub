@@ -32,6 +32,7 @@ const details: WorldDetails = {
   maxPlayers: 32,
   buildingLimits: { perPlayer: 2_000, perTeam: 6_000, perWorld: 20_000 },
   itemsOnDeath: "deathCrate",
+  worldChat: true,
   playerCount: 2,
   role: "owner",
   memberId: "m1",
@@ -46,7 +47,12 @@ const members: MembersData = {
       displayName: "Ada",
       username: "ada",
     },
-    { memberId: "m2", role: "player", since: 1_764_669_600_001 },
+    {
+      memberId: "m2",
+      role: "player",
+      since: 1_764_669_600_001,
+      muted: true,
+    },
     {
       memberId: "m3",
       role: "admin",
@@ -92,6 +98,7 @@ describe("lobby result data", () => {
       { members: [{ ...members.members[0], role: "king" }], total: 1 },
       { members: [{ ...members.members[0], banned: false }], total: 1 },
       { members: [{ ...members.members[2], cleared: false }], total: 1 },
+      { members: [{ ...members.members[1], muted: false }], total: 1 },
       { members: [{ ...members.members[0], displayName: "" }], total: 1 },
       {
         members: Array.from(
@@ -130,6 +137,7 @@ describe("lobby result data", () => {
       { ...details, settings: { ...details.settings, worldSize: 3 } },
       { ...details, buildingLimits: { perPlayer: 1 } },
       { ...details, itemsOnDeath: "destroy" },
+      { ...details, worldChat: undefined },
       { ...details, maxPlayers: 0 },
       { ...details, purgeAt: "soon" },
     ]) {

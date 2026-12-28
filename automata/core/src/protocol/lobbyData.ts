@@ -56,13 +56,15 @@ export interface InvitesData {
 // ban time. username only for the owner and admins of a private world and
 // for platform admins (#108); displayName missing if the user has none.
 // cleared: what a banned user built for their solo team was removed since
-// the ban (RemoveBuildings, #82).
+// the ban (RemoveBuildings, #82). muted: they write nothing in this world's
+// chat (Mute, #250).
 export interface MemberEntry {
   memberId: string;
   role: WorldRole;
   since: number;
   banned?: true;
   cleared?: true;
+  muted?: true;
   displayName?: string;
   username?: string;
 }
@@ -85,6 +87,7 @@ export interface WorldDetails {
   maxPlayers: number;
   buildingLimits: Required<BuildingLimits>;
   itemsOnDeath: ItemsOnDeath;
+  worldChat: boolean; // whether players may write to the whole world (#107)
   playerCount: number;
   role?: WorldRole;
   memberId?: string;
@@ -159,6 +162,7 @@ function memberEntry(value: unknown): MemberEntry | null {
     !isTime(value.since) ||
     (value.banned !== undefined && value.banned !== true) ||
     (value.cleared !== undefined && value.cleared !== true) ||
+    (value.muted !== undefined && value.muted !== true) ||
     (value.displayName !== undefined && !isName(value.displayName)) ||
     (value.username !== undefined &&
       !isText(value.username, MAX_USERNAME_LENGTH))
@@ -172,6 +176,7 @@ function memberEntry(value: unknown): MemberEntry | null {
   };
   if (value.banned === true) entry.banned = true;
   if (value.cleared === true) entry.cleared = true;
+  if (value.muted === true) entry.muted = true;
   if (isName(value.displayName)) entry.displayName = value.displayName;
   if (isText(value.username, MAX_USERNAME_LENGTH)) {
     entry.username = value.username;
@@ -222,6 +227,7 @@ export function worldDetails(value: unknown): WorldDetails | null {
     !isInteger(value.generatorVersion, 1, U16_MAX) ||
     !isInteger(value.maxPlayers, 1, U16_MAX) ||
     !isItemsOnDeath(value.itemsOnDeath) ||
+    typeof value.worldChat !== "boolean" ||
     !isInteger(value.playerCount, 0, U16_MAX) ||
     (value.role !== undefined && !isWorldRole(value.role)) ||
     (value.memberId !== undefined && !isId(value.memberId)) ||
@@ -252,6 +258,7 @@ export function worldDetails(value: unknown): WorldDetails | null {
       perWorld: limits.perWorld,
     },
     itemsOnDeath: value.itemsOnDeath,
+    worldChat: value.worldChat,
     playerCount: value.playerCount,
   };
   if (isWorldRole(value.role)) details.role = value.role;

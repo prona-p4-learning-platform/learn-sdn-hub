@@ -748,6 +748,7 @@ describe("GetWorld", () => {
       maxPlayers: 32,
       buildingLimits: { perPlayer: 2_000, perTeam: 6_000, perWorld: 20_000 },
       itemsOnDeath: "deathCrate",
+      worldChat: true, // the record of before Task 9 has none
       playerCount: 0,
       role: "player",
       memberId: "m-player",
@@ -1142,6 +1143,81 @@ describe("members (#46, #82, #108, #177, #185)", () => {
     });
   });
 
+  describe("Mute and Unmute (#107, #250)", () => {
+    const mute = (
+      who: Caller,
+      memberId = "m-player",
+      type: "Mute" | "Unmute" = "Mute",
+    ): Promise<ReasonCode> => code(who, { type, worldId: "w1", memberId });
+    const unmute = (who: Caller, memberId = "m-player") =>
+      mute(who, memberId, "Unmute");
+    const mutes = async () => (await world()).mutes;
+
+    it("lets a world admin mute a player, stored by user id", async () => {
+      loaded.add("w1");
+      expect(await mute(admin)).toBe("ok");
+      expect(writes).toEqual(["worker w1"]);
+      expect(await mutes()).toEqual([{ userId: "player", mutedAt: START }]);
+      const entry = async () =>
+        (await members(owner)).members.find((m) => m.memberId === "m-player");
+      expect(await entry()).toHaveProperty("muted", true);
+      // they stay in the world
+      expect(sessions.removed).toEqual([]);
+      expect(await code(player, { type: "EnterWorld", worldId: "w1" })).toBe(
+        "ok",
+      );
+
+      expect(await unmute(admin2)).toBe("ok");
+      expect(await mutes()).toEqual([]);
+      expect(await entry()).not.toHaveProperty("muted");
+    });
+
+    it("writes nothing if nothing changes", async () => {
+      expect(await unmute(owner)).toBe("ok");
+      expect(await mute(owner)).toBe("ok");
+      now = new Date(START.getTime() + 60_000);
+      expect(await mute(admin)).toBe("ok");
+      expect(await mutes()).toEqual([{ userId: "player", mutedAt: START }]);
+      expect(writes).toHaveLength(1);
+    });
+
+    it("goes by the ranks of kick and ban (#185)", async () => {
+      expect(await mute(player, "m-admin")).toBe("permission.denied");
+      expect(await mute(outsider)).toBe("permission.denied");
+      expect(await mute(admin, "m-admin2")).toBe("permission.denied");
+      expect(await mute(admin, "m-owner")).toBe("permission.denied");
+      expect(await mute(owner, "m-owner")).toBe("permission.denied");
+      expect(await mute(owner, "m-admin")).toBe("ok");
+      expect(await mute(root, "m-owner")).toBe("ok");
+      // nobody lifts their own, nor one of their own rank
+      expect(await unmute(admin, "m-admin")).toBe("permission.denied");
+      expect(await unmute(admin2, "m-admin")).toBe("permission.denied");
+      expect(await unmute(owner, "m-owner")).toBe("permission.denied");
+      expect(await unmute(owner, "m-admin")).toBe("ok");
+      expect(await unmute(root, "m-owner")).toBe("ok");
+    });
+
+    it("lasts over leaving the world for good and coming back", async () => {
+      const invite = await createInvite(owner);
+      await mute(owner);
+      await code(player, { type: "QuitWorld", worldId: "w1" });
+      await code(player, { type: "JoinWithCode", code: invite.code });
+      const back = (await members(owner)).members.find(
+        (m) => m.username === "player",
+      );
+      expect(back).toMatchObject({ muted: true });
+      expect(await unmute(owner, back?.memberId)).toBe("ok");
+      expect(await mutes()).toEqual([]);
+    });
+
+    it("refuses unknown members, and on a deleted world", async () => {
+      expect(await mute(owner, "m-nobody")).toBe("member.notFound");
+      await store.updateWorld("w1", { deletedAt: START });
+      expect(await mute(owner)).toBe("world.deleted");
+      expect(await mutes()).toBeUndefined();
+    });
+  });
+
   describe("QuitWorld (#186)", () => {
     it("lets a member leave the world for good", async () => {
       sessions.worldOf.set(1, "w1");
@@ -1199,6 +1275,17 @@ describe("UpdateWorldSettings (#87, #139, #146)", () => {
       buildingLimits: { perPlayer: 2_000, perTeam: 20_000, perWorld: 20_000 },
       itemsOnDeath: "keepEverything",
     });
+  });
+
+  it("lets the owner switch the world chat off and on (#107)", async () => {
+    const shown = async () =>
+      (await answer(player, { type: "GetWorld", worldId: "w1" })).data
+        ?.worldChat;
+    expect(await update(owner, { worldChat: false })).toBe("ok");
+    expect((await world()).worldChat).toBe(false);
+    expect(await shown()).toBe(false);
+    expect(await update(owner, { worldChat: true })).toBe("ok");
+    expect(await shown()).toBe(true);
   });
 
   it("writes a loaded world through its worker (#175)", async () => {

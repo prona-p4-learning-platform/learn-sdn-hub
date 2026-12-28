@@ -4,6 +4,7 @@ import {
   type BuildRequest,
   type BuildingLimits,
   CRATE_KIND,
+  type ChatRequest,
   type ContainerActor,
   type ContainerRequest,
   DEATH_CRATE_KIND,
@@ -124,12 +125,14 @@ import {
   regionKey,
   regionOfCell,
   splitExploredTiles,
+  spotBeside,
 } from "@learn-sdn-hub/automata-core";
 
 import type {
   BanRecord,
   ClearedRecord,
   EntityRecord,
+  MuteRecord,
   PlayerRecord,
   TeamProgressRecord,
   TeamRecord,
@@ -158,6 +161,7 @@ import {
   containerView,
   moveStack,
 } from "./Containers";
+import { Chat } from "./Chat";
 import { applyCraft } from "./Crafting";
 import { Entities, type PlaceInput } from "./Entities";
 import { type Gathering, findTarget, fits, remainingSteps } from "./Gathering";
@@ -221,6 +225,10 @@ import { Teams } from "./Teams";
 // in a death crate, or all of it by the world's setting (#146). A dead
 // player's requests are refused, their moves dropped, and the others do not
 // see them.
+// Task 9 brings the chat (Chat, ChatMessage; Chat.ts): team and world
+// channel, the last 100 messages in memory, mutes and the owner's switch,
+// which the lobby writes, and pings for the team. Platform admins go to a
+// player (Player{goTo}, #228).
 // Task 3 brings gathering and crafting (Gather, Craft): picked-up stones
 // and branches, felled trees and emptied formations stay harvested (#20)
 // and every subscriber of their region learns it (ObjectHarvested); a
@@ -299,6 +307,9 @@ export interface RuntimeWorld {
   // Task 7: who is banned, and whose buildings are removed (#82)
   bans?: readonly BanRecord[];
   cleared?: readonly ClearedRecord[];
+  // Task 9: who is muted (#250), and whether the world chat is on (#107)
+  mutes?: readonly MuteRecord[];
+  worldChat?: boolean;
 }
 
 export class WorldRuntime {
@@ -320,6 +331,7 @@ export class WorldRuntime {
   private readonly regions = new Regions();
   private readonly viewers = new Viewers(); // of open containers (Task 6)
   private readonly invites = new TeamInvites(); // Task 7
+  private readonly chatLog: Chat; // Task 9
   private readonly random: () => number;
   private readonly saveEntity: (entity: EntityRecord) => void;
   private readonly deleteEntity: (worldId: string, entityId: number) => void;
@@ -364,6 +376,9 @@ export class WorldRuntime {
     this.deleteEntity = options.deleteEntity ?? (() => {});
     this.saveWorldObject = options.saveWorldObject ?? (() => {});
     this.actions = new RateLimiter(ACTIONS_AT_ONCE, ACTION_REFILL_MS, now);
+    this.chatLog = new Chat(now);
+    this.chatLog.setMutes(world.mutes ?? []);
+    this.chatLog.worldChat = world.worldChat ?? true;
     this.random = options.random ?? Math.random;
     this.ownerId = world.ownerId ?? null;
     this.limits = { ...(world.buildingLimits ?? DEFAULT_BUILDING_LIMITS) };
@@ -495,6 +510,9 @@ export class WorldRuntime {
           displayName: other.info.displayName,
         }),
       );
+    }
+    for (const line of this.chatLog.history(team.teamId)) {
+      this.send([sessionId], encodeMessage(line));
     }
     if (others.length > 0) {
       this.send(
@@ -855,14 +873,45 @@ export class WorldRuntime {
     );
   }
 
-  // Player (Task 8): the healing item in hand, used up and answered a second
-  // later (#247); counts as an action (#52)
+  // Chat (Task 9, #107): a line to the player's team or the world, or a ping
+  // for the team; the dead write too
+  chat(sessionId: number, request: ChatRequest): void {
+    const player = this.players.get(sessionId);
+    if (!player) return;
+    const { userId, displayName } = player.info;
+    const refused = this.chatLog.refusal(userId, request);
+    this.answer(sessionId, request.requestId, refused ?? "ok");
+    if (refused !== null) return;
+    const team = [...this.players.values()]
+      .filter((other) => other.teamId === player.teamId)
+      .map((other) => other.sessionId);
+    if (request.op === "ping") {
+      const { playerId } = player;
+      const { x, y, z } = request;
+      this.send(team, encodeMessage({ type: "Ping", playerId, x, y, z }));
+      return;
+    }
+    const { channel, text } = request;
+    const line = this.chatLog.say(displayName, player.teamId, channel, text);
+    this.send(
+      channel === "team" ? team : [...this.players.keys()],
+      encodeMessage(line),
+    );
+  }
+
+  // Player: the healing item in hand (Task 8), used up and answered a second
+  // later (#247), or going to a player (Task 9, #228); counts as an action
+  // (#52)
   playerAction(sessionId: number, request: PlayerRequest): void {
     const { requestId } = request;
     const player = this.livingPlayer(sessionId, requestId);
     if (!player) return;
     if (!this.actions.take(player.info.userId)) {
       this.answer(sessionId, requestId, "rate.limited");
+      return;
+    }
+    if (request.op === "goTo") {
+      this.answer(sessionId, requestId, this.goTo(player, request.playerId));
       return;
     }
     const item = this.heldItem(player);
@@ -874,6 +923,31 @@ export class WorldRuntime {
     }
     this.stopUsing(player);
     player.using = { requestId, item, startedAt: this.now() };
+  }
+
+  // puts a platform admin beside another player (#228): on the nearest free
+  // spot, or where they stand in a narrow place. Flying goes on.
+  private goTo(player: Player, playerId: number): ReasonCode {
+    if (!player.info.platformAdmin) return "permission.denied";
+    const target = [...this.players.values()].find(
+      (other) => other.playerId === playerId && other !== player,
+    );
+    if (target === undefined) return "player.notFound";
+    const { x, y, z } = target.motion;
+    const spot = spotBeside(this.physics, { x, y, z });
+    if (spot === null) return "player.noRoom";
+    const { motion, sessionId } = player;
+    const returning = motion.cancelReturn();
+    if (returning !== null) {
+      this.answer(sessionId, returning, "move.cancelled");
+    }
+    const { yaw, flags } = motion;
+    const correction = motion.moveTo(this.now(), { ...spot, yaw });
+    motion.flags = flags;
+    player.explored.reveal(spot.x, spot.z);
+    player.changed = true;
+    this.send([sessionId], encodeMessage(correction));
+    return "ok";
   }
 
   // the session's player for a request that a dead player may not make,
@@ -891,7 +965,7 @@ export class WorldRuntime {
   // a lobby change of the running world (#175): a new owner, new
   // building limits (a lower limit removes nothing, #87), what happens to
   // items on death (#149), bans and the removal of a banned player's
-  // buildings (#82)
+  // buildings (#82), mutes (#250) and the world chat (#107)
   updateWorld(changes: WorldChanges): void {
     if (changes.ownerId !== undefined) this.ownerId = changes.ownerId;
     if (changes.buildingLimits !== undefined) {
@@ -900,6 +974,8 @@ export class WorldRuntime {
     this.itemsOnDeath = changes.itemsOnDeath ?? this.itemsOnDeath;
     if (changes.bans !== undefined) this.applyBans(changes.bans);
     if (changes.cleared !== undefined) this.applyCleared(changes.cleared);
+    if (changes.mutes !== undefined) this.chatLog.setMutes(changes.mutes);
+    this.chatLog.worldChat = changes.worldChat ?? this.chatLog.worldChat;
   }
 
   private devBuild(

@@ -16,6 +16,7 @@
 
 import {
   AUTOMATA_PROTOCOL_VERSION,
+  type ChatMessage,
   type ContainerView,
   type ControlMessage,
   type EntityAdded,
@@ -79,7 +80,14 @@ export type AnswerCode = ReasonCode | ClientCode;
 // Hello; request() adds the id
 type ClientRequest = Exclude<
   ControlMessage,
-  Hello | Notice | Result | WorldList | MapMarkers | Unlocks | TeamView
+  | Hello
+  | Notice
+  | Result
+  | WorldList
+  | MapMarkers
+  | Unlocks
+  | TeamView
+  | ChatMessage
 >;
 type WithoutRequestId<T> = T extends unknown ? Omit<T, "requestId"> : never;
 export type RequestMessage = WithoutRequestId<ClientRequest>;

@@ -56,6 +56,8 @@ const fromClient: ReadonlySet<MessageType> = new Set<MessageType>([
   "GetProfile",
   "SaveSettings",
   "RemoveBuildings",
+  "Mute",
+  "Unmute",
   "ReturnToSpawn",
   "AddMapMarker",
   "RemoveMapMarker",
@@ -65,6 +67,7 @@ const fromClient: ReadonlySet<MessageType> = new Set<MessageType>([
   "Gather",
   "Craft",
   "Team",
+  "Chat",
   "Player",
   "Move",
   "SubscribeRegions",
@@ -93,6 +96,8 @@ const fromServer: ReadonlySet<MessageType> = new Set<MessageType>([
   "ContainerView",
   "TeamView",
   "Health",
+  "ChatMessage",
+  "Ping",
 ]);
 
 export function isClientMessage(message: Message): boolean {

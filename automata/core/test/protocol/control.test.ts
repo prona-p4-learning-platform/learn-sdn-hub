@@ -96,6 +96,7 @@ const examples: ControlMessage[] = [
       maxPlayers: 40,
       buildingLimits: { perPlayer: 2_000, perTeam: 6_000, perWorld: 20_000 },
       itemsOnDeath: "keepEverything",
+      worldChat: false,
     },
   },
   { type: "CreateInvite", requestId: 11, worldId: "w1", expiresInHours: 48 },
@@ -123,6 +124,8 @@ const examples: ControlMessage[] = [
     worldId: "w1",
     memberId: "m_8sKq2",
   },
+  { type: "Mute", requestId: 57, worldId: "w1", memberId: "m_8sKq2" },
+  { type: "Unmute", requestId: 58, worldId: "w1", memberId: "m_8sKq2" },
   {
     type: "TransferOwnership",
     requestId: 19,
@@ -225,6 +228,22 @@ const examples: ControlMessage[] = [
   { type: "Craft", requestId: 53, recipe: "woodenBeam", count: 12 },
   { type: "Unlocks", tier: 1, obtained: ["wood", "resin", "copperOre"] },
   { type: "Player", requestId: 54, op: "useItem" },
+  { type: "Player", requestId: 59, op: "goTo", playerId: 4 },
+  {
+    type: "Chat",
+    requestId: 60,
+    op: "say",
+    channel: "team",
+    text: "Grüße, Zoë",
+  },
+  { type: "Chat", requestId: 61, op: "ping", x: -5376, y: 2052, z: 13_312 },
+  {
+    type: "ChatMessage",
+    channel: "world",
+    from: "Zoë",
+    text: "Hallo",
+    agoMs: 61_000,
+  },
   { type: "Team", requestId: 55, op: "invite", playerId: 4 },
   { type: "Team", requestId: 56, op: "setRole", memberId: 4, role: "admin" },
   {
@@ -488,6 +507,7 @@ describe("control messages", () => {
         { maxPlayers: 10 },
         { buildingLimits: { perTeam: 0 } },
         { itemsOnDeath: "deathCrate" },
+        { worldChat: true },
       ]) {
         expect(
           check("UpdateWorldSettings", withField(update, "changes", changes)),
@@ -500,6 +520,7 @@ describe("control messages", () => {
         { buildingLimits: {} },
         { buildingLimits: { perWorld: -1 } },
         { itemsOnDeath: "destroy" },
+        { worldChat: "off" },
         { name: "" },
       ]) {
         expect(

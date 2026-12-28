@@ -47,6 +47,8 @@ export const Tag = {
   GetProfile: 0x25,
   SaveSettings: 0x26,
   RemoveBuildings: 0x27,
+  Mute: 0x28,
+  Unmute: 0x29,
 
   // in world, control (0x30-0x3F): the backend and the world server's host
   // hand these to the session's world worker undecoded, like binary frames
@@ -55,16 +57,18 @@ export const Tag = {
   RemoveMapMarker: 0x32,
   MapMarkers: 0x33, // server → client, written by the world worker
   // from Stage 3 on, one tag per subject with an op field (2026-12-10
-  // refinement entry): Chat 0x3a follows
+  // refinement entry); 0x3f is the last free one
   Inventory: 0x34,
   Gather: 0x35,
   Craft: 0x36,
   Build: 0x37,
   Container: 0x38,
   Team: 0x39,
+  Chat: 0x3a,
   Player: 0x3b,
   Unlocks: 0x3c, // server → client, written by the world worker
   TeamView: 0x3d, // server → client, written by the world worker
+  ChatMessage: 0x3e, // server → client, written by the world worker
 
   // in world, binary
   Welcome: 0x40,
@@ -84,6 +88,7 @@ export const Tag = {
   ContainerView: 0x4e,
   Health: 0x4f,
   ObjectHarvested: 0x50,
+  Ping: 0x51,
 } as const;
 
 // in-world control tags, for routing

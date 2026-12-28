@@ -16,6 +16,7 @@ import {
   type ListInvites,
   type ListMembers,
   type ListWorlds,
+  type Mute,
   MAX_ACTIVE_INVITES,
   MAX_LISTED_WORLDS,
   MEMBERS_PAGE_SIZE,
@@ -33,6 +34,7 @@ import {
   type SetWorldRole,
   type TransferOwnership,
   type Unban,
+  type Unmute,
   type UpdateWorldSettings,
   type WorldDetails,
   type WorldRole,
@@ -133,7 +135,7 @@ export interface LobbyOptions {
 
 // the requests the lobby answers; LeaveWorld is the Host's, in-world
 // control (ReturnToSpawn, the map markers, Inventory, Build, Container,
-// Gather, Craft, Team, Player) the world worker's
+// Gather, Craft, Team, Chat, Player) the world worker's
 export type LobbyRequest = Exclude<
   ControlMessage,
   {
@@ -155,6 +157,8 @@ export type LobbyRequest = Exclude<
       | "Unlocks"
       | "Team"
       | "TeamView"
+      | "Chat"
+      | "ChatMessage"
       | "Player";
   }
 >;
@@ -240,6 +244,9 @@ export class Lobby {
         return this.onWorld(request, (w) =>
           this.removeBuildings(caller, request, w),
         );
+      case "Mute":
+      case "Unmute":
+        return this.onWorld(request, (w) => this.setMuted(caller, request, w));
       case "TransferOwnership":
         return this.onWorld(request, (w) => this.transfer(caller, request, w));
       case "DeleteWorld":
@@ -597,6 +604,7 @@ export class Lobby {
       maxPlayers: world.maxPlayers,
       buildingLimits: world.buildingLimits,
       itemsOnDeath: world.itemsOnDeath,
+      worldChat: world.worldChat ?? true,
       playerCount: this.worlds.playerCount(world.worldId),
     };
     const member = memberOf(world, caller.userId);
@@ -638,6 +646,7 @@ export class Lobby {
       maxPlayers: changes.maxPlayers,
       buildingLimits: changes.buildingLimits ? limits : undefined,
       itemsOnDeath: changes.itemsOnDeath,
+      worldChat: changes.worldChat,
     });
     return result(requestId, "ok");
   }
@@ -691,6 +700,9 @@ export class Lobby {
         memberEntry.banned = true;
         const cleared = world.cleared?.find((c) => c.userId === entry.userId);
         if (cleared && cleared.at >= ban.bannedAt) memberEntry.cleared = true;
+      }
+      if (world.mutes?.some((mute) => mute.userId === entry.userId)) {
+        memberEntry.muted = true;
       }
       // a profile may hold settings only (Task 7b)
       const displayName = profiles.get(entry.userId);
@@ -809,6 +821,36 @@ export class Lobby {
     await this.write(world, {
       cleared: [...others, { userId: ban.userId, at: this.now() }],
     });
+    return result(requestId, "ok");
+  }
+
+  // a mute lasts until it is lifted, also over leaving the world and coming
+  // back (#250); both by the ranks of kick and ban, so nobody lifts their own
+  private async setMuted(
+    caller: Caller,
+    { type, requestId, memberId }: Mute | Unmute,
+    world: WorldRecord,
+  ): Promise<Message> {
+    const rank = rankIn(world, caller);
+    if (rank < RANK.admin) return result(requestId, "permission.denied");
+    if (world.deletedAt !== null) return result(requestId, "world.deleted");
+    const target = world.members.find((m) => m.memberId === memberId);
+    if (!target) return result(requestId, "member.notFound");
+    if (!mayActAgainst(rank, roleRank(target.role))) {
+      return result(requestId, "permission.denied");
+    }
+
+    const { userId } = target;
+    const mutes = world.mutes ?? [];
+    const others = mutes.filter((mute) => mute.userId !== userId);
+    const muted = others.length < mutes.length;
+    if (type === "Mute" && !muted) {
+      await this.write(world, {
+        mutes: [...others, { userId, mutedAt: this.now() }],
+      });
+    } else if (type === "Unmute" && muted) {
+      await this.write(world, { mutes: others });
+    }
     return result(requestId, "ok");
   }
 

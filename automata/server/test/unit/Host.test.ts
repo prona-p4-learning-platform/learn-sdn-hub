@@ -531,6 +531,21 @@ describe("worlds", () => {
       requestId: useId,
       code: "permission.denied",
     });
+    const sayId = nextRequestId++;
+    alice.send(
+      encodeMessage({
+        type: "Chat",
+        requestId: sayId,
+        op: "say",
+        channel: "world",
+        text: "Hallo",
+      }),
+    );
+    expect(await alice.nextOf("Result")).toEqual({
+      type: "Result",
+      requestId: sayId,
+      code: "permission.denied",
+    });
   });
 
   it("passes in-world control to the world's worker (#210)", async () => {
