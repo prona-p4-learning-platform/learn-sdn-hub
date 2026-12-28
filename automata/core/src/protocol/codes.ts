@@ -83,6 +83,19 @@ export const REASON_CODES = [
   "container.confirm", // Build{remove}: destroys what is in another player's private container; ask first (#32)
   "plant.ground", // Build{plant}: saplings need natural ground above water (#41)
   "plant.grown", // Build{remove}: a planted tree is felled, not dug up
+  "team.notFound", // Team: no such player in the world, or no such member of the team
+  "team.member", // Team{invite}: the player is in this team already
+  "team.inTeam", // Team{invite}: the player is in another shared team and has to leave it first (#243)
+  "team.full", // Team{invite, accept}: the team has MAX_TEAM_MEMBERS members
+  "team.noInvite", // Team{accept, decline}: no such invitation, or it has ended
+  "team.confirm", // Team{accept, leave}: says what stays behind; ask first (#68)
+  "team.solo", // Team{leave}: a solo team cannot be left (#29)
+  "team.notAdmin", // Team{leave}: only an admin of the team takes over (#33)
+  "team.joined", // TeamView note: this player joined the team
+  "team.left", // TeamView note: this player is no longer in the team
+  "team.owner", // TeamView note: this player owns the team now (#33)
+  "team.removed", // TeamView note: you were removed from this team (#97)
+  "team.disbanded", // TeamView note: this team was disbanded (#37)
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

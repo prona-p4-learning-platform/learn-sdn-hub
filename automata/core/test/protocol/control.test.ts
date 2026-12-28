@@ -118,6 +118,12 @@ const examples: ControlMessage[] = [
   { type: "Ban", requestId: 17, worldId: "w1", memberId: "m_8sKq2" },
   { type: "Unban", requestId: 18, worldId: "w1", memberId: "m_8sKq2" },
   {
+    type: "RemoveBuildings",
+    requestId: 54,
+    worldId: "w1",
+    memberId: "m_8sKq2",
+  },
+  {
     type: "TransferOwnership",
     requestId: 19,
     worldId: "w1",
@@ -218,6 +224,22 @@ const examples: ControlMessage[] = [
   { type: "Gather", requestId: 52, op: "stop" },
   { type: "Craft", requestId: 53, recipe: "woodenBeam", count: 12 },
   { type: "Unlocks", tier: 1, obtained: ["wood", "resin", "copperOre"] },
+  { type: "Team", requestId: 55, op: "invite", playerId: 4 },
+  { type: "Team", requestId: 56, op: "setRole", memberId: 4, role: "admin" },
+  {
+    type: "TeamView",
+    teamId: 3,
+    name: "Die Schmiede",
+    solo: false,
+    you: 1,
+    members: [
+      { memberId: 1, name: "Zoë", role: "owner", playerId: 9 },
+      { memberId: 2, name: "Bob", role: "member" },
+    ],
+    invited: [],
+    invites: [],
+    notes: [],
+  },
 ];
 
 // optional top-level fields; every other field is required

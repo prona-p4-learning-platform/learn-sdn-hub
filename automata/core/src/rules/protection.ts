@@ -4,8 +4,8 @@
 // Task 6) is opened by everyone, but configured and removed only by its
 // team and the world owner, so these rules do not look at its setting.
 // Platform admins have no rights in a world from being admins; the
-// development Build ops (#227) are theirs. Removing everything a banned
-// player built (#82) comes with Task 7.
+// development Build ops (#227) are theirs. Everything a banned player built
+// for their solo team is removed from the member list (#82, #245).
 
 import type { Entity } from "../grid/entities";
 

@@ -161,7 +161,7 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 **Files:**
 
 - Create: `automata/core/src/rules/teamChanges.ts`: what joining, leaving, removal and disbanding move (#33, #37, #47, #81, #86, #93, #97, #148), as a pure function from the before state to the after state, used by the server and by the dialogs' "what will be lost" (#68).
-- Modify: `automata/core/src/protocol/*`: `Team` (0x39: `op` create, rename, invite, accept, decline, leave with successor, remove, setRole), the server's `TeamView` (control).
+- Modify: `automata/core/src/protocol/*`: `Team` (0x39: `op` rename, invite, accept, decline, leave with successor, remove, setRole; no create, #242), the server's `TeamView` (0x3D, control).
 - Modify: `automata/server/src/world/Teams.ts` (invites to players in the world, valid for 5 minutes while both stay, _starting value_; roles owner, admins, members, #27; succession, #33; disbanding, #37); `automata/server/src/lobby/Lobby.ts` (a ban leaves the team as a normal leave and offers removing the banned player's solo-team buildings, #82).
 - Create: `frontend/src/automata/ui/{TeamDialog.tsx,TeamInvite.tsx}`; the world menu gains Team.
 

@@ -136,13 +136,22 @@ describe("joining", () => {
           devCommands: false,
         },
       },
-      // an empty inventory (Stage 3 Task 1), the team's unlocks (Task 3),
-      // no markers yet, and the area around the spawn explored
+      // an empty inventory (Stage 3 Task 1), the team's unlocks (Task 3)
+      // and members (Task 7), no markers yet, and the area around the spawn
+      // explored
       {
         to: [11],
         message: { type: "InventoryView", selected: 0, slots: [] },
       },
       { to: [11], message: { type: "Unlocks", tier: 1, obtained: [] } },
+      {
+        to: [11],
+        message: expect.objectContaining({
+          type: "TeamView",
+          teamId: 1,
+          solo: true,
+        }) as Message,
+      },
       { to: [11], message: { type: "MapMarkers", markers: [] } },
       {
         to: [11],
@@ -189,6 +198,7 @@ describe("joining", () => {
       expect.objectContaining({ type: "Welcome", playerId: 2 }),
       { type: "InventoryView", selected: 0, slots: [] },
       { type: "Unlocks", tier: 1, obtained: [] },
+      expect.objectContaining({ type: "TeamView", teamId: 2 }),
       { type: "MapMarkers", markers: [] },
       expect.objectContaining({ type: "ExploredTiles" }),
       { type: "PlayerJoined", playerId: 1, displayName: "Alice" },

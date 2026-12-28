@@ -24,6 +24,7 @@ import {
   type ProfileData,
   type QuitWorld,
   type ReasonCode,
+  type RemoveBuildings,
   type RestoreWorld,
   type Result,
   type RevokeInvite,
@@ -131,8 +132,8 @@ export interface LobbyOptions {
 }
 
 // the requests the lobby answers; LeaveWorld is the Host's, in-world
-// control (ReturnToSpawn, the map markers, Inventory, Build, Gather,
-// Craft) the world worker's
+// control (ReturnToSpawn, the map markers, Inventory, Build, Container,
+// Gather, Craft, Team) the world worker's
 export type LobbyRequest = Exclude<
   ControlMessage,
   {
@@ -151,7 +152,9 @@ export type LobbyRequest = Exclude<
       | "Container"
       | "Gather"
       | "Craft"
-      | "Unlocks";
+      | "Unlocks"
+      | "Team"
+      | "TeamView";
   }
 >;
 
@@ -232,6 +235,10 @@ export class Lobby {
         return this.onWorld(request, (w) => this.remove(caller, request, w));
       case "Unban":
         return this.onWorld(request, (w) => this.unban(caller, request, w));
+      case "RemoveBuildings":
+        return this.onWorld(request, (w) =>
+          this.removeBuildings(caller, request, w),
+        );
       case "TransferOwnership":
         return this.onWorld(request, (w) => this.transfer(caller, request, w));
       case "DeleteWorld":
@@ -673,12 +680,17 @@ export class Lobby {
 
     const entries = page.map((entry): MemberEntry => {
       const isBan = "bannedAt" in entry;
+      const ban = world.bans.find((b) => b.userId === entry.userId);
       const memberEntry: MemberEntry = {
         memberId: entry.memberId,
         role: entry.role,
         since: isBan ? entry.bannedAt.getTime() : entry.joinedAt.getTime(),
       };
-      if (isBan || isBanned(world, entry.userId)) memberEntry.banned = true;
+      if (ban !== undefined) {
+        memberEntry.banned = true;
+        const cleared = world.cleared?.find((c) => c.userId === entry.userId);
+        if (cleared && cleared.at >= ban.bannedAt) memberEntry.cleared = true;
+      }
       // a profile may hold settings only (Task 7b)
       const displayName = profiles.get(entry.userId);
       if (isName(displayName)) memberEntry.displayName = displayName;
@@ -772,6 +784,30 @@ export class Lobby {
     }
 
     await this.write(world, { bans: without(world.bans, ban) });
+    return result(requestId, "ok");
+  }
+
+  // "remove everything this player built" (#82): for a banned user, by
+  // whoever could unban them. The world's worker removes it, at once or
+  // when the world next loads (WorldRuntime.applyCleared).
+  private async removeBuildings(
+    caller: Caller,
+    { requestId, memberId }: RemoveBuildings,
+    world: WorldRecord,
+  ): Promise<Message> {
+    const rank = rankIn(world, caller);
+    if (rank < RANK.admin) return result(requestId, "permission.denied");
+    if (world.deletedAt !== null) return result(requestId, "world.deleted");
+    const ban = world.bans.find((b) => b.memberId === memberId);
+    if (!ban) return result(requestId, "member.notFound");
+    if (!mayActAgainst(rank, roleRank(ban.role))) {
+      return result(requestId, "permission.denied");
+    }
+
+    const others = (world.cleared ?? []).filter((c) => c.userId !== ban.userId);
+    await this.write(world, {
+      cleared: [...others, { userId: ban.userId, at: this.now() }],
+    });
     return result(requestId, "ok");
   }
 

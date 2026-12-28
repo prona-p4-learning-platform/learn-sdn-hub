@@ -143,7 +143,7 @@ The internal token never reaches the browser or a log line (checked by grep in S
 
 ### 8.3 Worlds, members and roles
 
-World metadata (#48): id (generated), name, owner, visibility (#42), settings fixed at creation plus `generatorVersion` (#23, #45, review B5; the preset shown in lists is derived from them, #189), changeable settings (name, visibility, max players, building limits, items on death; #87, #139, #146), members with world-scoped member id (#177), world role and join time, admins with appointment time (#82), invite codes with creator, expiry and revoked flag (#26; at most 50 active, #191), bans by user id (#108), chat switch (#107, with chat in a later stage), deletion state. Members join with a code, or by entering a public world (#184); a member can quit, the owner only after a transfer (#186). A deleted world stays in its members' list with its purge time until the purge (#188). Limits: worlds per user (`AUTOMATA_MAX_WORLDS_PER_USER`, default 3), server caps for radius, players and buildings.
+World metadata (#48): id (generated), name, owner, visibility (#42), settings fixed at creation plus `generatorVersion` (#23, #45, review B5; the preset shown in lists is derived from them, #189), changeable settings (name, visibility, max players, building limits, items on death; #87, #139, #146), members with world-scoped member id (#177), world role and join time, admins with appointment time (#82), invite codes with creator, expiry and revoked flag (#26; at most 50 active, #191), bans by user id (#108), whose buildings were removed and when (#82, #245), chat switch (#107, with chat in a later stage), deletion state. Members join with a code, or by entering a public world (#184); a member can quit, the owner only after a transfer (#186). A deleted world stays in its members' list with its purge time until the purge (#188). Limits: worlds per user (`AUTOMATA_MAX_WORLDS_PER_USER`, default 3), server caps for radius, players and buildings.
 
 **B5, world parameter drift:** generation depends only on the stored settings and `generatorVersion`. A change to generation code bumps the version; existing worlds keep generating with their version's code path, or are migrated by a documented, deliberate step. Golden vectors per version pin this.
 
@@ -155,7 +155,7 @@ MongoDB when `MONGODB_URL` is set, otherwise in memory (development and tests; l
 |---|---|
 | `automata_worlds` | metadata of 8.3 |
 | `automata_profiles` | per user: display name (#108), synced settings (#138) |
-| `automata_teams` | per world: teams, roles, members with join times (#27, #29, #81, #97) |
+| `automata_teams` | per world: solo and shared teams, roles, members with join times and display names (#27, #29, #81, #97, #242); a disbanded team stays without members |
 | `automata_team_progress` | per team: obtained items (#74), completed phases with times (#81), partial deliveries (#68), ruin state (#90) |
 | `automata_players` | per world and user: team, position, inventory, hotbar, suit slot, health (#147), map markers, explored-area mask (#106), looted containers (#73) |
 | `automata_entities` | entities (#167) with kind, cell, rotation, team, builder (#36), config; ground piles (#140), dismantle and death crates (#89, #146) and planted saplings with planting time (#20, #41) as entities too; what a container holds and whose private one it is (#28); region key index; batched writes (≤ 2 s after a change) |

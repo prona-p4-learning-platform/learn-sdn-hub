@@ -24,6 +24,12 @@ import { MAX_CRAFT_COUNT } from "../rules/crafting";
 import { type ContainerAccess, isContainerAccess } from "../rules/containers";
 import { isPickUpKind, parseTargetId } from "../rules/gathering";
 import { parsePlantedId } from "../rules/saplings";
+import {
+  INVITE_MS,
+  MAX_TEAM_MEMBERS,
+  TEAM_ROLES,
+  type TeamRole,
+} from "../rules/teams";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import {
   MAX_MARKERS,
@@ -221,6 +227,17 @@ export interface Ban {
 
 export interface Unban {
   type: "Unban";
+  requestId: number;
+  worldId: string;
+  memberId: string;
+}
+
+// removes everything a banned user built for their solo team, without
+// refund, but for chests another player keeps private (#82, #245); in a
+// world that is not loaded, when it next loads. member.notFound for a user
+// who is not banned.
+export interface RemoveBuildings {
+  type: "RemoveBuildings";
   requestId: number;
   worldId: string;
   memberId: string;
@@ -472,6 +489,79 @@ export interface CraftRequest {
   count: number; // 1 to MAX_CRAFT_COUNT
 }
 
+// Team (Stage 3 Task 7): one request per subject with an op; each counts
+// towards the 10 actions a second (#52). Members go by the number TeamView
+// gives them, players in the world by their player id.
+// - rename: the team's owner; name.invalid (#190)
+// - invite: the owner and admins, a player who is in the world and not in
+//   another shared team (#46, #243): team.notFound, team.member,
+//   team.inTeam, team.full. Valid for INVITE_MS while both stay in the
+//   world; inviting again renews it.
+// - accept, decline: an invitation of TeamView, by its team;
+//   team.noInvite once it has ended. Joining turns a solo team that
+//   invited into the shared team (#242).
+// - leave: back to the solo team; an owner may name an admin as successor
+//   (team.notAdmin), else one is picked at random, and without admins the
+//   team is disbanded (#33, #37). team.solo in one's solo team.
+// - remove: a member of lower rank (#97)
+// - setRole: the owner makes a member an admin or an admin a member
+// accept and leave are answered team.confirm with a TeamPreview
+// (rules/teamChanges.ts) as data until the request has confirm (#68).
+export type TeamOp =
+  | { op: "rename"; name: string }
+  | { op: "invite"; playerId: number }
+  | { op: "accept"; teamId: number; confirm?: true }
+  | { op: "decline"; teamId: number }
+  | { op: "leave"; successor?: number; confirm?: true }
+  | { op: "remove"; memberId: number }
+  | { op: "setRole"; memberId: number; role: "admin" | "member" };
+
+export type TeamRequest = {
+  type: "Team";
+  requestId: number;
+} & TeamOp;
+
+// a member of the player's team, in the order they joined; memberId is the
+// world server's number for them until the world unloads
+export interface TeamMemberView {
+  memberId: number;
+  name: string; // the display name of their last visit
+  role: TeamRole;
+  playerId?: number; // while they are in the world
+}
+
+// something that happened to the player's team, or to them; the name of
+// the player or team it is about
+export interface TeamNote {
+  code: ReasonCode; // team.joined, .left, .owner, .removed or .disbanded
+  name: string;
+}
+
+export const MAX_SHOWN_INVITED = 64;
+export const MAX_SHOWN_INVITES = 16;
+export const MAX_TEAM_NOTES = 4;
+
+// server → client after Welcome and after every change (Task 7): the
+// player's team and the invitations that concern them. invited: the
+// players the team has invited, to its owner and admins; invites: the
+// player's own open invitations, newest first.
+export interface TeamView {
+  type: "TeamView";
+  teamId: number;
+  name: string;
+  solo: boolean;
+  you: number; // the player's own memberId
+  members: TeamMemberView[];
+  invited: { playerId: number; expiresInMs: number }[];
+  invites: {
+    teamId: number;
+    team: string;
+    from: string; // the display name of who invited
+    expiresInMs: number;
+  }[];
+  notes: TeamNote[];
+}
+
 // the highest tier a team can open (6, concordite) with room to spare
 export const MAX_TIER = 15;
 
@@ -512,6 +602,7 @@ export type ControlMessage =
   | GetWorld
   | GetProfile
   | SaveSettings
+  | RemoveBuildings
   | ReturnToSpawn
   | AddMapMarker
   | RemoveMapMarker
@@ -521,7 +612,9 @@ export type ControlMessage =
   | ContainerRequest
   | GatherRequest
   | CraftRequest
-  | Unlocks;
+  | Unlocks
+  | TeamRequest
+  | TeamView;
 
 export type ControlType = ControlMessage["type"];
 
@@ -802,6 +895,130 @@ function containerOp(value: Record<string, unknown>): ContainerOp | null {
   }
 }
 
+const isNumber = (value: unknown): value is number =>
+  isInteger(value, 0, U32_MAX);
+const isTeamId = (value: unknown): value is number =>
+  isInteger(value, 1, U32_MAX);
+
+function teamOp(value: Record<string, unknown>): TeamOp | null {
+  const { op, name, playerId, memberId, teamId, successor, confirm } = value;
+  if (confirm !== undefined && confirm !== true) return null;
+  const confirmed = confirm === undefined ? {} : { confirm: true as const };
+  switch (op) {
+    case "rename":
+      return isName(name) ? { op, name } : null;
+    case "invite":
+      return isNumber(playerId) ? { op, playerId } : null;
+    case "accept":
+      return isTeamId(teamId) ? { op, teamId, ...confirmed } : null;
+    case "decline":
+      return isTeamId(teamId) ? { op, teamId } : null;
+    case "leave":
+      if (successor === undefined) return { op, ...confirmed };
+      return isNumber(successor) ? { op, successor, ...confirmed } : null;
+    case "remove":
+      return isNumber(memberId) ? { op, memberId } : null;
+    case "setRole":
+      return isNumber(memberId) &&
+        isOneOf(value.role, ["admin", "member"] as const)
+        ? { op, memberId, role: value.role }
+        : null;
+    default:
+      return null;
+  }
+}
+
+// every entry of a bounded list, or null if one is not valid
+function listOf<T>(
+  value: unknown,
+  max: number,
+  entry: (value: Record<string, unknown>) => T | null,
+): T[] | null {
+  if (!Array.isArray(value) || value.length > max) return null;
+  const list: T[] = [];
+  for (const item of value as unknown[]) {
+    const checked = isRecord(item) ? entry(item) : null;
+    if (checked === null) return null;
+    list.push(checked);
+  }
+  return list;
+}
+
+const isInviteTime = (value: unknown): value is number =>
+  isInteger(value, 0, INVITE_MS);
+
+function teamMembers(value: unknown): TeamMemberView[] | null {
+  const members = listOf(
+    value,
+    MAX_TEAM_MEMBERS,
+    ({ memberId, name, role, playerId }): TeamMemberView | null => {
+      if (
+        !isNumber(memberId) ||
+        !isName(name) ||
+        !isOneOf(role, TEAM_ROLES) ||
+        (playerId !== undefined && !isNumber(playerId))
+      ) {
+        return null;
+      }
+      const member = { memberId, name, role };
+      return playerId === undefined ? member : { ...member, playerId };
+    },
+  );
+  const ids = new Set(members?.map((member) => member.memberId));
+  return members !== null && ids.size === members.length ? members : null;
+}
+
+function teamView(value: Record<string, unknown>): TeamView | null {
+  const { teamId, name, solo, you } = value;
+  const members = teamMembers(value.members);
+  const invited = listOf(
+    value.invited,
+    MAX_SHOWN_INVITED,
+    ({ playerId, expiresInMs }) =>
+      isNumber(playerId) && isInviteTime(expiresInMs)
+        ? { playerId, expiresInMs }
+        : null,
+  );
+  const invites = listOf(
+    value.invites,
+    MAX_SHOWN_INVITES,
+    ({ teamId: id, team, from, expiresInMs }) =>
+      isTeamId(id) && isName(team) && isName(from) && isInviteTime(expiresInMs)
+        ? { teamId: id, team, from, expiresInMs }
+        : null,
+  );
+  const notes = listOf(
+    value.notes,
+    MAX_TEAM_NOTES,
+    ({ code, name: who }): TeamNote | null =>
+      isReasonCode(code) && isName(who) ? { code, name: who } : null,
+  );
+  if (
+    !isTeamId(teamId) ||
+    !isName(name) ||
+    typeof solo !== "boolean" ||
+    !isNumber(you) ||
+    members === null ||
+    !members.some((member) => member.memberId === you) ||
+    invited === null ||
+    invites === null ||
+    notes === null
+  ) {
+    return null;
+  }
+  return {
+    type: "TeamView",
+    teamId,
+    name,
+    solo,
+    you,
+    members,
+    invited,
+    invites,
+    notes,
+  };
+}
+
 // the longest target id: two i16 regions and a u16 index, with room
 const MAX_TARGET_ID = 40;
 
@@ -1023,6 +1240,7 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
   Kick: memberRequest("Kick"),
   Ban: memberRequest("Ban"),
   Unban: memberRequest("Unban"),
+  RemoveBuildings: memberRequest("RemoveBuildings"),
   TransferOwnership: memberRequest("TransferOwnership"),
 
   DeleteWorld: (value) =>
@@ -1130,6 +1348,14 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
     const op = containerOp(value);
     return op ? { type: "Container", requestId: value.requestId, ...op } : null;
   },
+
+  Team: (value) => {
+    if (!isRecord(value) || !isRequestId(value.requestId)) return null;
+    const op = teamOp(value);
+    return op ? { type: "Team", requestId: value.requestId, ...op } : null;
+  },
+
+  TeamView: (value) => (isRecord(value) ? teamView(value) : null),
 
   Gather: (value) => {
     if (!isRecord(value) || !isRequestId(value.requestId)) return null;

@@ -13,6 +13,7 @@ import {
   type GatherRequest,
   type GridCell,
   HEIGHT,
+  INVITE_MS,
   type InventoryRequest,
   type ItemAmount,
   type ItemId,
@@ -20,6 +21,9 @@ import {
   MOVE_FLAGS,
   MAX_HEALTH,
   MAX_MARKERS,
+  MAX_SHOWN_INVITED,
+  MAX_SHOWN_INVITES,
+  MAX_TEAM_MEMBERS,
   type MapMarker,
   type Message,
   type Move,
@@ -35,6 +39,10 @@ import {
   SUIT_SLOT,
   SWIM_LIMIT,
   type SubscribeRegions,
+  type TeamNote,
+  type TeamPreview,
+  type TeamRequest,
+  type TeamRole,
   accessConfig,
   accessRefusal,
   addAll,
@@ -45,12 +53,19 @@ import {
   containerRights,
   containerType,
   cutRun,
+  disbandBuildings,
   entityBox,
   entityCells,
   isBound,
   isEmptySlots,
   isRunKind,
+  isValidTeamName,
+  joinPreview,
+  leavePreview,
   limitRefusal,
+  mayInvite,
+  mayManageTeam,
+  mayRemoveMember,
   openRefusal,
   pay,
   pileConfig,
@@ -88,6 +103,8 @@ import {
 } from "@learn-sdn-hub/automata-core";
 
 import type {
+  BanRecord,
+  ClearedRecord,
   EntityRecord,
   PlayerRecord,
   TeamProgressRecord,
@@ -129,6 +146,7 @@ import {
 } from "./Inventories";
 import { MovementCheck, type Pose } from "./MovementCheck";
 import { Regions } from "./Regions";
+import { type TeamInvite, TeamInvites } from "./TeamInvites";
 import { Teams } from "./Teams";
 
 // One loaded world (spec section 8.1): who is in the world, where they
@@ -166,6 +184,13 @@ import { Teams } from "./Teams";
 // inventory's room (#240) go into ground piles. Saplings are planted with
 // Build{plant} and become trees 10 minutes later (#41), felled like
 // generated ones.
+// Task 7 brings teams (Team, TeamView; Teams.ts, TeamInvites.ts): players
+// invite each other from their solo teams, join, leave, and are removed;
+// buildings stay with their team, and a disbanded team's go to their
+// builders (#37, #86). A ban takes the player out of their team, and what
+// they built for their solo team can be removed (#82); the lobby writes
+// both into the world's metadata, and the world applies them when that
+// changes or when it loads.
 // Task 3 brings gathering and crafting (Gather, Craft): picked-up stones
 // and branches, felled trees and emptied formations stay harvested (#20)
 // and every subscriber of their region learns it (ObjectHarvested); a
@@ -205,6 +230,7 @@ export interface RuntimeOptions {
   saveEntity?: (entity: EntityRecord) => void;
   deleteEntity?: (worldId: string, entityId: number) => void;
   saveWorldObject?: (object: WorldObjectRecord) => void;
+  random?: () => number; // 0 to 1: which admin takes over a team (#33)
 }
 
 interface Player {
@@ -234,6 +260,9 @@ export interface RuntimeWorld {
   // them nobody owns it and the defaults apply (#139)
   ownerId?: string;
   buildingLimits?: Required<BuildingLimits>;
+  // Task 7: who is banned, and whose buildings are removed (#82)
+  bans?: readonly BanRecord[];
+  cleared?: readonly ClearedRecord[];
 }
 
 export class WorldRuntime {
@@ -254,6 +283,8 @@ export class WorldRuntime {
   readonly entities: Entities;
   private readonly regions = new Regions();
   private readonly viewers = new Viewers(); // of open containers (Task 6)
+  private readonly invites = new TeamInvites(); // Task 7
+  private readonly random: () => number;
   private readonly saveEntity: (entity: EntityRecord) => void;
   private readonly deleteEntity: (worldId: string, entityId: number) => void;
   private readonly saveWorldObject: (object: WorldObjectRecord) => void;
@@ -296,6 +327,7 @@ export class WorldRuntime {
     this.deleteEntity = options.deleteEntity ?? (() => {});
     this.saveWorldObject = options.saveWorldObject ?? (() => {});
     this.actions = new RateLimiter(ACTIONS_AT_ONCE, ACTION_REFILL_MS, now);
+    this.random = options.random ?? Math.random;
     this.ownerId = world.ownerId ?? null;
     this.limits = { ...(world.buildingLimits ?? DEFAULT_BUILDING_LIMITS) };
     if (this.entities.droppedStacks > 0) {
@@ -304,6 +336,10 @@ export class WorldRuntime {
       );
     }
     this.growSaplings(now()); // those that grew while the world was unloaded
+    this.finishDisbanding();
+    // bans and removals since the world last ran (#82)
+    this.applyBans(world.bans ?? []);
+    this.applyCleared(world.cleared ?? []);
   }
 
   get tick(): number {
@@ -339,12 +375,12 @@ export class WorldRuntime {
     const others = [...this.players.values()];
     const now = this.now();
     const pose = this.startPose(stored);
-    const { team, created } = this.teams.ensureTeam(
+    const team = this.teams.ensureTeam(
       info.userId,
       info.displayName,
       new Date(now),
     );
-    if (created) this.markTeam(team.teamId);
+    this.markTeams();
     const { dropped, ...held } = inventoryFromRecord(stored);
     const health = stored?.health;
     // an unreadable explored area starts over; markers came through the
@@ -409,6 +445,7 @@ export class WorldRuntime {
       [sessionId],
       encodeMessage(this.teams.unlocksMessage(team.teamId)),
     );
+    this.tellTeams([team.teamId]); // the others see the joiner is here
     this.sendMarkers(joined);
     for (const message of splitExploredTiles(explored.tiles())) {
       this.send([sessionId], encodeMessage(message));
@@ -451,6 +488,8 @@ export class WorldRuntime {
         [...this.players.keys()],
         encodeMessage({ type: "PlayerLeft", playerId: player.playerId }),
       );
+      this.endInvites();
+      this.tellTeams([player.teamId]);
     }
     return this.recordOf(player);
   }
@@ -759,13 +798,34 @@ export class WorldRuntime {
     this.answer(sessionId, requestId, code);
   }
 
+  // Team (Task 7): inviting, joining, leaving, removing and roles, with the
+  // rights of core's rules/teams.ts; each counts as an action (#52)
+  team(sessionId: number, request: TeamRequest): void {
+    const player = this.players.get(sessionId);
+    if (!player) return;
+    if (!this.actions.take(player.info.userId)) {
+      this.answer(sessionId, request.requestId, "rate.limited");
+      return;
+    }
+    const { code, preview } = this.teamRequest(player, request);
+    this.answer(
+      sessionId,
+      request.requestId,
+      code,
+      preview === undefined ? undefined : { ...preview },
+    );
+  }
+
   // a lobby change of the running world (#175): a new owner, new
-  // building limits (a lower limit removes nothing, #87)
+  // building limits (a lower limit removes nothing, #87), bans and the
+  // removal of a banned player's buildings (#82)
   updateWorld(changes: WorldChanges): void {
     if (changes.ownerId !== undefined) this.ownerId = changes.ownerId;
     if (changes.buildingLimits !== undefined) {
       this.limits = { ...changes.buildingLimits };
     }
+    if (changes.bans !== undefined) this.applyBans(changes.bans);
+    if (changes.cleared !== undefined) this.applyCleared(changes.cleared);
   }
 
   private devBuild(
@@ -1039,28 +1099,39 @@ export class WorldRuntime {
     cell: GridCell,
   ): void {
     const rest = addAll(player.held.inventory, items);
-    let crateId: number | null = null;
-    if (rest.length > 0) {
-      const crate = this.placeEntity({
-        kind: CRATE_KIND,
-        cell,
-        rotation: 0,
-        teamId: player.teamId,
-        builder: player.info.userId,
-        slots: stacksOf(rest),
-      });
-      if (crate === null) {
-        console.warn(
-          `[automata] world ${this.worldId}: no dismantle crate for entity ${entityId}; its rest is lost`,
-        );
-      } else crateId = crate.entityId;
-    }
+    const crateId = this.leaveCrate(rest, cell, entityId, {
+      teamId: player.teamId,
+      builder: player.info.userId,
+    });
     this.inventoryChanged(player);
     this.answerData(
       player.sessionId,
       requestId,
       crateId === null ? {} : { crateId },
     );
+  }
+
+  // a dismantle crate with what did not fit of a removed entity (#89), or
+  // null if nothing is left over
+  private leaveCrate(
+    rest: readonly ItemAmount[],
+    cell: GridCell,
+    entityId: number,
+    owner: { teamId: number; builder: string },
+  ): number | null {
+    if (rest.length === 0) return null;
+    const crate = this.placeEntity({
+      kind: CRATE_KIND,
+      cell,
+      rotation: 0,
+      ...owner,
+      slots: stacksOf(rest),
+    });
+    if (crate !== null) return crate.entityId;
+    console.warn(
+      `[automata] world ${this.worldId}: no dismantle crate for entity ${entityId}; its rest is lost`,
+    );
+    return null;
   }
 
   private configureBuilding(
@@ -1098,9 +1169,7 @@ export class WorldRuntime {
     { owner }: Contents,
   ): ContainerActor & { teamAdmin: boolean } {
     const { userId, platformAdmin } = player.info;
-    const role = this.teams
-      .get(player.teamId)
-      ?.members.find((member) => member.userId === userId)?.role;
+    const role = this.roleOf(player);
     return {
       teamId: player.teamId,
       worldOwner: userId === this.ownerId,
@@ -1319,6 +1388,424 @@ export class WorldRuntime {
     }
   }
 
+  // --- teams (Task 7) ---------------------------------------------------------
+
+  private roleOf(player: Player): TeamRole {
+    const { userId } = player.info;
+    return this.teams.member(player.teamId, userId)?.role ?? "member";
+  }
+
+  private playerOf(userId: string): Player | undefined {
+    for (const player of this.players.values()) {
+      if (player.info.userId === userId) return player;
+    }
+    return undefined;
+  }
+
+  // answers a Team request and applies it
+  private teamRequest(
+    player: Player,
+    request: TeamRequest,
+  ): { code: ReasonCode; preview?: TeamPreview } {
+    const { userId, displayName } = player.info;
+    const team = this.teams.get(player.teamId);
+    if (team === undefined) return { code: "team.notFound" };
+    const { teamId } = team;
+    const role = this.roleOf(player);
+    switch (request.op) {
+      case "rename":
+        if (!mayManageTeam(role)) return { code: "permission.denied" };
+        if (!isValidTeamName(request.name)) return { code: "name.invalid" };
+        this.teams.rename(teamId, request.name);
+        this.markTeams();
+        this.tellTeams([teamId]);
+        return { code: "ok" };
+      case "invite": {
+        if (!mayInvite(role)) return { code: "permission.denied" };
+        const guest = [...this.players.values()].find(
+          (other) => other.playerId === request.playerId,
+        );
+        if (guest === undefined) return { code: "team.notFound" };
+        if (guest.teamId === teamId) return { code: "team.member" };
+        if (!this.inSoloTeam(guest)) return { code: "team.inTeam" };
+        if (team.members.length >= MAX_TEAM_MEMBERS) {
+          return { code: "team.full" };
+        }
+        this.invites.add({
+          teamId,
+          userId: guest.info.userId,
+          by: userId,
+          from: displayName,
+          expiresAt: this.now() + INVITE_MS,
+        });
+        this.tellTeams([teamId]);
+        return { code: "ok" };
+      }
+      case "accept": {
+        this.endInvites();
+        const host = this.teams.get(request.teamId);
+        const invite = this.invites.find(request.teamId, userId);
+        if (host === undefined || invite === undefined) {
+          return { code: "team.noInvite" };
+        }
+        if (host.members.length >= MAX_TEAM_MEMBERS) {
+          return { code: "team.full" };
+        }
+        if (request.confirm !== true) {
+          const preview = joinPreview(
+            this.teams.stateOf(host),
+            this.teams.stateOf(team),
+            this.entities.ofTeam(teamId),
+          );
+          return { code: "team.confirm", preview };
+        }
+        const notes = new Map<string, TeamNote[]>(
+          host.members.map((member) => [
+            member.userId,
+            [{ code: "team.joined", name: displayName }],
+          ]),
+        );
+        this.teams.join(host.teamId, userId, new Date(this.now()));
+        this.teamsChanged(notes);
+        return { code: "ok" };
+      }
+      case "decline": {
+        const declined = this.invites.remove(
+          (invite) =>
+            invite.teamId === request.teamId && invite.userId === userId,
+        );
+        if (declined.length === 0) return { code: "team.noInvite" };
+        this.tellInvited(declined);
+        return { code: "ok" };
+      }
+      case "leave": {
+        if (team.solo) return { code: "team.solo" };
+        let successor: string | null = null;
+        if (role === "owner" && request.successor !== undefined) {
+          successor = this.teams.userOf(request.successor) ?? null;
+          const heir =
+            successor === null
+              ? undefined
+              : this.teams.member(teamId, successor);
+          if (heir?.role !== "admin") return { code: "team.notAdmin" };
+        }
+        if (request.confirm !== true) {
+          return { code: "team.confirm", preview: this.previewLeaving(player) };
+        }
+        this.leaveTeam(userId, successor, "left");
+        return { code: "ok" };
+      }
+      case "remove": {
+        const target = this.teams.userOf(request.memberId);
+        const member =
+          target === undefined ? undefined : this.teams.member(teamId, target);
+        if (member === undefined) return { code: "team.notFound" };
+        if (!mayRemoveMember(role, member.role)) {
+          return { code: "permission.denied" };
+        }
+        this.leaveTeam(member.userId, null, "removed");
+        return { code: "ok" };
+      }
+      case "setRole": {
+        if (!mayManageTeam(role)) return { code: "permission.denied" };
+        const target = this.teams.userOf(request.memberId);
+        const member =
+          target === undefined ? undefined : this.teams.member(teamId, target);
+        if (member === undefined) return { code: "team.notFound" };
+        // the owner's role goes only to a successor (#33)
+        if (member.role === "owner") return { code: "permission.denied" };
+        this.teams.setRole(teamId, member.userId, request.role);
+        this.markTeams();
+        this.endInvites();
+        this.tellTeams([teamId]);
+        return { code: "ok" };
+      }
+    }
+  }
+
+  private inSoloTeam(player: Player): boolean {
+    return this.teams.get(player.teamId)?.solo === true;
+  }
+
+  private previewLeaving(player: Player): TeamPreview {
+    const { userId } = player.info;
+    const team = this.teams.get(player.teamId) as TeamRecord;
+    const solo = this.teams.soloOf(userId) ?? team;
+    const buildings = [...this.entities.set.values()]
+      .filter((entity) => entity.teamId === team.teamId)
+      .map((entity) => ({
+        builder: this.entities.builderOf(entity.entityId) ?? "",
+        privateTo: this.privateTo(entity),
+      }));
+    return leavePreview(
+      this.teams.stateOf(team),
+      userId,
+      this.teams.stateOf(solo),
+      buildings,
+    );
+  }
+
+  // whose private container it is (#28), or null
+  private privateTo(entity: Entity): string | null {
+    const contents = this.entities.contentsOf(entity.entityId);
+    if (contents === null || containerAccess(entity) !== "private") return null;
+    return contents.owner?.userId ?? this.entities.builderOf(entity.entityId);
+  }
+
+  // a member leaves their shared team, by choice, removed (#97) or banned
+  // (#82); what it means for the others follows core's rules
+  private leaveTeam(
+    userId: string,
+    successor: string | null,
+    how: "left" | "removed" | "banned",
+  ): void {
+    const members = [...(this.teams.teamOf(userId)?.members ?? [])];
+    const outcome = this.teams.leave(
+      userId,
+      successor,
+      new Date(this.now()),
+      (count) => Math.min(count - 1, Math.floor(this.random() * count)),
+    );
+    if (outcome === null) return;
+    const { team, disbanded, newOwner } = outcome;
+    const nameOf = (id: string | null): string =>
+      members.find((member) => member.userId === id)?.name ?? team.name;
+    const news: TeamNote[] = disbanded
+      ? [{ code: "team.disbanded", name: team.name }]
+      : [{ code: "team.left", name: nameOf(userId) }];
+    if (newOwner !== null) {
+      news.push({ code: "team.owner", name: nameOf(newOwner) });
+    }
+    const notes = new Map(
+      members.map((member) => [member.userId, news] as const),
+    );
+    if (how === "removed") {
+      notes.set(userId, [{ code: "team.removed", name: team.name }]);
+    } else notes.delete(userId);
+    this.teamsChanged(notes, disbanded ? team.teamId : null);
+  }
+
+  // after players changed teams: the records are written, players in the
+  // world learn their team, its unlocks and what happened (notes, by user),
+  // and containers that are no longer theirs close. A disbanded team's
+  // buildings move first.
+  private teamsChanged(
+    notes: ReadonlyMap<string, TeamNote[]>,
+    disbanded: number | null = null,
+  ): void {
+    const changed = this.markTeams();
+    for (const player of this.players.values()) {
+      const team = this.teams.teamOf(player.info.userId);
+      if (team === undefined || team.teamId === player.teamId) continue;
+      player.teamId = team.teamId;
+      this.markPlayer(player);
+    }
+    if (disbanded !== null) this.moveBuildings(disbanded);
+    this.endInvites();
+    for (const player of this.players.values()) {
+      if (!changed.includes(player.teamId)) continue;
+      this.send(
+        [player.sessionId],
+        encodeMessage(this.teams.unlocksMessage(player.teamId)),
+      );
+    }
+    this.tellTeams(changed, notes);
+    const open = this.viewers.entries().map(([, entityId]) => entityId);
+    for (const entityId of new Set(open)) this.showContainer(entityId);
+  }
+
+  // a disbanded team's buildings go to their builders' solo teams (#37); a
+  // second engine link of one is dismantled for its builder (#86, #89)
+  private moveBuildings(teamId: number): void {
+    const linked = new Set<number>();
+    const buildings = [];
+    for (const entity of this.entities.set.values()) {
+      if (entity.teamId === teamId) {
+        const builder = this.entities.builderOf(entity.entityId) ?? "";
+        buildings.push({
+          entityId: entity.entityId,
+          kind: entity.kind,
+          builder,
+        });
+      } else if (entity.kind === "engineLink") linked.add(entity.teamId);
+    }
+    const soloOf = (userId: string): number =>
+      this.teams.ensureSolo(userId, "", new Date(this.now())).teamId;
+    for (const { entityId, userId, dismantled } of disbandBuildings(
+      buildings,
+      (userId) => linked.has(soloOf(userId)),
+    )) {
+      const entity = this.entities.get(entityId);
+      if (entity === undefined) continue;
+      const solo = soloOf(userId);
+      if (dismantled) this.dismantle(entity, userId, solo);
+      else this.updateEntity({ ...entity, teamId: solo });
+    }
+    this.markTeams();
+  }
+
+  // the buildings that a crash left with a disbanded team, whose record has
+  // no members any more
+  private finishDisbanding(): void {
+    const teamIds = new Set(
+      [...this.entities.set.values()].map((entity) => entity.teamId),
+    );
+    for (const teamId of teamIds) {
+      if (this.teams.get(teamId)?.members.length === 0) {
+        this.moveBuildings(teamId);
+      }
+    }
+  }
+
+  // removes a building for its builder: the refund goes into their
+  // inventory while they are in the world, the rest into a crate of theirs
+  private dismantle(entity: Entity, builder: string, teamId: number): void {
+    const { entityId, cell } = entity;
+    const items = refundOf(entity);
+    this.removeEntity(entityId);
+    const player = this.playerOf(builder);
+    const rest = player ? addAll(player.held.inventory, items) : items;
+    this.leaveCrate(rest, cell, entityId, { teamId, builder });
+    if (player) this.inventoryChanged(player);
+  }
+
+  // Banned players leave their team as on a normal leave (#82). Applied
+  // again on every load, it finds nothing more to do: a platform admin may
+  // enter despite a ban (#184) and join a team after it.
+  private applyBans(bans: readonly BanRecord[]): void {
+    for (const { userId, bannedAt } of bans) {
+      const team = this.teams.teamOf(userId);
+      if (team === undefined || team.solo) continue;
+      const member = this.teams.member(team.teamId, userId);
+      if (member === undefined || member.joinedAt > bannedAt) continue;
+      this.leaveTeam(userId, null, "banned");
+    }
+  }
+
+  // Removes what a banned player built for their solo team up to the given
+  // time, without refund (#82), but for chests that another player keeps
+  // private (#245)
+  private applyCleared(cleared: readonly ClearedRecord[]): void {
+    for (const { userId, at } of cleared) {
+      const solo = this.teams.soloOf(userId);
+      if (solo === undefined || this.entities.builtBy(userId) === 0) continue;
+      for (const entity of [...this.entities.set.values()]) {
+        const { entityId, teamId } = entity;
+        const placedAt = this.entities.placedAt(entityId);
+        if (
+          teamId !== solo.teamId ||
+          this.entities.builderOf(entityId) !== userId ||
+          placedAt === null ||
+          placedAt > at
+        ) {
+          continue;
+        }
+        const owner = this.privateTo(entity);
+        if (owner === null || owner === userId) this.removeEntity(entityId);
+      }
+    }
+  }
+
+  // ends the invitations that ran out, whose players are not both here any
+  // more, whose sender may no longer invite, or whose guest joined a team
+  private endInvites(): void {
+    const now = this.now();
+    this.tellInvited(
+      this.invites.remove(({ teamId, userId, by, expiresAt }) => {
+        const sender = this.playerOf(by);
+        const guest = this.playerOf(userId);
+        return (
+          expiresAt <= now ||
+          sender === undefined ||
+          sender.teamId !== teamId ||
+          !mayInvite(this.roleOf(sender)) ||
+          guest === undefined ||
+          !this.inSoloTeam(guest)
+        );
+      }),
+    );
+  }
+
+  // after invitations ended: their guests and the teams that sent them
+  private tellInvited(ended: readonly TeamInvite[]): void {
+    if (ended.length === 0) return;
+    const guests = new Set(ended.map((invite) => invite.userId));
+    const teams = new Set(ended.map((invite) => invite.teamId));
+    for (const player of this.players.values()) {
+      if (guests.has(player.info.userId) || teams.has(player.teamId)) {
+        this.sendTeam(player, []);
+      }
+    }
+  }
+
+  // TeamView to the teams' players in the world and to those they invited,
+  // with what happened to each (by user)
+  private tellTeams(
+    teamIds: readonly number[],
+    notes: ReadonlyMap<string, TeamNote[]> = new Map(),
+  ): void {
+    const guests = new Set(
+      teamIds.flatMap((teamId) =>
+        this.invites.ofTeam(teamId).map((invite) => invite.userId),
+      ),
+    );
+    for (const player of this.players.values()) {
+      const { userId } = player.info;
+      if (teamIds.includes(player.teamId) || guests.has(userId)) {
+        this.sendTeam(player, notes.get(userId) ?? []);
+      }
+    }
+  }
+
+  private sendTeam(player: Player, notes: TeamNote[]): void {
+    const team = this.teams.get(player.teamId);
+    if (team === undefined) return;
+    const now = this.now();
+    const { userId } = player.info;
+    const here = new Map(
+      [...this.players.values()].map((p) => [p.info.userId, p.playerId]),
+    );
+    const left = (invite: TeamInvite) => Math.max(0, invite.expiresAt - now);
+    const invited = mayInvite(this.roleOf(player))
+      ? this.invites.ofTeam(team.teamId).slice(0, MAX_SHOWN_INVITED)
+      : [];
+    this.send(
+      [player.sessionId],
+      encodeMessage({
+        type: "TeamView",
+        teamId: team.teamId,
+        name: team.name,
+        solo: team.solo,
+        you: this.teams.memberIdOf(userId),
+        members: team.members.map((member) => {
+          const playerId = here.get(member.userId);
+          return {
+            memberId: this.teams.memberIdOf(member.userId),
+            name: member.name ?? team.name,
+            role: member.role,
+            ...(playerId === undefined ? {} : { playerId }),
+          };
+        }),
+        invited: invited.flatMap((invite) => {
+          const playerId = here.get(invite.userId);
+          return playerId === undefined
+            ? []
+            : [{ playerId, expiresInMs: left(invite) }];
+        }),
+        invites: this.invites
+          .ofUser(userId)
+          .slice(0, MAX_SHOWN_INVITES)
+          .map((invite) => ({
+            teamId: invite.teamId,
+            team: this.teams.get(invite.teamId)?.name ?? invite.from,
+            from: invite.from,
+            expiresInMs: left(invite),
+          })),
+        notes,
+      }),
+    );
+  }
+
   // --- the entity layer (Task 2): every change of entities goes through
   // these, which write it with the batch and tell the region's listeners;
   // tests call them directly ----------------------------------------------
@@ -1402,6 +1889,7 @@ export class WorldRuntime {
       if (player.gathering !== null) this.advanceGathering(player, now);
     }
     this.growSaplings(now);
+    this.endInvites();
     // who walked away from a container closes it
     for (const [sessionId, entityId] of this.viewers.entries()) {
       const player = this.players.get(sessionId);
@@ -1696,6 +2184,16 @@ export class WorldRuntime {
       },
       this.now(),
     );
+  }
+
+  // writes the teams that changed, and their progress; returns their ids
+  private markTeams(): number[] {
+    const changed = this.teams.takeChanged();
+    for (const teamId of changed) {
+      this.markTeam(teamId);
+      this.markProgress(teamId);
+    }
+    return changed;
   }
 
   private markTeam(teamId: number): void {

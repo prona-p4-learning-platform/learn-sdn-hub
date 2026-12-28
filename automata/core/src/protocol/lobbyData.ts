@@ -55,11 +55,14 @@ export interface InvitesData {
 // as it was when banned). since is the join time, or for a banned user the
 // ban time. username only for the owner and admins of a private world and
 // for platform admins (#108); displayName missing if the user has none.
+// cleared: what a banned user built for their solo team was removed since
+// the ban (RemoveBuildings, #82).
 export interface MemberEntry {
   memberId: string;
   role: WorldRole;
   since: number;
   banned?: true;
+  cleared?: true;
   displayName?: string;
   username?: string;
 }
@@ -155,6 +158,7 @@ function memberEntry(value: unknown): MemberEntry | null {
     !isWorldRole(value.role) ||
     !isTime(value.since) ||
     (value.banned !== undefined && value.banned !== true) ||
+    (value.cleared !== undefined && value.cleared !== true) ||
     (value.displayName !== undefined && !isName(value.displayName)) ||
     (value.username !== undefined &&
       !isText(value.username, MAX_USERNAME_LENGTH))
@@ -167,6 +171,7 @@ function memberEntry(value: unknown): MemberEntry | null {
     since: value.since,
   };
   if (value.banned === true) entry.banned = true;
+  if (value.cleared === true) entry.cleared = true;
   if (isName(value.displayName)) entry.displayName = value.displayName;
   if (isText(value.username, MAX_USERNAME_LENGTH)) {
     entry.username = value.username;

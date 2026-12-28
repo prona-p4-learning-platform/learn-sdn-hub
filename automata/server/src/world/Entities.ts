@@ -315,6 +315,11 @@ export class Entities {
     return this.placed.get(entityId)?.builder ?? null;
   }
 
+  // when an entity was placed
+  placedAt(entityId: number): Date | null {
+    return this.placed.get(entityId)?.placedAt ?? null;
+  }
+
   // what the store keeps of a changed object: harvested, or mined in part
   objectRecord(objectId: string): WorldObjectRecord | null {
     const parts = parseObjectId(objectId);

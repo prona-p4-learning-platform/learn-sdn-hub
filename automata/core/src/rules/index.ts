@@ -10,5 +10,6 @@ export * from "./planting";
 export * from "./protection";
 export * from "./reach";
 export * from "./saplings";
+export * from "./teamChanges";
 export * from "./teams";
 export * from "./unlocks";

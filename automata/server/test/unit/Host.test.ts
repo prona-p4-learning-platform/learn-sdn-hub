@@ -381,19 +381,20 @@ describe("worlds", () => {
     // bob, from her own world
     await statesWhere(alice, (s) => s.entries.length === 1);
 
-    // after Hello, Result, Welcome, her inventory, unlocks, map markers
-    // and explored tiles
-    const [inventory, unlocks, markers, explored] = carol
+    // after Hello, Result, Welcome, her inventory, unlocks, team, map
+    // markers and explored tiles
+    const [inventory, unlocks, team, markers, explored] = carol
       .messages()
-      .slice(3, 7);
+      .slice(3, 8);
     expect(inventory.type).toBe("InventoryView");
     expect(unlocks.type).toBe("Unlocks");
+    expect(team).toMatchObject({ type: "TeamView", solo: true });
     expect(markers).toEqual({ type: "MapMarkers", markers: [] });
     expect(explored.type).toBe("ExploredTiles");
     // then her regions' snapshots and PlayerStates without anyone else
     const seen = carol
       .messages()
-      .slice(7)
+      .slice(8)
       .filter((message) => message.type !== "RegionSnapshot");
     expect(seen.length).toBeGreaterThanOrEqual(3);
     for (const message of seen) {

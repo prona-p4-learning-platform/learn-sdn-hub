@@ -1802,6 +1802,45 @@ All as written below. Asked separately and kept: E takes everything that fits.
 - **The right mouse button plants** a sapling in hand; in the build mode it still stops building.
 - **Hints**: a chest shows whether it is private or public to those who may try it; to other teams a private or team chest is just "Another team's".
 
+## 2026-12-28 — Stage 3 Task 7, part 1: teams in core and on the server
+
+Stage 3 Task 7 in core and on the server; the browser part follows.
+
+### Decided (by the author)
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 242 | How a shared team starts | From a solo team: its player invites someone, and when the first player accepts, the solo team becomes the shared team, with its buildings, unlocks and name. The inviter gets a new, empty solo team for later. | No "create team" step; the plan's `Team{create}` is gone. If the inviter leaves, what they built before stays with the team as well (#86); if the team is disbanded, they get back what they built (#37). |
+| 243 | Inviting a player of another shared team | They leave their team first; until then the invitation is refused. | Each dialog explains one change. A player accepts from their solo team only, and joining ends their other invitations. |
+| 244 | Answering an invitation while playing | A banner names the team, who invited and the time left; Esc frees the mouse, and the banner then has Accept and Decline. Accept first says what stays behind (#68). | No new key. |
+| 245 | Removing what a banned player built (#82) | Everything they built for their solo team, chests with their contents, belts, saplings and ground piles included, but not a chest that another player keeps private. | Such a chest can end up there when a team is disbanded and its buildings return to their builders. |
+
+### Done
+
+- **Core**: what joining, leaving, removal and disbanding change (`rules/teamChanges.ts`), with the previews for the dialogs; what each role may do (`rules/teams.ts`); `Team` (0x39) with `rename`, `invite`, `accept`, `decline`, `leave`, `remove` and `setRole`; `TeamView` (0x3D); the lobby request `RemoveBuildings` (0x27); 13 reason codes `team.*`.
+- **Server**: `world/Teams.ts` keeps solo and shared teams, `world/TeamInvites.ts` the open invitations; `WorldRuntime` answers the requests, moves a disbanded team's buildings and applies bans and removals; the lobby writes both into the world's metadata.
+- **Frontend**: the texts of the new codes.
+
+### Checks
+
+- **Gates**: core 59 suites, 1 701 tests; server 24 suites, 569 tests, and 51 integration tests; lint and type-check in both; the frontend's type-check.
+- An integration test with MongoDB takes a shared team, its name and its buildings through a reload, and what disbanding it moved through another.
+- Disbanding a team with 6 084 buildings takes 54 ms once, about one tick; the preview for its leave dialog 2 ms.
+
+### Proposed, awaiting confirmation
+
+- **A solo team is for life**: every player keeps theirs while they are in a shared team, which counts meanwhile. A shared team stays one when its other members leave; its owner returns to their solo team by leaving it, which disbands it.
+- **Rights**: only the team's owner renames it and appoints admins; the owner and admins invite. Ownership changes only when the owner leaves (#33).
+- **Invitations** are kept in memory, one per team and player; inviting again renews it. One ends early when either player leaves the world, when its sender may no longer invite, or when the invited player joins a team. A declined one just disappears from the team's list.
+- **Asking first**: accepting and leaving are answered `team.confirm` with what stays behind, counted by the server, until the request confirms it, as removing someone's private container is.
+- **Disbanding**: buildings of members who left before go to their solo teams too. A chest keeps its contents and its access setting; a private one goes to its builder's solo team and stays its owner's to open and empty. The refund of a second engine link (#86) goes into its builder's inventory if they are in the world, else into a crate of theirs at the spot.
+- **Completed phases with a gap**: a player can bring home a phase whose predecessors their solo team has not completed (#81). It is kept, and counts for the tier once those are complete.
+- **Bans and removals** are part of the world's metadata, so they also work in a world nobody is in: its worker applies them when it next loads. A ban takes players out of teams they joined before it, not after (platform admins may enter despite one, #184).
+- **Member names**: a team's record keeps each member's display name from their last visit, so the others see who is away; clients get a number per member, never the user id (#108).
+- **Not told**: a member who is away when they are removed or the team is disbanded finds themselves in their solo team, without a message.
+- **Team size**: at most 256 members, so that `TeamView` fits one frame; below that only the world's maximum players counts (#139).
+- **Actions**: every team request counts towards the 10 a second (#52).
+
 ## Where things stand (2026-12-28, Stage 3 Task 6)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.

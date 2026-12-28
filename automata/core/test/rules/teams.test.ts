@@ -1,6 +1,9 @@
 import {
   TEAM_ROLES,
   isValidTeamName,
+  mayInvite,
+  mayManageTeam,
+  mayRemoveMember,
   soloTeamName,
 } from "../../src/rules/teams";
 
@@ -37,5 +40,17 @@ describe("teams", () => {
     for (const name of ["  Ann <3  ", "<<>>", "x ".repeat(30)]) {
       expect(isValidTeamName(soloTeamName(name))).toBe(true);
     }
+  });
+
+  it("lets the owner and admins invite, and the owner manage (#27, #46)", () => {
+    expect(TEAM_ROLES.filter(mayInvite)).toEqual(["owner", "admin"]);
+    expect(TEAM_ROLES.filter(mayManageTeam)).toEqual(["owner"]);
+  });
+
+  it("lets the owner remove admins and members, admins only members (#97)", () => {
+    const removes = TEAM_ROLES.map((actor) =>
+      TEAM_ROLES.filter((target) => mayRemoveMember(actor, target)),
+    );
+    expect(removes).toEqual([["admin", "member"], ["member"], []]);
   });
 });

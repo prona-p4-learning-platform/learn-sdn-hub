@@ -2,6 +2,7 @@ import {
   type EntityConfig,
   type Message,
   type RegionSnapshot,
+  type TeamView,
   createTerrain,
   decodeMessage,
   encodeMessage,
@@ -52,19 +53,19 @@ export function describeEntityReload(
     if (!done()) throw new Error("timed out");
   }
 
-  function messages(): Message[] {
+  function messages(sessionId = 1): Message[] {
     return posted.flatMap((p) =>
-      p.op === "send" && p.sessionIds.includes(1)
+      p.op === "send" && p.sessionIds.includes(sessionId)
         ? [decodeMessage(p.frame)]
         : [],
     );
   }
 
-  function frame(message: Parameters<typeof encodeMessage>[0]): void {
+  function frame(message: Message, sessionId = 1): void {
     worker.handle({
       op: "frame",
       worldId,
-      sessionId: 1,
+      sessionId,
       frame: encodeMessage(message),
     });
   }
@@ -215,6 +216,81 @@ export function describeEntityReload(
     expect(await store.entitiesOfWorld(worldId)).toHaveLength(2);
   }, 30_000);
 
+  it("keeps a shared team, and what disbanding it moved (Task 7)", async () => {
+    await store.insertWorld(world);
+    const bob = { userId: "b", displayName: "Bob", platformAdmin: true };
+    const enterBoth = async () => {
+      await enter();
+      worker.handle({ op: "join", worldId, sessionId: 2, player: bob });
+      await waitFor(() => messages(2).some((m) => m.type === "TeamView"));
+    };
+    const team = (sessionId = 1): TeamView =>
+      messages(sessionId)
+        .filter((m): m is TeamView => m.type === "TeamView")
+        .at(-1) as TeamView;
+    const teamsOf = async () => {
+      const stored = await store.entitiesOfWorld(worldId);
+      return stored
+        .sort((a, b) => a.entityId - b.entityId)
+        .map((e) => e.teamId);
+    };
+
+    await enterBoth();
+    const { playerId = 0 } = team(2).members[0];
+    const shared = team().teamId;
+    const place = (sessionId: number, x: number) =>
+      frame(
+        {
+          type: "Build",
+          requestId: 10 + sessionId,
+          op: "devPlace",
+          kind: "furnace",
+          x: sx + x,
+          y: sy,
+          z: sz,
+          rotation: 0,
+        },
+        sessionId,
+      );
+    frame({ type: "Team", requestId: 1, op: "invite", playerId });
+    frame(
+      {
+        type: "Team",
+        requestId: 2,
+        op: "accept",
+        teamId: shared,
+        confirm: true,
+      },
+      2,
+    );
+    place(1, 0);
+    place(2, 4);
+    frame({ type: "Team", requestId: 3, op: "rename", name: "Hütte" });
+    await waitFor(() => team(2).name === "Hütte");
+    await unload();
+    expect(await teamsOf()).toEqual([shared, shared]);
+
+    await enterBoth();
+    expect(team(2)).toMatchObject({
+      teamId: shared,
+      name: "Hütte",
+      solo: false,
+      members: [
+        { name: "Teacher", role: "owner" },
+        { name: "Bob", role: "member" },
+      ],
+    });
+    frame({ type: "Team", requestId: 4, op: "leave", confirm: true });
+    await waitFor(() => team().solo && team(2).solo);
+    const solos = [team().teamId, team(2).teamId];
+    await unload();
+    expect(await teamsOf()).toEqual(solos);
+
+    await enterBoth();
+    expect([team().teamId, team(2).teamId]).toEqual(solos);
+    await unload();
+  }, 30_000);
+
   it("keeps chests, piles and growing saplings (Task 6)", async () => {
     await store.insertWorld(world);
     const planted = (entityId: number, x: number, minutesAgo: number) =>
@@ -258,7 +334,7 @@ export function describeEntityReload(
       },
       { type: "Inventory", requestId: 4, op: "drop", slot: 0 },
     ];
-    requests.forEach(frame);
+    for (const request of requests) frame(request);
     const results = () =>
       messages().flatMap((m) => (m.type === "Result" ? [m.code] : []));
     await waitFor(() => results().length === requests.length);

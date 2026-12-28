@@ -126,7 +126,14 @@ describe("teams on joining (#29)", () => {
         teamId: 1,
         name: "Alice",
         solo: true,
-        members: [{ userId: "alice", role: "owner", joinedAt: new Date(NOW) }],
+        members: [
+          {
+            userId: "alice",
+            role: "owner",
+            joinedAt: new Date(NOW),
+            name: "Alice",
+          },
+        ],
       },
     ]);
   });
@@ -143,9 +150,13 @@ describe("teams on joining (#29)", () => {
     runtime.join(1, alice, stored({ teamId: 4 }));
     runtime.join(2, teacher, null);
     expect(messages(1, "Welcome")[0].teamId).toBe(4);
-    expect(messages(2, "Welcome")[0].teamId).toBe(5);
+    // 5 is alice's solo team, which waits for her (Task 7)
+    expect(messages(2, "Welcome")[0].teamId).toBe(6);
     afterBatch();
-    expect(savedTeams.map((t) => t.teamId)).toEqual([5]);
+    expect(savedTeams.map((t) => t.teamId).sort()).toEqual([4, 5, 6]);
+    expect(savedTeams.find((t) => t.teamId === 4)?.members).toEqual([
+      { ...team.members[0], name: "Alice" },
+    ]);
   });
 });
 

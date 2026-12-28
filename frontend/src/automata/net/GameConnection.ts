@@ -39,6 +39,7 @@ import {
   type RegionCoords,
   type RegionSnapshot,
   type Result,
+  type TeamView,
   U32_MAX,
   type Unlocks,
   type Welcome,
@@ -77,7 +78,7 @@ export type AnswerCode = ReasonCode | ClientCode;
 // Hello; request() adds the id
 type ClientRequest = Exclude<
   ControlMessage,
-  Hello | Notice | Result | WorldList | MapMarkers | Unlocks
+  Hello | Notice | Result | WorldList | MapMarkers | Unlocks | TeamView
 >;
 type WithoutRequestId<T> = T extends unknown ? Omit<T, "requestId"> : never;
 export type RequestMessage = WithoutRequestId<ClientRequest>;

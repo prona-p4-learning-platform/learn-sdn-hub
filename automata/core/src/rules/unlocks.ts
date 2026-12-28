@@ -17,6 +17,15 @@ export function teamTier(phasesCompleted = 0): number {
   return OPEN_TIER + phasesCompleted;
 }
 
+// how many phases count towards the tier: those up to the first missing
+// one. A player who leaves a team may bring a later phase than their solo
+// team's next one (#81); it counts once the phases before it are complete.
+export function completedInOrder(phases: readonly number[]): number {
+  let count = 0;
+  while (phases.includes(count + 1)) count++;
+  return count;
+}
+
 // what a team has unlocked: its tier and the items it obtained, by
 // catalogue id (ids a later catalogue knows may be among them)
 export interface TeamUnlocks {

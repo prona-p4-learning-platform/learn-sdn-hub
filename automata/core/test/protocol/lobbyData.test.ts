@@ -52,6 +52,7 @@ const members: MembersData = {
       role: "admin",
       since: 1_764_669_600_002,
       banned: true,
+      cleared: true,
       displayName: "Bob",
     },
   ],
@@ -90,6 +91,7 @@ describe("lobby result data", () => {
       { ...members, total: -1 },
       { members: [{ ...members.members[0], role: "king" }], total: 1 },
       { members: [{ ...members.members[0], banned: false }], total: 1 },
+      { members: [{ ...members.members[2], cleared: false }], total: 1 },
       { members: [{ ...members.members[0], displayName: "" }], total: 1 },
       {
         members: Array.from(

@@ -2,12 +2,14 @@ import {
   type InventoryOp,
   type Message,
   Tag,
+  type TeamOp,
   createTerrain,
   decodeMessage,
   encodeMessage,
 } from "@learn-sdn-hub/automata-core";
 
 import { MemoryStore } from "../../../src/store/MemoryStore";
+import type { BanRecord } from "../../../src/store/Store";
 import type { PlayerRecord } from "../../../src/store/players";
 import type { FromWorker } from "../../../src/worker/messages";
 import { WorldWorker } from "../../../src/worker/worldWorker";
@@ -324,6 +326,40 @@ describe("world worker", () => {
       expect(messages(1)).toContainEqual(
         expect.objectContaining({ type: "Unlocks", tier: 1 }),
       );
+    });
+
+    it("hands Team to the runtime, and a ban to the running world (Task 7)", async () => {
+      const store = new MemoryStore();
+      await loaded(store);
+      await joined(1, alice);
+      await joined(2, teacher);
+      const views = (sessionId: number) =>
+        messages(sessionId).filter((m) => m.type === "TeamView");
+      const [mine] = views(1);
+      const [theirs] = views(2);
+      const team = (sessionId: number, requestId: number, op: TeamOp) =>
+        send(sessionId, encodeMessage({ type: "Team", requestId, ...op }));
+      team(1, 5, { op: "invite", playerId: theirs.members[0].playerId ?? 0 });
+      team(2, 6, { op: "accept", teamId: mine.teamId, confirm: true });
+      expect(views(1).at(-1)?.members).toHaveLength(2);
+
+      const bans: BanRecord[] = [
+        {
+          userId: "t",
+          memberId: "m-t",
+          role: "player",
+          bannedAt: new Date(Date.now() + 1000),
+        },
+      ];
+      worker.handle({
+        op: "update",
+        worldId: "w1",
+        updateId: 1,
+        changes: { bans },
+      });
+      await waitFor(() => posted.some((p) => p.op === "updated"));
+      expect(views(1).at(-1)?.members).toHaveLength(1);
+      expect((await store.getWorld("w1"))?.bans).toEqual(bans);
     });
 
     it("reports an inventory request for a slot that does not exist as malformed", async () => {

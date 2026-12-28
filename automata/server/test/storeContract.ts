@@ -373,6 +373,33 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
       expect(byId(await store.teamsOfWorld("w1"))).toEqual([renamed, bob]);
     });
 
+    it("keeps a shared team's members, their names and roles (Task 7)", async () => {
+      const team: TeamRecord = {
+        ...soloTeam("w1", 1, "alice"),
+        solo: false,
+        members: [
+          { userId: "alice", role: "owner", joinedAt: CREATED_AT, name: "Zoë" },
+          { userId: "bob", role: "admin", joinedAt: CREATED_AT, name: "Bob" },
+        ],
+      };
+      await store.putTeam(team);
+      expect(await store.teamsOfWorld("w1")).toEqual([team]);
+      const disbanded = { ...team, members: [] };
+      await store.putTeam(disbanded);
+      expect(await store.teamsOfWorld("w1")).toEqual([disbanded]);
+    });
+
+    it("keeps completed phases with their times (#81)", async () => {
+      const progress = {
+        worldId: "w1",
+        teamId: 1,
+        obtained: [],
+        phases: [{ phase: 1, completedAt: CREATED_AT }],
+      };
+      await store.putTeamProgress(progress);
+      expect(await store.progressOfWorld("w1")).toEqual([progress]);
+    });
+
     it("keeps each team's obtained items, and replaces them", async () => {
       const progress = {
         worldId: "w1",

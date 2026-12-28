@@ -131,6 +131,20 @@ const reasons: ReasonTexts = {
     "This container is private. Removing it destroys what is in it.",
   "reason.plant.ground": "Saplings need natural ground above water.",
   "reason.plant.grown": "This tree has grown. Fell it with an axe.",
+  "reason.team.notFound": "This player is no longer here.",
+  "reason.team.member": "This player is already in your team.",
+  "reason.team.inTeam":
+    "This player is in another team. They have to leave it before they can join yours.",
+  "reason.team.full": "This team is full.",
+  "reason.team.noInvite": "This invitation is no longer valid.",
+  "reason.team.confirm": "Check first what stays behind.",
+  "reason.team.solo": "This is your solo team. You cannot leave it.",
+  "reason.team.notAdmin": "Only an admin of the team can take it over.",
+  "reason.team.joined": "A player joined your team.",
+  "reason.team.left": "A player is no longer in your team.",
+  "reason.team.owner": "Your team has a new owner.",
+  "reason.team.removed": "You were removed from your team.",
+  "reason.team.disbanded": "Your team was disbanded.",
 };
 
 // the catalogue's items (#173), the tier 0-1 subset of Stage 3

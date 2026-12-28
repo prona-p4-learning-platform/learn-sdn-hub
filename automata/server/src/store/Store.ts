@@ -70,7 +70,15 @@ export interface WorldRecord {
   members: MemberRecord[];
   invites: InviteRecord[];
   bans: BanRecord[];
+  cleared?: ClearedRecord[]; // one per user; missing before Stage 3 Task 7
   deletedAt: Date | null; // set while the world waits for its purge (#44)
+}
+
+// what a banned user built for their solo team up to this time is removed
+// (#82, #245): by the world's worker, at once or when the world next loads
+export interface ClearedRecord {
+  userId: string;
+  at: Date;
 }
 
 export type WorldChanges = Partial<
@@ -95,10 +103,14 @@ export interface TeamMemberRecord {
   userId: string; // platform user id (#179)
   role: TeamRole;
   joinedAt: Date;
+  // the display name of their last visit, for the other members (#108);
+  // missing in records from before Task 7
+  name?: string;
 }
 
-// a team of a world (#27, #29, automata_teams); Stage 3 Task 1 creates
-// solo teams, Task 7 the rest
+// a team of a world (#27, #29, automata_teams). A solo team's one member is
+// its player, also while they are in a shared team (Stage 3 Task 7), which
+// is the one that counts then; a disbanded team's record has no members.
 export interface TeamRecord {
   worldId: string;
   teamId: number; // u32, per world
@@ -107,13 +119,22 @@ export interface TeamRecord {
   members: TeamMemberRecord[];
 }
 
+// an engine phase a team completed (#63), and when: who leaves takes along
+// what was completed while they were a member (#81)
+export interface StoredPhase {
+  phase: number;
+  completedAt: Date;
+}
+
 // what a team has achieved (automata_team_progress): the items its members
-// obtained (#74), by catalogue id; later stages add completed phases (#81),
-// partial deliveries (#68) and ruin state (#90)
+// obtained (#74), by catalogue id, and its completed phases, which Stage 4
+// writes first; later stages add partial deliveries (#68) and ruin state
+// (#90)
 export interface TeamProgressRecord {
   worldId: string;
   teamId: number;
   obtained: string[];
+  phases?: StoredPhase[]; // missing without any
 }
 
 // a placed entity (automata_entities, #36, #167; Stage 3 Task 2), a ground

@@ -1083,6 +1083,65 @@ describe("members (#46, #82, #108, #177, #185)", () => {
     });
   });
 
+  describe("RemoveBuildings (#82)", () => {
+    const clear = (who: Caller, memberId = "m-player"): Promise<ReasonCode> =>
+      code(who, { type: "RemoveBuildings", worldId: "w1", memberId });
+    const banned = (memberId = "m-player", who = owner) =>
+      code(who, { type: "Ban", worldId: "w1", memberId });
+
+    it("records the banned user and the time for the world's worker", async () => {
+      await banned();
+      now = new Date(START.getTime() + 60_000);
+      loaded.add("w1");
+      writes = [];
+      expect(await clear(admin)).toBe("ok");
+      expect(writes).toEqual(["worker w1"]);
+      expect((await world()).cleared).toEqual([{ userId: "player", at: now }]);
+
+      const entry = (await members(owner)).members.find(
+        (m) => m.memberId === "m-player",
+      );
+      expect(entry).toMatchObject({ banned: true, cleared: true });
+    });
+
+    it("keeps one entry per user, and starts over with a new ban", async () => {
+      await store.updateWorld("w1", {
+        cleared: [
+          { userId: "player", at: new Date(START.getTime() - DAY) },
+          { userId: "outsider", at: START },
+        ],
+      });
+      await banned();
+      const entry = async () =>
+        (await members(owner)).members.find((m) => m.memberId === "m-player");
+      expect(await entry()).not.toHaveProperty("cleared");
+      expect(await clear(owner)).toBe("ok");
+      expect((await world()).cleared).toEqual([
+        { userId: "outsider", at: START },
+        { userId: "player", at: START },
+      ]);
+    });
+
+    it("needs a ban, and the rank that could lift it (#185)", async () => {
+      expect(await clear(owner)).toBe("member.notFound"); // not banned
+      await banned("m-admin");
+      expect(await clear(admin2, "m-admin")).toBe("permission.denied");
+      expect(await clear(player, "m-admin")).toBe("permission.denied");
+      expect(await clear(outsider, "m-admin")).toBe("permission.denied");
+      expect(await clear(owner, "m-admin")).toBe("ok");
+      await banned("m-owner", root);
+      expect(await clear(admin2, "m-owner")).toBe("permission.denied");
+      expect(await clear(root, "m-owner")).toBe("ok");
+    });
+
+    it("refuses on a deleted world", async () => {
+      await banned();
+      await store.updateWorld("w1", { deletedAt: START });
+      expect(await clear(owner)).toBe("world.deleted");
+      expect((await world()).cleared).toBeUndefined();
+    });
+  });
+
   describe("QuitWorld (#186)", () => {
     it("lets a member leave the world for good", async () => {
       sessions.worldOf.set(1, "w1");
