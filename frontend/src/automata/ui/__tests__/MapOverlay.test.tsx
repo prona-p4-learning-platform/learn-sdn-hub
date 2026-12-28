@@ -65,6 +65,27 @@ describe("MapOverlay (Task 7a)", () => {
     expect(screen.getByText("10, -20")).toBeTruthy();
   });
 
+  it("lists the player's death crates until they are empty (#146)", () => {
+    const { state } = renderMap();
+    const name = t("building.deathCrate");
+    expect(screen.queryByText(name)).toBeNull();
+    act(() =>
+      state.receive({
+        type: "MapMarkers",
+        markers: [],
+        crates: [{ entityId: 4, x: 256 * 30, z: 256 * -8 }],
+      }),
+    );
+    expect(screen.getByText(name)).toBeTruthy();
+    expect(screen.getByText("30, -8")).toBeTruthy();
+    // only taking the items removes it
+    expect(
+      screen.queryByRole("button", { name: t("world.map.removeMarker") }),
+    ).toBeNull();
+    act(() => state.receive({ type: "MapMarkers", markers: [] }));
+    expect(screen.queryByText(name)).toBeNull();
+  });
+
   it("adds a marker where the map is clicked", async () => {
     const { onAddMarker } = renderMap();
     clickMap();

@@ -4,10 +4,11 @@
 // or a request was refused, for a moment.
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Box, LinearProgress, Typography } from "@mui/material";
+import { Box, Typography } from "@mui/material";
 
 import { codeText } from "../i18n/t";
 import { REFUSAL_SHOWN_MS, type GatherState } from "../world/gathering";
+import StepBar from "./StepBar";
 
 const REFRESH_MS = 50;
 
@@ -40,19 +41,7 @@ export default function GatherProgress({
   if (fraction === null && refusal === null) return null;
   return (
     <Box sx={{ width: 220, textAlign: "center" }}>
-      {fraction !== null && (
-        <LinearProgress
-          variant="determinate"
-          value={Math.round(fraction * 100)}
-          // no easing: MUI's 0.4 s transition kept the bar a fifth of a 2 s
-          // step behind, so it never filled before the next item reset it
-          sx={{
-            height: 8,
-            borderRadius: 1,
-            "& .MuiLinearProgress-bar": { transition: "none" },
-          }}
-        />
-      )}
+      {fraction !== null && <StepBar fraction={fraction} />}
       {fraction === null && refusal !== null && (
         <Typography
           role="alert"

@@ -23,6 +23,7 @@ import { useSettings } from "../automata/settings/useSettings";
 import type { ContainerState } from "../automata/world/container";
 import type { EntityState } from "../automata/world/entities";
 import type { GatherState } from "../automata/world/gathering";
+import type { HealthState } from "../automata/world/health";
 import type { InventoryState } from "../automata/world/inventory";
 import type { MapState } from "../automata/world/mapState";
 import type { TeamState } from "../automata/world/team";
@@ -58,7 +59,8 @@ function Game(): JSX.Element {
     session.unlocks !== null &&
     session.gathering !== null &&
     session.container !== null &&
-    session.team !== null;
+    session.team !== null &&
+    session.health !== null;
 
   return (
     <Box
@@ -81,6 +83,7 @@ function Game(): JSX.Element {
           gathering={session.gathering as GatherState}
           container={session.container as ContainerState}
           team={session.team as TeamState}
+          health={session.health as HealthState}
           isPlatformAdmin={isPlatformAdmin}
           settings={settings.synced}
           device={settings.device}

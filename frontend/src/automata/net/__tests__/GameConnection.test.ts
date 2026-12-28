@@ -352,7 +352,7 @@ describe("GameConnection in-world frames", () => {
     ]);
   });
 
-  it("passes gathering, unlocks, harvested objects, containers and teams on only inside a world (Tasks 3, 6 and 7)", () => {
+  it("passes gathering, unlocks, harvested objects, containers, teams and health on only inside a world (Tasks 3 and 6 to 8)", () => {
     const game = connection();
     const seen: string[] = [];
     game.onWorldMessage((message) => seen.push(message.type));
@@ -393,6 +393,14 @@ describe("GameConnection in-world frames", () => {
         invites: [],
         notes: [],
       },
+      {
+        type: "Health",
+        health: 60,
+        zone: null,
+        suit: "none",
+        cause: "fall",
+        dead: null,
+      },
     ];
     for (const message of messages) socket.receive(message);
     void game.request({ type: "EnterWorld", worldId: "w1" });
@@ -405,6 +413,7 @@ describe("GameConnection in-world frames", () => {
       "ObjectHarvested",
       "ContainerView",
       "TeamView",
+      "Health",
     ]);
   });
 

@@ -23,9 +23,9 @@ only this name, never your username.
 ## Worlds and roles
 
 The **owner** of a world changes its settings (name, public or private, maximum
-players, building limits), appoints world admins, can hand the world over to a
-world admin, and can delete the world. A deleted world is kept for a grace
-period (7 days by default), during which its owner can restore it.
+players, building limits, items on death), appoints world admins, can hand the
+world over to a world admin, and can delete the world. A deleted world is kept
+for a grace period (7 days by default), during which its owner can restore it.
 
 **World admins** create and revoke invite codes and can kick or ban players. A
 kicked player can come back with a valid invite code; a banned player cannot,
@@ -85,6 +85,7 @@ The game says what stays behind before you join or leave.
 | Open a chest, empty a pile or crate    | E                        |
 | Drop the stack in hand                 | G                        |
 | Plant the sapling in hand              | right click              |
+| Use the salve in hand                  | right click              |
 | Release the mouse, show the world menu | Esc                      |
 
 These are the default keys; the settings change them (see below). Inside a
@@ -158,15 +159,37 @@ be dropped.
 nobody is in the world. X digs a sapling up again; the grown tree is felled with
 an axe, by your team or the world's owner only.
 
+## Health
+
+You have 100 health points (HP); the bar above the hotbar shows them.
+
+- **Falls** of up to 5 m are harmless. Beyond that, each metre costs 10 HP, so a
+  fall of 15 m kills you at full health. Water at least 0.5 m deep breaks a
+  fall.
+- **Hazard zones**, hot caves deep under the desert and cold ones deep under the
+  tundra, cost 5 HP a second. A warning at the top of the screen tells you when
+  you are in one. Later in the game, a heat suit or a cold suit protects you.
+- **Healing.** After 10 seconds without damage your health slowly comes back. A
+  salve, made from resin at the workbench, heals 40 HP: take it in hand and
+  right-click once. It works after a second, and you can keep walking. If you
+  take something else in hand before that, it stops and the salve is not used
+  up.
+
+If you die, you are back at the spawn after 5 seconds, with full health. Your
+hotbar and your suit stay with you; everything else is in a **death crate**
+where you died. Your map marks it, and E on the crate takes the items back. Your
+team and the world's owner can empty it too. The owner of a world can change
+this in the world settings, so that players keep everything.
+
 ## Map
 
 The map (M, or **Map** in the world menu) shows the area you have explored:
 everything within about 160 m of where you have been. Drag to move it and scroll
 to zoom. Click on the map to place a marker with an optional label; the list
 next to the map removes markers. Each player has up to 100 markers per world,
-and only they see them. The minimap shows the area around you, in the top
-right corner unless the settings put it in another one; the world menu or the
-settings hide or show it.
+and only they see them. It also marks your death crates until they are empty.
+The minimap shows the area around you, in the top right corner unless the
+settings put it in another one; the world menu or the settings hide or show it.
 
 ## Settings
 

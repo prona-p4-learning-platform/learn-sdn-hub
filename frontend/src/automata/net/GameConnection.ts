@@ -23,6 +23,7 @@ import {
   type EntityUpdated,
   type ExploredTiles,
   type GatherProgress,
+  type Health,
   type Hello,
   type InventoryView,
   type MapMarkers,
@@ -107,7 +108,8 @@ export type WorldMessage =
   | GatherProgress
   | ObjectHarvested
   | ContainerView
-  | TeamView;
+  | TeamView
+  | Health;
 
 export type ConnectionState =
   | { status: "connecting" }
@@ -438,6 +440,7 @@ export class GameConnection {
       case "ObjectHarvested":
       case "ContainerView":
       case "TeamView":
+      case "Health":
         if (this.phaseValue === "world") this.worldListeners.emit(message);
         return;
       default:

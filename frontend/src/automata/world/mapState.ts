@@ -1,5 +1,6 @@
 // What the map and the minimap show (Stage 2 Task 7a): the player's explored
-// area, their markers and where they stand. The server sends the explored
+// area, their markers and death crates (Stage 3 Task 8, #146), and where
+// they stand. The server sends the explored
 // area (ExploredTiles) and the markers (MapMarkers) after Welcome; between
 // those, the client reveals around its predicted pose with core's rule, so
 // the map grows without waiting. The world view's frame loop writes the
@@ -9,6 +10,7 @@ import {
   CELL_METRES,
   ExploredArea,
   type ExploredTiles,
+  type MapCrate,
   type MapMarker,
   type MapMarkers,
 } from "@learn-sdn-hub/automata-core";
@@ -26,6 +28,7 @@ export interface MapPose {
 export class MapState {
   readonly explored = new ExploredArea();
   markers: readonly MapMarker[] = [];
+  crates: readonly MapCrate[] = []; // the player's own, not empty yet
   readonly pose: MapPose;
   // grows with every change of the explored area, for cached fog
   exploredVersion = 0;
@@ -42,6 +45,7 @@ export class MapState {
   receive(message: ExploredTiles | MapMarkers): void {
     if (message.type === "MapMarkers") {
       this.markers = message.markers;
+      this.crates = message.crates ?? [];
       this.emit();
       return;
     }
@@ -64,7 +68,7 @@ export class MapState {
     }
   }
 
-  // for React: called when the markers change
+  // for React: called when the markers or crates change
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);

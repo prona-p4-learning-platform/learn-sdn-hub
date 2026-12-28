@@ -5,7 +5,8 @@
 // and, for the own team's, the remove key, which takes a metre of a belt or
 // the whole stretch when held (Task 5); a dismantle crate shows E. A chest
 // says whether it is private or public, a ground pile what lies in it, and
-// a planted sapling becomes a tree to fell (Task 6).
+// a planted sapling becomes a tree to fell (Task 6). The player's own death
+// crate opens to them in any team (Task 8, #248).
 
 import { useSyncExternalStore } from "react";
 import { Typography } from "@mui/material";
@@ -27,6 +28,7 @@ import { buildingName, codeText, itemName, t } from "../i18n/t";
 import type { AimTarget, Interaction } from "../input/interaction";
 import { pileItems } from "../world/container";
 import type { InventoryState } from "../world/inventory";
+import type { MapState } from "../world/mapState";
 import type { UnlockState } from "../world/unlocks";
 import { useInventory } from "./useInventory";
 
@@ -61,6 +63,7 @@ function hintFor(
   held: ItemId | null,
   tier: number,
   teamId: number,
+  ownCrate: boolean, // the aim is the player's own death crate
   interactKey: string,
   removeKey: string,
 ): Hint | null {
@@ -113,6 +116,12 @@ function hintFor(
       const container = containerType(entity.kind);
       const access = containerAccess(entity);
       const own = entity.teamId === teamId;
+      if (ownCrate) {
+        return {
+          name: t("world.aim.ownDeathCrate"),
+          action: t("world.aim.take", { key: interactKey }),
+        };
+      }
       if (!own && access !== "public") {
         // only the server knows whose private chest it is; its owner still
         // empties it after leaving the team (#93)
@@ -156,6 +165,7 @@ interface AimHintProps {
   inventory: InventoryState;
   unlocks: UnlockState;
   teamId: number;
+  map: MapState; // knows the player's own death crates
   interactKey: string; // the bound keys' names
   removeKey: string;
 }
@@ -165,6 +175,7 @@ export default function AimHint({
   inventory,
   unlocks,
   teamId,
+  map,
   interactKey,
   removeKey,
 }: AimHintProps): JSX.Element | null {
@@ -177,6 +188,10 @@ export default function AimHint({
     () => unlocks.version,
   );
   useInventory(inventory);
+  const crates = useSyncExternalStore(
+    (listener) => map.subscribe(listener),
+    () => map.crates,
+  );
   const aim = interaction.aim;
   if (aim === null) return null;
   const held = inventory.stackAt(inventory.selected)?.item ?? null;
@@ -185,6 +200,8 @@ export default function AimHint({
     held,
     unlocks.unlocks.tier,
     teamId,
+    aim.kind === "entity" &&
+      crates.some(({ entityId }) => entityId === aim.entity.entityId),
     interactKey,
     removeKey,
   );

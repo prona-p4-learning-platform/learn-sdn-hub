@@ -1,7 +1,8 @@
 // The map (Stage 2 Task 7a), opened with M: the explored area around the
 // player, north up. Drag to move it, scroll to zoom; a click places a
 // marker with an optional label, and the list removes them. Each player
-// sees only their own markers, at most 100 per world. The world view opens
+// sees only their own markers, at most 100 per world, and their own death
+// crates, listed until they are empty (Stage 3 Task 8, #146). The world view opens
 // and closes it (M, Esc) and frees the mouse while it is open.
 
 import {
@@ -78,6 +79,7 @@ export default function MapOverlay({
     useCallback((listener: () => void) => state.subscribe(listener), [state]),
     () => state.markers,
   );
+  const { crates } = state; // these change with the markers
 
   // the view follows the player until the map is dragged
   const viewRef = useRef({
@@ -309,6 +311,14 @@ export default function MapOverlay({
           })}
         </Typography>
         <List dense disablePadding>
+          {crates.map((crate) => (
+            <ListItem key={`crate-${crate.entityId}`} disableGutters>
+              <ListItemText
+                primary={t("building.deathCrate")}
+                secondary={`${Math.floor(crate.x / UNITS)}, ${Math.floor(crate.z / UNITS)}`}
+              />
+            </ListItem>
+          ))}
           {markers.map((marker) => (
             <ListItem
               key={marker.id}

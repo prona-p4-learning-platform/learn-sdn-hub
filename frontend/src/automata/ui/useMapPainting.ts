@@ -5,6 +5,7 @@
 
 import { type RefObject, useEffect } from "react";
 
+import { t } from "../i18n/t";
 import {
   type MapContent,
   MapPainter,
@@ -22,6 +23,8 @@ export function mapContent(
     explored: state.explored,
     exploredVersion: state.exploredVersion,
     markers: state.markers,
+    crates: state.crates,
+    crateLabel: t("building.deathCrate"),
     pose: state.pose,
   };
 }

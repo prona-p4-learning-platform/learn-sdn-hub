@@ -1,12 +1,14 @@
 // Drawing the map and the minimap on a 2D canvas (Stage 2 Task 7a): the
 // terrain tiles from the terrain workers, the fog over every cell the
-// player has not explored, their markers and an arrow where they stand.
+// player has not explored, their markers and death crates, and an arrow
+// where they stand.
 // North is up. The map overlay and the minimap share this; only their
 // view (centre and zoom) differs.
 
 import {
   CELL_METRES,
   type ExploredArea,
+  type MapCrate,
   type MapMarker,
   TILE_CELLS,
 } from "@learn-sdn-hub/automata-core";
@@ -113,6 +115,8 @@ export interface MapContent {
   explored: ExploredArea;
   exploredVersion: number;
   markers: readonly MapMarker[];
+  crates: readonly MapCrate[];
+  crateLabel: string;
   pose: MapPose;
 }
 
@@ -120,6 +124,8 @@ const UNEXPLORED = "#20252b";
 const BACKGROUND = "#30363d"; // explored, while its tile loads
 const PLAYER = "#ffffff";
 const MARKER = "#e0453a";
+const DEATH_CRATE = "#f2a33a";
+const CRATE_HALF = 6; // pixels
 const UNITS = 256; // marker positions are 1/256 m
 
 // world metres to canvas pixels
@@ -276,12 +282,41 @@ export class MapPainter {
       }
     }
 
-    // markers
     ctx.font = "12px sans-serif";
     ctx.textAlign = "center";
+    const label = (text: string, sx: number, sy: number) => {
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.7)";
+      ctx.strokeText(text, sx, sy);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(text, sx, sy);
+    };
+    const visible = (sx: number, sy: number) =>
+      sx >= -50 && sy >= -50 && sx <= width + 50 && sy <= height + 50;
+
+    // death crates: a crossed square, where markers are round (#146)
+    for (const crate of content.crates) {
+      const { sx, sy } = toScreen(view, crate.x / UNITS, crate.z / UNITS);
+      if (!visible(sx, sy)) continue;
+      const [x0, y0, size] = [sx - CRATE_HALF, sy - CRATE_HALF, 2 * CRATE_HALF];
+      ctx.fillStyle = DEATH_CRATE;
+      ctx.fillRect(x0, y0, size, size);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#000000";
+      ctx.beginPath();
+      ctx.rect(x0, y0, size, size);
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x0 + size, y0 + size);
+      ctx.moveTo(x0 + size, y0);
+      ctx.lineTo(x0, y0 + size);
+      ctx.stroke();
+      label(content.crateLabel, sx, sy - CRATE_HALF - 4);
+    }
+
+    // markers
     for (const marker of content.markers) {
       const { sx, sy } = toScreen(view, marker.x / UNITS, marker.z / UNITS);
-      if (sx < -50 || sy < -50 || sx > width + 50 || sy > height + 50) continue;
+      if (!visible(sx, sy)) continue;
       ctx.beginPath();
       ctx.arc(sx, sy, 5, 0, 2 * Math.PI);
       ctx.fillStyle = MARKER;
@@ -289,13 +324,7 @@ export class MapPainter {
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = "#ffffff";
       ctx.stroke();
-      if (marker.label !== "") {
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = "rgba(0, 0, 0, 0.7)";
-        ctx.strokeText(marker.label, sx, sy - 9);
-        ctx.fillStyle = "#ffffff";
-        ctx.fillText(marker.label, sx, sy - 9);
-      }
+      if (marker.label !== "") label(marker.label, sx, sy - 9);
     }
 
     // the player: an arrow pointing where they look

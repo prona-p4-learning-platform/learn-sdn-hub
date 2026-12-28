@@ -5,8 +5,9 @@
 // with an arrow per metre in the direction of flow; each length, rise and
 // cut has its own model. Every port has a collar (#218) until the shared
 // models (Task 11), so one sees where belts go in and out. A ground pile
-// (Task 6) is a cube per kind of item it shows, in the item's colour, and a
-// planted sapling the generated trees' model, small until it has grown.
+// (Task 6) is a cube per kind of item it shows, in the item's colour, a
+// death crate (Task 8) a dark box that lies on the ground, and a planted
+// sapling the generated trees' model, small until it has grown.
 // Vertices are laid out as placeholders.ts does, so the entity layer draws
 // them with the objects' shader.
 
@@ -23,6 +24,7 @@ import {
   entityBoxes,
   entityOrigin,
   faceNormal,
+  isDeathCrate,
   isGrownTree,
   isPile,
   isPlanted,
@@ -48,6 +50,7 @@ const GROUPS: { from: BuildingId; colour: Vec3 }[] = [
 const WORKBENCH: Vec3 = [0.6, 0.44, 0.28];
 const LANTERN: Vec3 = [0.98, 0.9, 0.55];
 const CRATE: Vec3 = [0.75, 0.45, 0.2]; // the dismantle crate (Task 4)
+const DEATH_CRATE: Vec3 = [0.36, 0.2, 0.26];
 const BELT: Vec3 = [0.24, 0.25, 0.28];
 const ARROW: Vec3 = [0.9, 0.78, 0.28];
 const FRONT: Vec3 = [0.12, 0.12, 0.14];
@@ -105,12 +108,14 @@ const WITHOUT_FRONT: readonly BuildingId[] = [
   "lantern",
   "woodenSupport",
   "dismantleCrate",
+  "deathCrate",
 ];
 
 export function entityColour(kind: BuildingId): Vec3 {
   if (kind === "workbench") return WORKBENCH;
   if (kind === "lantern") return LANTERN;
   if (kind === "dismantleCrate") return CRATE;
+  if (isDeathCrate({ kind })) return DEATH_CRATE;
   if (isRunKind(kind)) return BELT;
   const index = BUILDING_IDS.indexOf(kind);
   let colour = GROUPS[0].colour;
@@ -139,7 +144,9 @@ function modelBoxes(
   height: number,
   config: EntityConfig,
 ): ModelBox[] {
-  const boxes = entityBoxes({ kind, height, config });
+  // a death crate's rise moves its instance, not the model
+  const own = isDeathCrate({ kind }) ? {} : config;
+  const boxes = entityBoxes({ kind, height, config: own });
   if (!BUILDING_SHAPES[kind].carriesRun) return boxes;
   return boxes.map(({ min, max }) => ({
     min: [min[0], min[1] - FOOT, min[2]],
@@ -308,7 +315,8 @@ function partsOf(entity: Entity): Part[] {
     ];
   }
   const yaw = (entity.rotation * Math.PI) / 2;
-  return [{ offset: [0, 0, 0], yaw, colour: [1, 1, 1], scale: 1 }];
+  const up = isDeathCrate(entity) ? rise : 0;
+  return [{ offset: [0, up, 0], yaw, colour: [1, 1, 1], scale: 1 }];
 }
 
 // the instances to draw, per model: the model's origin relative to the

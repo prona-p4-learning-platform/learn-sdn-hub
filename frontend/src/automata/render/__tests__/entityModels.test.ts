@@ -95,6 +95,20 @@ describe("entity instances", () => {
     expect(data([])).toHaveLength(ENTITY_INSTANCE_FLOATS); // never nothing
   });
 
+  it("draws death crates on the ground, wherever each lies (Task 8)", () => {
+    const crate = (entityId: number, x: number, rise: number): Entity => ({
+      ...entity(entityId, "deathCrate", x, 0, 1),
+      config: { rise },
+    });
+    const groups = entityInstances([crate(1, 0, 64), crate(2, 4, 192)], 0, 0);
+    expect(groups.size).toBe(1); // one model
+    const { data, config } = groups.get("deathCrate") ?? { data: [] };
+    expect([data[1], data[1 + ENTITY_INSTANCE_FLOATS]]).toEqual([4.25, 4.75]);
+    const model = entityModel("deathCrate", 1, config);
+    const heights = model.filter((_, i) => i % PLACEHOLDER_FLOATS === 1);
+    expect(Math.min(...heights)).toBe(0);
+  });
+
   it("draws a planted sapling small and its tree full size (Task 6)", () => {
     const scale = (config: Entity["config"]) =>
       entityInstances(

@@ -181,13 +181,13 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 - Modify: `automata/server/src/world/MovementCheck.ts` (the fall height it already measures), `automata/server/src/world/WorldRuntime.ts` (health per tick, the death crate or keep everything per world setting, #146), `automata/core/src/protocol/*` (`Player` 0x3B: `op` useItem; no respawn, #246; the server's `Health` binary 0x4F).
 - Create: `frontend/src/automata/ui/{HealthBar.tsx,DeathScreen.tsx,HazardWarning.tsx}`; right mouse button uses the selected item (#144); the death crate marked on the map (#146); hurt and heal sound hooks without sounds yet (#147).
 
-- [ ] **Step 1:** Failing core tests: fall damage at 5, 6 and 20 m and into water; zone damage with and without a suit, and with a suit from a locked tier (#141); regeneration timing; salve.
-- [ ] **Step 2:** Failing server tests: a fall kills; the death crate holds the 32 non-hotbar slots and the suit and hotbar stay (#146); keep everything keeps all; respawn after 5 s at the spawn; health survives leave and re-entry.
-- [ ] **Step 3:** Failing frontend tests: the health bar follows `Health`; the death screen counts down; the hazard warning shows in a zone.
-- [ ] **Step 4:** Implement.
-- [ ] **Step 5:** Browser check: jump from a cliff, die, respawn and recover the death crate from the map marker; heal with a salve.
-- [ ] **Step 6:** Record the health details in the decision log.
-- [ ] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): health, death and respawn`
+- [x] **Step 1:** Failing core tests: fall damage at 5, 6 and 20 m and into water; zone damage with and without a suit, and with a suit from a locked tier (#141); regeneration timing; salve.
+- [x] **Step 2:** Failing server tests: a fall kills; the death crate holds the 32 non-hotbar slots and the suit and hotbar stay (#146); keep everything keeps all; respawn after 5 s at the spawn; health survives leave and re-entry.
+- [x] **Step 3:** Failing frontend tests: the health bar follows `Health`; the death screen counts down; the hazard warning shows in a zone.
+- [x] **Step 4:** Implement.
+- [x] **Step 5:** Browser check: jump from a cliff, die, respawn and recover the death crate from the map marker; heal with a salve. *(2026-12-28, Task 8 part 2 entry: done, from stairs instead of a cliff, and with a hazard zone.)*
+- [x] **Step 6:** Record the health details in the decision log.
+- [x] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): health, death and respawn` *(two commits, as for Tasks 4 to 7: core and server, then the browser part)*
 
 ### Task 9: Chat, pings and going to a player
 

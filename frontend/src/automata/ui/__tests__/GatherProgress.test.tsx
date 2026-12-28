@@ -11,6 +11,7 @@ import { codeText, t } from "../../i18n/t";
 import { type AimTarget, Interaction } from "../../input/interaction";
 import { GatherState } from "../../world/gathering";
 import { InventoryState } from "../../world/inventory";
+import { MapState } from "../../world/mapState";
 import { UnlockState } from "../../world/unlocks";
 import AimHint from "../AimHint";
 import GatherProgress from "../GatherProgress";
@@ -82,12 +83,22 @@ describe("AimHint", () => {
     distance: 2,
   };
 
-  function hint(held: "stoneAxe" | null, aim: AimTarget = tree) {
+  function hint(
+    held: "stoneAxe" | null,
+    aim: AimTarget = tree,
+    ownCrates: number[] = [],
+  ) {
     const interaction = new Interaction(
       () => Promise.resolve("ok"),
       () => {},
       () => {},
     );
+    const map = new MapState({ x: 0, z: 0, yaw: 0 });
+    map.receive({
+      type: "MapMarkers",
+      markers: [],
+      crates: ownCrates.map((entityId) => ({ entityId, x: 0, z: 0 })),
+    });
     const inventory = new InventoryState();
     inventory.receive({
       type: "InventoryView",
@@ -100,6 +111,7 @@ describe("AimHint", () => {
         inventory={inventory}
         unlocks={new UnlockState()}
         teamId={1}
+        map={map}
         interactKey="E"
         removeKey="X"
       />,
@@ -171,6 +183,19 @@ describe("AimHint", () => {
   ])("says what to do with %s (Task 6)", (_, aim, action) => {
     hint("stoneAxe", aim);
     expect(screen.getByText(action)).toBeTruthy();
+  });
+
+  it("lets the player take from their own death crate in any team (#248)", () => {
+    // the entity helper's id, team 2's
+    hint(null, entity("deathCrate", { rise: 0 }, 2), [3]);
+    expect(screen.getByText(t("world.aim.ownDeathCrate"))).toBeTruthy();
+    expect(screen.getByText(t("world.aim.take", { key: "E" }))).toBeTruthy();
+  });
+
+  it("keeps other teams' death crates closed", () => {
+    hint(null, entity("deathCrate", { rise: 0 }, 2));
+    expect(screen.getByText(t("building.deathCrate"))).toBeTruthy();
+    expect(screen.getByText(t("world.aim.otherTeam"))).toBeTruthy();
   });
 
   it("names what lies in a pile", () => {

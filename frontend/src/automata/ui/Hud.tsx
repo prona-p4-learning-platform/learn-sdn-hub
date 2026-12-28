@@ -2,21 +2,26 @@
 // bottom centre (Stage 3 Task 1), and at the centre the crosshair with
 // what it points at and the gathering progress (Task 3), or in the build
 // mode the building chosen and why the ghost may not stand there (Task 4);
-// with a sapling in hand, whether the ground takes it (Task 6).
-// The health bar (Task 8) joins it.
+// with a sapling in hand, whether the ground takes it (Task 6), with a
+// healing item how to use it (Task 8). The health bar is above the hotbar.
 
 import { useSyncExternalStore } from "react";
 import { Box } from "@mui/material";
 
 import type { BuildMode } from "../build/BuildMode";
+import type { Healing } from "../input/healing";
 import type { Interaction } from "../input/interaction";
 import type { Planting } from "../input/planting";
 import type { GatherState } from "../world/gathering";
+import type { HealthState } from "../world/health";
 import type { InventoryState } from "../world/inventory";
+import type { MapState } from "../world/mapState";
 import type { UnlockState } from "../world/unlocks";
 import AimHint from "./AimHint";
 import BuildHint from "./BuildHint";
 import GatherProgress from "./GatherProgress";
+import HealHint from "./HealHint";
+import HealthBar from "./HealthBar";
 import Hotbar from "./Hotbar";
 import PlantHint from "./PlantHint";
 
@@ -27,6 +32,9 @@ interface HudProps {
   unlocks: UnlockState;
   build: BuildMode;
   planting: Planting;
+  healing: Healing;
+  health: HealthState;
+  map: MapState;
   teamId: number;
   // the bound keys' names
   interactKey: string;
@@ -41,6 +49,9 @@ export default function Hud({
   unlocks,
   build,
   planting,
+  healing,
+  health,
+  map,
   teamId,
   interactKey,
   rotateKey,
@@ -82,10 +93,12 @@ export default function Hud({
               inventory={inventory}
               unlocks={unlocks}
               teamId={teamId}
+              map={map}
               interactKey={interactKey}
               removeKey={removeKey}
             />
             <PlantHint planting={planting} interaction={interaction} />
+            <HealHint healing={healing} health={health} inventory={inventory} />
           </>
         ) : (
           <BuildHint build={build} rotateKey={rotateKey} />
@@ -98,8 +111,13 @@ export default function Hud({
           left: "50%",
           bottom: 12,
           transform: "translateX(-50%)",
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 1,
         }}
       >
+        <HealthBar health={health} />
         <Hotbar inventory={inventory} />
       </Box>
     </Box>

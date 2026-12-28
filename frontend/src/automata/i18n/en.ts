@@ -439,6 +439,24 @@ const ui = {
   "world.inventory.suit": "Suit",
   "world.inventory.empty": "empty",
   "world.inventory.close": "Close inventory",
+  "world.health.label": "Health",
+  "world.health.use": "Right mouse button: use it to heal {hp} HP",
+  "world.health.using": "Healing",
+  "world.death.title": "You died",
+  "world.death.fall": "You fell too far.",
+  "world.death.heat": "The heat down here was too much.",
+  "world.death.cold": "The cold down here was too much.",
+  "world.death.crate":
+    "Your hotbar and suit stay with you. Everything else is in a death crate where you died, marked on your map.",
+  "world.death.kept": "Your items stay with you.",
+  "world.death.respawn": "Back at the spawn in {seconds} s",
+  "world.hazard.heat":
+    "Dangerous heat: you lose 5 HP a second. Get out of here, or wear a heat suit.",
+  "world.hazard.cold":
+    "Dangerous cold: you lose 5 HP a second. Get out of here, or wear a cold suit.",
+  "world.hazard.locked":
+    "{suit}: only protects you once your team reaches tier {tier}. You lose 5 HP a second.",
+  "world.hazard.protected": "{suit}: you are safe in this hazard zone.",
   "world.aim.stone": "Loose stone",
   "world.aim.branch": "Branch",
   "world.aim.tree": "Tree",
@@ -458,6 +476,7 @@ const ui = {
   "world.aim.remove": "{key}: remove",
   "world.aim.cut": "{key}: remove 1 m · hold {key}: remove the whole stretch",
   "world.aim.take": "{key}: take the items",
+  "world.aim.ownDeathCrate": "Your death crate",
   "world.aim.open": "{key}: open",
   "world.aim.openPrivate": "{key}: open (private)",
   "world.aim.openPublic": "{key}: open (public)",

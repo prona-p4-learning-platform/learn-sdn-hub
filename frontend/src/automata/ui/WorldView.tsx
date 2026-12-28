@@ -27,6 +27,10 @@
 // sapling in hand, and removing someone's private chest asks first (#32).
 // Task 7 adds the player's team: its dialog in the world menu, and the
 // banner of an invitation with the team's news (TeamInvite.tsx, #244).
+// Task 8 adds health: the bar above the hotbar, the warning in a hazard
+// zone, the right button using a healing item in hand (input/healing.ts),
+// and the death screen, while which nothing but looking around works, until
+// the server puts the player back at the spawn (#246).
 // The renderer lives behind the canvas ref and is never created in tests
 // (jsdom has no WebGPU).
 
@@ -54,6 +58,7 @@ import {
   type Welcome,
   createTerrain,
   eyeOf,
+  healingOf,
   sameKey,
   teamPreview,
   workbenchInReach,
@@ -89,6 +94,7 @@ import {
   FirstPersonControls,
   type HotbarChange,
 } from "../input/FirstPersonControls";
+import { Healing } from "../input/healing";
 import { Interaction, aimAt } from "../input/interaction";
 import { Planting } from "../input/planting";
 import type { AnswerCode, GameConnection, Reply } from "../net/GameConnection";
@@ -104,6 +110,7 @@ import type { LobbyClient } from "../net/lobby";
 import type { ContainerState } from "../world/container";
 import type { EntityState } from "../world/entities";
 import type { GatherState } from "../world/gathering";
+import type { HealthState } from "../world/health";
 import type { InventoryState } from "../world/inventory";
 import type { MapState } from "../world/mapState";
 import type { TeamState } from "../world/team";
@@ -111,7 +118,9 @@ import type { UnlockState } from "../world/unlocks";
 import BuildMenu from "./BuildMenu";
 import ConfirmDialog from "./ConfirmDialog";
 import ContainerWindow from "./ContainerWindow";
+import DeathScreen from "./DeathScreen";
 import type { GiveHandler } from "./GiveDialog";
+import HazardWarning from "./HazardWarning";
 import Hud from "./Hud";
 import InventoryWindow from "./InventoryWindow";
 import MapOverlay from "./MapOverlay";
@@ -120,6 +129,7 @@ import { type DeviceSettings, keyName, qualityOf } from "../settings/settings";
 import NoWebGpu from "./NoWebGpu";
 import TeamInvite, { type TeamHandler } from "./TeamInvite";
 import type { MoveRequest } from "./useSlotMoves";
+import { useHealth } from "./useHealth";
 import { useTeam } from "./useTeam";
 import WorldMenu from "./WorldMenu";
 
@@ -240,6 +250,11 @@ interface WorldDebug {
   // Task 7: the player's team as last sent, and team requests
   team: () => unknown;
   teamOp: (op: TeamOp) => Promise<unknown>;
+  // Task 8: health as last sent, using the item in hand as the right button
+  // does, and the player's death crates
+  health: () => unknown;
+  useItem: () => Promise<unknown>;
+  deathCrates: () => unknown;
 }
 
 interface WorldViewProps {
@@ -254,6 +269,7 @@ interface WorldViewProps {
   gathering: GatherState; // fed by the session since Welcome
   container: ContainerState; // fed by the session since Welcome
   team: TeamState; // fed by the session since Welcome
+  health: HealthState; // fed by the session since Welcome
   isPlatformAdmin: boolean;
   settings: UserSettings;
   device: DeviceSettings;
@@ -283,6 +299,7 @@ export default function WorldView({
   gathering,
   container,
   team,
+  health,
   isPlatformAdmin,
   settings,
   device,
@@ -294,6 +311,7 @@ export default function WorldView({
 }: WorldViewProps): JSX.Element {
   const { worldId } = welcome;
   useTeam(team); // the player's team changes when they join or leave one
+  const dead = useHealth(health).dead !== null;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
   const [gpuError, setGpuError] = useState<GpuError | null>(null);
@@ -359,21 +377,23 @@ export default function WorldView({
   const [atWorkbench, setAtWorkbench] = useState(false);
 
   const openInventory = useCallback(() => {
+    if (health.dead) return;
     if (document.pointerLockElement) document.exitPointerLock();
     leaveContainer();
     setMapOpen(false);
     setBuildMenuOpen(false);
     setAtWorkbench(workbenchCheck.current?.() ?? false);
     setInventoryOpen(true);
-  }, [leaveContainer]);
+  }, [leaveContainer, health]);
 
   const openBuildMenu = useCallback(() => {
+    if (health.dead) return;
     if (document.pointerLockElement) document.exitPointerLock();
     leaveContainer();
     setMapOpen(false);
     setInventoryOpen(false);
     setBuildMenuOpen(true);
-  }, [leaveContainer]);
+  }, [leaveContainer, health]);
 
   // Container requests (Task 6); the server sends the next view
   const containerRequest = useCallback(
@@ -439,6 +459,17 @@ export default function WorldView({
       new Planting(
         async (op) =>
           codeOf(await connection.request({ type: "Build", ...op })),
+        (code) => gathering.refuse(code, performance.now()),
+      ),
+    [connection, gathering],
+  );
+
+  // with a healing item in hand the right button uses it (#247)
+  const healing = useMemo(
+    () =>
+      new Healing(
+        async () =>
+          codeOf(await connection.request({ type: "Player", op: "useItem" })),
         (code) => gathering.refuse(code, performance.now()),
       ),
     [connection, gathering],
@@ -550,6 +581,20 @@ export default function WorldView({
       leaveContainer();
     }
   }, [locked, leaveContainer]);
+
+  // death ends what the player was doing; a window that had the mouse gives
+  // it back, so they play on at the spawn
+  useEffect(() => {
+    if (!dead) return;
+    interaction.release();
+    interaction.removeCancel();
+    build.select(null);
+    setConfirmRemove(null);
+    if (!inventoryOpen && !buildMenuOpen) return;
+    setInventoryOpen(false);
+    setBuildMenuOpen(false);
+    controlsRef.current?.capture();
+  }, [dead, interaction, build, inventoryOpen, buildMenuOpen]);
 
   // the map key (M by default) opens and closes the map, the inventory key
   // (Tab) the inventory window, Esc closes either; the inventory key, the
@@ -776,6 +821,7 @@ export default function WorldView({
       // Rolled up, the wheel raises what the build mode places instead, if
       // that has a height (#237).
       const onHotbar = (change: HotbarChange) => {
+        if (health.dead) return;
         if ("step" in change && build.raise(change.step === 1 ? -1 : 1)) return;
         const before = inventory.selected;
         if ("slot" in change) inventory.select(change.slot);
@@ -787,8 +833,8 @@ export default function WorldView({
           slot: inventory.selected,
         });
       };
-      const saplingInHand = () =>
-        inventory.stackAt(inventory.selected)?.item === "sapling";
+      const inHand = () => inventory.stackAt(inventory.selected)?.item;
+      const saplingInHand = () => inHand() === "sapling";
       // G drops the whole stack in hand (#140)
       const dropSelected = () => {
         const slot = inventory.selected;
@@ -806,6 +852,9 @@ export default function WorldView({
         isPlatformAdmin,
         onHotbar,
         (action) => {
+          // a button or key coming up still counts
+          const ends = action === "release" || action === "removeCancel";
+          if (health.dead && !ends) return;
           if (action === "interact") interaction.interact();
           // buildings within the build reach, as the server allows (no
           // regions: entities only)
@@ -825,7 +874,11 @@ export default function WorldView({
           else if (action === "drop") dropSelected();
           else if (action === "cancel" && build.kind !== null) build.cancel();
           else if (action === "cancel") {
+            const item = inHand();
             if (saplingInHand()) planting.plant();
+            else if (item !== undefined && healingOf(item) !== null) {
+              healing.use(performance.now());
+            }
           }
           // in the build mode the left button places instead of gathering
           else if (action === "press" && build.kind !== null) build.place();
@@ -1060,6 +1113,9 @@ export default function WorldView({
             connection.request({ type: "Build", op: "plant", x, z }),
           team: () => team.view,
           teamOp: (op) => connection.request({ type: "Team", ...op }),
+          health: () => health.view,
+          useItem: () => connection.request({ type: "Player", op: "useItem" }),
+          deathCrates: () => map.crates,
         };
         void pool.ready.then((selfTest) => (stats.selfTest = selfTest));
       }
@@ -1074,8 +1130,10 @@ export default function WorldView({
       renderer.onFrame = (frame) => {
         const frameMs = lastTime === null ? 0 : frame.time - lastTime;
         lastTime = frame.time;
-        // the player waits until the ground around them is loaded
-        if (!waiting) movement.step(moveInput(controls.wanted()), frameMs);
+        // the player waits until the ground around them is loaded, and
+        // stays where they are while dead
+        const still = waiting || health.dead;
+        if (!still) movement.step(moveInput(controls.wanted()), frameMs);
 
         camera.x = movement.x;
         camera.y = movement.y + movement.eyeHeight;
@@ -1104,7 +1162,10 @@ export default function WorldView({
           waiting = false;
           setLoading(false);
         }
-        if (!waiting && frameCount % AIM_EVERY_FRAMES === 0) {
+        if (health.dead) {
+          interaction.update(null);
+          planting.update(null);
+        } else if (!waiting && frameCount % AIM_EVERY_FRAMES === 0) {
           interaction.update(
             aimAt(
               [camera.x, camera.y, camera.z],
@@ -1162,7 +1223,7 @@ export default function WorldView({
         );
 
         // Move at 20 Hz, only when something changed
-        if (!waiting && frame.time - lastMoveAt >= MOVE_INTERVAL_MS) {
+        if (!still && frame.time - lastMoveAt >= MOVE_INTERVAL_MS) {
           const body = movement.state;
           const move = {
             correction: movement.correction,
@@ -1260,8 +1321,10 @@ export default function WorldView({
     interaction,
     build,
     planting,
+    healing,
     container,
     team,
+    health,
     openContainer,
     isPlatformAdmin,
     entryDevice,
@@ -1313,7 +1376,7 @@ export default function WorldView({
           <Typography>{t("world.loadingTerrain")}</Typography>
         </Paper>
       )}
-      {!loading && !gpuError && !windowOpen && (
+      {!loading && !gpuError && !windowOpen && !dead && (
         <Hud
           inventory={inventory}
           gathering={gathering}
@@ -1321,19 +1384,23 @@ export default function WorldView({
           unlocks={unlocks}
           build={build}
           planting={planting}
+          healing={healing}
+          health={health}
+          map={map}
           teamId={team.teamId}
           interactKey={keyName(settings.keys.interact)}
           rotateKey={keyName(settings.keys.rotate)}
           removeKey={keyName(settings.keys.remove)}
         />
       )}
-      {!locked && !loading && !gpuError && !windowOpen && (
+      {!loading && !gpuError && <DeathScreen health={health} />}
+      {!locked && !loading && !gpuError && !windowOpen && !dead && (
         <Paper
           sx={{
             position: "absolute",
             left: "50%",
-            // above the hotbar
-            bottom: 92,
+            // above the hotbar and the health bar
+            bottom: 128,
             transform: "translateX(-50%)",
             px: 2,
             py: 1,
@@ -1397,9 +1464,14 @@ export default function WorldView({
             width: "max-content",
             maxWidth: "calc(100% - 24px)",
             pointerEvents: "none",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            gap: 1,
           }}
         >
           <TeamInvite team={team} mouseFree={!locked} onTeam={teamRequest} />
+          <HazardWarning health={health} />
         </Box>
       )}
       {inventoryOpen && !gpuError && (

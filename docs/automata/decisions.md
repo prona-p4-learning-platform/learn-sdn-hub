@@ -1899,7 +1899,7 @@ Stage 3 Task 8 in core and on the server; the browser part follows.
 - **Gates**: core 62 suites, 1 784 tests; server 25 suites, 594 tests, and 52 integration tests; lint and type-check in both; the frontend's type-check.
 - An integration test with MongoDB kills a player with a fall, reloads the world while they are dead, and finds them at the spawn with full health and their items in the crate.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
 
 - **Coming back**: with full health. Who leaves the world while dead is at the spawn with full health on their next visit.
 - **The spawn** can be built on: whoever comes back, returns or enters there stands beside or on top of what is in the way, up to 5 m from it.
@@ -1909,7 +1909,42 @@ Stage 3 Task 8 in core and on the server; the browser part follows.
 - **While dead** a player is invisible to others, nobody is blocked by them, and all they can do is change map markers and their team.
 - **Platform admins** take no damage from hazard zones while they fly; a fall counts from where they stop flying.
 
-## Where things stand (2026-12-28, Stage 3 Task 8, part 1)
+## 2026-12-28 — Stage 3 Task 8, part 2: health and death in the browser
+
+The browser part of Stage 3 Task 8; Task 8 is finished.
+
+### Done
+
+- **HUD**: the health bar above the hotbar (`ui/HealthBar.tsx`, `world/health.ts`), the warning in a hazard zone (`ui/HazardWarning.tsx`), and with a salve in hand how to use it and the bar while it works (`ui/HealHint.tsx`, `input/healing.ts`; right mouse button, #247).
+- **Death screen** (`ui/DeathScreen.tsx`): what killed the player, what became of their items, and the countdown to the spawn (#246). Meanwhile they look around, but nothing else works; windows and the build mode close.
+- **Death crates**: a model of their own, "Your death crate" under the crosshair for the player who died, in whatever team they are (#248), and a mark on the map, the minimap and in the list beside the map.
+- **Sounds**: `HealthState.onCue` gives the cues for the hurt and heal sounds (#147); nothing plays them until the sounds exist.
+- The lab sheet has a section on health.
+
+### Checks
+
+- **Gates**: core 62 suites, 1 788 tests; server 25 suites, 594 tests, and 52 integration tests; frontend 47 files, 364 tests, and the build; backend 13 suites, 124 tests; lint and type-check in all four (7 lint warnings in frontend files this task does not touch).
+- **Browser check** (headless Chromium, software WebGPU; the world's owner, who is a platform admin, and a player): Ada stepped off stairs 9.9 m up and had 52 HP left; a salve brought her to 92, and a second one stopped, unused, when she took her axe in hand. From 20 m up she died: the screen counted down, W, Tab, Q and 3 did nothing, and the owner no longer saw her. After 5.0 s she was at the spawn with full health, her hotbar and a captured mouse. She walked to the crate marked on her map and took her three stacks back with E; crate and mark were gone.
+- The owner flew into a cold cave at y −99 unharmed. On foot they lost 5 HP a second and saw the warning, also above the inventory; the cold suit said that it needs tier 5. They died there, and the crate stayed in the cave, 1.1 km away, marked on their map.
+- With *keep everything* set in the world settings, Ada died again and kept all her items. She left the world while dead and entered at the spawn with full health.
+- No errors in the browsers' consoles. Looking up a hazard zone takes 0.2 µs per player and tick.
+- **Changed after the browser check**: three texts, for the fall, for a suit of a locked tier and for one that protects.
+- **Not checked in the browser**: a suit that protects (tier 4 cannot be reached yet), falling into water, and a teammate or a former member emptying the crate; core and server tests cover them.
+
+### Found in the browser check
+
+- **A jump after standing still was often pulled back**, since Stage 2 Task 6: the movement check counted the pause as time in the air. Of a pause on the ground, at most 0.1 s counts now (own commit, as the author chose).
+
+### Confirmed by the author (2026-12-28)
+
+- **The health bar** has a heart and the number, and turns red at 30 HP.
+- **The hazard warning** sits at the top centre, with a flame or a snowflake, and stays visible over open windows.
+- **The hint for the salve** shows while health is missing, below that of what the player aims at, but not in the build mode.
+- **On the map** a death crate is a crossed orange square, where markers are round dots.
+- **The hurt sound** is cued at most once a second in a hazard zone.
+- **A window open at death** closes, but the browser keeps the mouse free; one click plays on.
+
+## Where things stand (2026-12-28, Stage 3 Task 8)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.
 
@@ -1937,8 +1972,8 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 5: supports, runs and drags in core and on the server, and dragging, heights and cutting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-28).
    - Task 6: chests with access settings, ground piles, crates and saplings in core and on the server, with #240, and the container window, dropping and planting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals are confirmed (2026-12-28).
    - Task 7: teams: inviting, joining, leaving, roles, removal, succession and disbanding, and what a ban does, in core and on the server (#242–#245), and the team dialog, the invitation's banner and the removal of a banned player's buildings in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with three users. Its proposals are confirmed (2026-12-28).
-   - Task 8, part 1: health, death and respawn in core and on the server (#246–#249; 2026-12-28 entry). Its proposals await confirmation.
-   Next: Task 8, part 2 (health in the browser).
+   - Task 8: health, falls, hazard zones, healing, death and the death crate in core and on the server (#246–#249), and the health bar, the warnings, the death screen and the crate on the map in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-28).
+   Next: Task 9 (chat, pings and going to a player).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
 6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
 
