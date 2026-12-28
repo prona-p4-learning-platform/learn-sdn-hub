@@ -366,6 +366,10 @@ const ui = {
   "members.kick": "Kick",
   "members.ban": "Ban",
   "members.unban": "Unban",
+  "members.clear": "Remove buildings",
+  "members.cleared": "Buildings removed",
+  "members.clearConfirm":
+    "Remove everything {name} built for their solo team, with what is in it and without a refund? Chests that another player keeps private stay. This cannot be undone.",
   "members.makeAdmin": "Make admin",
   "members.makePlayer": "Make player",
   "members.transfer": "Transfer ownership",
@@ -444,6 +448,7 @@ const ui = {
   "world.aim.mine": "Hold the left mouse button to mine",
   "world.aim.craft": "{key}: craft",
   "world.aim.otherTeam": "Another team's",
+  "world.aim.otherPrivate": "Another team's · {key}: open, if it is yours",
   "world.aim.remove": "{key}: remove",
   "world.aim.cut": "{key}: remove 1 m · hold {key}: remove the whole stretch",
   "world.aim.take": "{key}: take the items",
@@ -501,6 +506,66 @@ const ui = {
   "world.craft.button": "Craft {item}",
   "world.craft.help":
     "Click to craft one, Shift-click to craft as many as you can.",
+
+  "team.open": "Team",
+  "team.title": "Team {name}",
+  "team.soloHelp":
+    "This is your solo team. Invite someone, and once they accept, it becomes your shared team, with everything you have built. Later you can always leave it for a new solo team.",
+  "team.name": "Team name",
+  "team.rename": "Rename",
+  "team.members": "Members",
+  "team.role.owner": "Owner",
+  "team.role.admin": "Admin",
+  "team.role.member": "Member",
+  "team.away": "not in the world",
+  "team.makeAdmin": "Make admin",
+  "team.makeMember": "Make member",
+  "team.remove": "Remove",
+  "team.removeConfirm":
+    "Remove {name} from the team? They return to their solo team. What they built stays with this team.",
+  "team.invitePlayers": "Invite players in this world",
+  "team.nobody": "Nobody else is here right now.",
+  "team.invite": "Invite",
+  "team.invited": "invited, {time} left",
+  "team.invite.label": "Invitation to {team}",
+  "team.invite.text": "{from} invites you to the team {team} ({time} left)",
+  "team.invite.esc": "Press Esc to answer.",
+  "team.invite.accept": "Accept",
+  "team.invite.decline": "Decline",
+  "team.join.title": "Join the team {team}?",
+  "team.join.shares":
+    "You share everything the team has built, and each other's unlocked recipes. Your items stay with you.",
+  "team.join.staying":
+    "Buildings that stay with your solo team: {count}. You cannot open or change them until you return to it.",
+  "team.join.phases":
+    "Engine phases this team has not completed yet: {phases}. You play at the team's level until you return to your solo team.",
+  "team.join.confirm": "Join team",
+  "team.leave": "Leave team",
+  "team.leave.title": "Leave the team {name}?",
+  "team.leave.disbands":
+    "This team has no admin who could take it over, so leaving disbands it: every member returns to their solo team.",
+  "team.leave.returning":
+    "Buildings that go to your solo team, because you built them: {count}.",
+  "team.leave.others":
+    "Buildings that go to the solo teams of others, who built them: {count}.",
+  "team.leave.staying":
+    "Buildings you built that stay with the team: {count}. You cannot open or change them any more.",
+  "team.leave.chests":
+    "Private chests of yours that stay behind: {count}. You can still open and empty them until they are removed.",
+  "team.leave.phases":
+    "Engine phases the team completed before you joined: {phases}. They do not count for your solo team.",
+  "team.leave.keeps":
+    "Your items and the team's unlocked recipes go with you to your solo team.",
+  "team.leave.successor": "New owner",
+  "team.leave.random": "A random admin",
+  "team.leave.disband": "Leave and disband",
+  "team.news.joined": "{name} joined your team.",
+  "team.news.left": "{name} is no longer in your team.",
+  "team.news.owner": "{name} is your team's owner now.",
+  "team.news.removed":
+    "You were removed from the team {name} and are back in your solo team.",
+  "team.news.disbanded":
+    "The team {name} was disbanded. You are back in your solo team.",
 
   "world.give.open": "Give items",
   "world.give.title": "Give items (development)",

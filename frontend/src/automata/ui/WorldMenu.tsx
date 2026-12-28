@@ -7,6 +7,7 @@
 // has no button of its own inside a world, so none shows while playing.
 // The world server answers lobby requests during a stay; a kick, ban or
 // deletion from here sends the affected sessions to the menu (#187).
+// The player's team (Stage 3 Task 7, TeamDialog) is here for everyone.
 // Platform admins on a server with AUTOMATA_DEV_COMMANDS give themselves
 // items from here (#227, GiveDialog).
 
@@ -22,10 +23,14 @@ import type { WorldDetails } from "@learn-sdn-hub/automata-core";
 
 import type { AnswerCode } from "../net/GameConnection";
 import type { LobbyClient } from "../net/lobby";
+import type { Presence } from "../world/presence";
+import type { TeamState } from "../world/team";
 import { codeText, t } from "../i18n/t";
 import GiveDialog, { type GiveHandler } from "./GiveDialog";
 import InvitesDialog from "./InvitesDialog";
 import MembersDialog from "./MembersDialog";
+import TeamDialog from "./TeamDialog";
+import type { TeamHandler } from "./TeamInvite";
 import WorldSettingsDialog from "./WorldSettingsDialog";
 import { type WorldAction, worldActions } from "./roles";
 
@@ -47,6 +52,9 @@ interface WorldMenuProps {
   // Welcome's flag: the server lets this player give items (#227)
   devCommands: boolean;
   onGive: GiveHandler;
+  team: TeamState;
+  presence: Presence; // who can be invited
+  onTeam: TeamHandler;
 }
 
 export const RETURN_WAIT_MS = 10_000; // the server's (#210)
@@ -68,9 +76,13 @@ export default function WorldMenu({
   onOpenLabSheet,
   devCommands,
   onGive,
+  team,
+  presence,
+  onTeam,
 }: WorldMenuProps): JSX.Element {
   const [details, setDetails] = useState<WorldDetails | null>(null);
   const [giveOpen, setGiveOpen] = useState(false);
+  const [teamOpen, setTeamOpen] = useState(false);
   const [open, setOpen] = useState<InWorldAction | null>(null);
   // the countdown while waiting to return: when it ends, and now
   const [returnAt, setReturnAt] = useState<number | null>(null);
@@ -148,6 +160,13 @@ export default function WorldMenu({
         </Button>
         <Button variant="contained" color="inherit" onClick={onOpenMap}>
           {t("world.map.open", { key: mapKey })}
+        </Button>
+        <Button
+          variant="contained"
+          color="inherit"
+          onClick={() => setTeamOpen(true)}
+        >
+          {t("team.open")}
         </Button>
         <Button variant="contained" color="inherit" onClick={onOpenSettings}>
           {t("world.settings")}
@@ -230,6 +249,13 @@ export default function WorldMenu({
       {open === "invites" && (
         <InvitesDialog open lobby={lobby} world={world} onClose={close} />
       )}
+      <TeamDialog
+        open={teamOpen}
+        team={team}
+        presence={presence}
+        onTeam={onTeam}
+        onClose={() => setTeamOpen(false)}
+      />
       {giveOpen && (
         <GiveDialog open onClose={() => setGiveOpen(false)} onGive={onGive} />
       )}

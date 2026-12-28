@@ -1,8 +1,9 @@
 // A world's members and banned users (ListMembers, 100 per page, #191) with
 // what the caller may do to each: kick, ban and unban by rank (#82, #185),
-// roles and ownership transfer for the owner (#44, #46). Members are
-// addressed by member id (#177); usernames appear only where the server
-// sends them (#108).
+// roles and ownership transfer for the owner (#44, #46). What a banned
+// player built for their solo team can be removed, offered right after the
+// ban and in the list (#82, #245). Members are addressed by member id
+// (#177); usernames appear only where the server sends them (#108).
 
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -38,7 +39,7 @@ interface MembersDialogProps {
 }
 
 type Action =
-  "makeAdmin" | "makePlayer" | "transfer" | "kick" | "ban" | "unban";
+  "makeAdmin" | "makePlayer" | "transfer" | "kick" | "ban" | "unban" | "clear";
 
 const ACTION_LABELS = {
   makeAdmin: "members.makeAdmin",
@@ -47,6 +48,7 @@ const ACTION_LABELS = {
   kick: "members.kick",
   ban: "members.ban",
   unban: "members.unban",
+  clear: "members.clear",
 } as const;
 
 // the ones that ask first
@@ -54,6 +56,7 @@ const CONFIRMS = {
   transfer: "members.transferConfirm",
   kick: "members.kickConfirm",
   ban: "members.banConfirm",
+  clear: "members.clearConfirm",
 } as const;
 
 function nameOf(entry: MemberEntry): string {
@@ -62,7 +65,10 @@ function nameOf(entry: MemberEntry): string {
 
 // what the viewer may do to one entry, in display order
 function actionsFor(viewer: Viewer, entry: MemberEntry): Action[] {
-  if (entry.banned) return mayActAgainst(viewer, entry) ? ["unban"] : [];
+  if (entry.banned) {
+    if (!mayActAgainst(viewer, entry)) return [];
+    return entry.cleared ? ["unban"] : ["unban", "clear"];
+  }
   const actions: Action[] = [];
   const self = entry.memberId === viewer.memberId;
   if (isOwner(viewer) && !self) {
@@ -147,18 +153,22 @@ export default function MembersDialog({
       case "unban":
         answer = await lobby.unban(worldId, memberId);
         break;
+      case "clear":
+        answer = await lobby.removeBuildings(worldId, memberId);
+        break;
     }
     if (answer.code === "ok") {
       setError(null);
       await load();
+      if (action === "ban") setConfirm({ action: "clear", entry });
     } else {
       setError(answer.code);
     }
   };
 
   const choose = (action: Action, entry: MemberEntry) => {
-    if (action === "transfer" || action === "kick" || action === "ban") {
-      setConfirm({ action, entry });
+    if (action in CONFIRMS) {
+      setConfirm({ action: action as keyof typeof CONFIRMS, entry });
     } else {
       void perform(action, entry);
     }
@@ -193,7 +203,9 @@ export default function MembersDialog({
                           key={action}
                           size="small"
                           color={
-                            action === "kick" || action === "ban"
+                            action === "kick" ||
+                            action === "ban" ||
+                            action === "clear"
                               ? "error"
                               : "primary"
                           }
@@ -230,6 +242,7 @@ export default function MembersDialog({
                             label={t("members.banned")}
                           />
                         )}
+                        {entry.cleared && <span>{t("members.cleared")}</span>}
                         {entry.memberId === viewer.memberId && (
                           <span>{t("members.you")}</span>
                         )}

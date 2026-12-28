@@ -165,13 +165,13 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 - Modify: `automata/server/src/world/Teams.ts` (invites to players in the world, valid for 5 minutes while both stay, _starting value_; roles owner, admins, members, #27; succession, #33; disbanding, #37); `automata/server/src/lobby/Lobby.ts` (a ban leaves the team as a normal leave and offers removing the banned player's solo-team buildings, #82).
 - Create: `frontend/src/automata/ui/{TeamDialog.tsx,TeamInvite.tsx}`; the world menu gains Team.
 
-- [ ] **Step 1:** Failing core tests of `teamChanges` per case: join, leave as member, admin and owner with and without a successor, removal, disbanding with a second engine link (no engine links yet in Stage 3: the rule is tested with fixtures), carried engine parts go with the player (#148).
-- [ ] **Step 2:** Failing server tests: an invite reaches only that player and expires; joining keeps the solo team's buildings with the solo team (#86, #93); leaving gives the solo team the completed phases (#81; fixtures); a private chest stays its former owner's to open (#93); the ban hook.
-- [ ] **Step 3:** Failing frontend tests: the team dialog lists members and roles; the leave dialog names what will be lost and asks an owner for a successor.
-- [ ] **Step 4:** Implement.
-- [ ] **Step 5:** Browser check, two users: invite and join; build together; leave and see the buildings stay with the team; rejoin; disband.
-- [ ] **Step 6:** Record the team details in the decision log.
-- [ ] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): teams`
+- [x] **Step 1:** Failing core tests of `teamChanges` per case: join, leave as member, admin and owner with and without a successor, removal, disbanding with a second engine link (no engine links yet in Stage 3: the rule is tested with fixtures), carried engine parts go with the player (#148).
+- [x] **Step 2:** Failing server tests: an invite reaches only that player and expires; joining keeps the solo team's buildings with the solo team (#86, #93); leaving gives the solo team the completed phases (#81; fixtures); a private chest stays its former owner's to open (#93); the ban hook.
+- [x] **Step 3:** Failing frontend tests: the team dialog lists members and roles; the leave dialog names what will be lost and asks an owner for a successor.
+- [x] **Step 4:** Implement.
+- [x] **Step 5:** Browser check, two users: invite and join; build together; leave and see the buildings stay with the team; rejoin; disband. *(2026-12-28, Task 7 part 2 entry: done, with the world's owner as a third player.)*
+- [x] **Step 6:** Record the team details in the decision log.
+- [x] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): teams` *(two commits, as for Tasks 4 to 6: core and server, then the browser part)*
 
 ### Task 8: Health, death and respawn
 

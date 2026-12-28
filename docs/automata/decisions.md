@@ -1827,21 +1827,55 @@ Stage 3 Task 7 in core and on the server; the browser part follows.
 - An integration test with MongoDB takes a shared team, its name and its buildings through a reload, and what disbanding it moved through another.
 - Disbanding a team with 6 084 buildings takes 54 ms once, about one tick; the preview for its leave dialog 2 ms.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below. The last two, asking first and the action limit, are implementation details that were not asked.
 
 - **A solo team is for life**: every player keeps theirs while they are in a shared team, which counts meanwhile. A shared team stays one when its other members leave; its owner returns to their solo team by leaving it, which disbands it.
 - **Rights**: only the team's owner renames it and appoints admins; the owner and admins invite. Ownership changes only when the owner leaves (#33).
 - **Invitations** are kept in memory, one per team and player; inviting again renews it. One ends early when either player leaves the world, when its sender may no longer invite, or when the invited player joins a team. A declined one just disappears from the team's list.
-- **Asking first**: accepting and leaving are answered `team.confirm` with what stays behind, counted by the server, until the request confirms it, as removing someone's private container is.
 - **Disbanding**: buildings of members who left before go to their solo teams too. A chest keeps its contents and its access setting; a private one goes to its builder's solo team and stays its owner's to open and empty. The refund of a second engine link (#86) goes into its builder's inventory if they are in the world, else into a crate of theirs at the spot.
 - **Completed phases with a gap**: a player can bring home a phase whose predecessors their solo team has not completed (#81). It is kept, and counts for the tier once those are complete.
 - **Bans and removals** are part of the world's metadata, so they also work in a world nobody is in: its worker applies them when it next loads. A ban takes players out of teams they joined before it, not after (platform admins may enter despite one, #184).
 - **Member names**: a team's record keeps each member's display name from their last visit, so the others see who is away; clients get a number per member, never the user id (#108).
 - **Not told**: a member who is away when they are removed or the team is disbanded finds themselves in their solo team, without a message.
 - **Team size**: at most 256 members, so that `TeamView` fits one frame; below that only the world's maximum players counts (#139).
+- **Asking first**: accepting and leaving are answered `team.confirm` with what stays behind, counted by the server, until the request confirms it, as removing someone's private container is.
 - **Actions**: every team request counts towards the 10 a second (#52).
 
-## Where things stand (2026-12-28, Stage 3 Task 6)
+## 2026-12-28 — Stage 3 Task 7, part 2: teams in the browser
+
+The browser part of Stage 3 Task 7; Task 7 is finished.
+
+### Done
+
+- **Team dialog** (`ui/TeamDialog.tsx`, `world/team.ts`), from **Team** in the world menu: members with their roles and who is away, renaming, appointing admins, removing, inviting players who are in the world, and leaving. The leave dialog lists what stays behind (#68) and asks an owner for a successor (#33).
+- **Invitation** (`ui/TeamInvite.tsx`, #244): the banner with team, sender and time left, answered after Esc; Accept lists what stays behind before the player joins. The team's news shows in the same place.
+- **The own team changes during a stay**: hints, the workbench, the container window and belts follow the team the server last sent, not Welcome's.
+- **Members dialog**: after a ban it offers to remove what the player built for their solo team (#82, #245); later the banned player's entry does.
+- The lab sheet has a section on teams.
+
+### Checks
+
+- **Gates**: core 59 suites, 1 701 tests; server 24 suites, 569 tests, and 51 integration tests; frontend 44 files, 342 tests, and the build; backend 13 suites, 124 tests; lint and type-check in all four (7 lint warnings in frontend files this task does not touch).
+- **Browser check** (headless Chromium, software WebGPU; the world's owner, who is a platform admin, and two players): Bob invited Carol from his solo team. Her banner asked for Esc, then had the buttons, and the join dialog named her one building that stays. As a member she opened Bob's chest with E, while her own solo chest answered "This belongs to another team."; Bob could remove what she had built. She left: her support stayed with the team and was closed to her, her solo chest was open to her again. She joined again, became an admin and, when Bob left and chose her, the owner.
+- Bob's private chest in the team he had left still opened with E, to take from only (#93). When Carol left without an admin, the dialog counted 2 buildings for her and 3 for others, and both browsers showed each building with its builder's solo team.
+- An invitation to a member of another team was refused (#243), a removed player was told so, and a declined invitation disappeared on both sides. The ban took Carol out of the world, and the removal took her two buildings but not the chest Bob keeps private in her solo team.
+- After a restart of the world server the shared team, its members and the buildings were as before.
+- No errors in the browsers' consoles.
+- **Changed after the browser check**: the titles of the join and leave dialogs say "the team", since a team is often named after its player.
+- **Not checked in the browser**: an invitation running out and a ban in a world nobody is in, which server tests cover, and the news to a member who takes over from an owner who chose nobody.
+
+### Confirmed by the author (2026-12-28)
+
+- **No key** for the team dialog; it opens from the world menu.
+- **The banner** shows the three newest invitations; older ones follow once those are answered.
+- **News** (who joined or left, a new owner, a removal, a disbanded team) shows for 8 s, also while playing.
+- **A leaving owner** finds "A random admin" preselected.
+- **Another team's private chest** says "Another team's · E: open, if it is yours", since clients are not told whose it is.
+- **After a ban** the removal is offered at once and stays in the member list until it is done; then the list says "Buildings removed".
+
+## Where things stand (2026-12-28, Stage 3 Task 7)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.
 
@@ -1868,7 +1902,8 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 4: placement, costs, protection and limits in core and on the server, and the build mode, ghost and build menu in the browser (2026-12-18 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-18); the build keys are asked again at the end of the stage.
    - Task 5: supports, runs and drags in core and on the server, and dragging, heights and cutting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-28).
    - Task 6: chests with access settings, ground piles, crates and saplings in core and on the server, with #240, and the container window, dropping and planting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals are confirmed (2026-12-28).
-   Next: Task 7 (teams).
+   - Task 7: teams: inviting, joining, leaving, roles, removal, succession and disbanding, and what a ban does, in core and on the server (#242–#245), and the team dialog, the invitation's banner and the removal of a banned player's buildings in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with three users. Its proposals are confirmed (2026-12-28).
+   Next: Task 8 (health, death and respawn).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
 6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
 

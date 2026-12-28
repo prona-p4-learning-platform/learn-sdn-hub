@@ -122,6 +122,24 @@ describe("Presence", () => {
     expect(presence.sample(1000)).toEqual([]);
   });
 
+  it("names everyone in the world, near or far, as they come and go (Task 7)", () => {
+    const presence = new Presence();
+    presence.receive(welcome, 0);
+    let changes = 0;
+    presence.subscribe(() => changes++);
+    presence.receive(joined(3, "Zoë"), 0);
+    presence.receive(joined(2, "Ada"), 0);
+    presence.receive(states({ playerId: 2, x: 1 }), 0);
+    expect(presence.names()).toEqual([
+      { playerId: 2, displayName: "Ada" },
+      { playerId: 3, displayName: "Zoë" },
+    ]);
+    expect(changes).toBe(2); // not with their moves
+    presence.receive({ type: "PlayerLeft", playerId: 2 }, 0);
+    expect(presence.names()).toHaveLength(1);
+    expect(changes).toBe(3);
+  });
+
   it("converts positions and headings to the wire and back", () => {
     expect(toWireMetres(1.5)).toBe(384);
     expect(fromWireMetres(-384)).toBe(-1.5);

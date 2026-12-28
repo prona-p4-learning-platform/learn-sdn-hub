@@ -114,7 +114,13 @@ function hintFor(
       const access = containerAccess(entity);
       const own = entity.teamId === teamId;
       if (!own && access !== "public") {
-        return { name, action: t("world.aim.otherTeam") };
+        // only the server knows whose private chest it is; its owner still
+        // empties it after leaving the team (#93)
+        const action =
+          container === "chest" && access === "private"
+            ? t("world.aim.otherPrivate", { key: interactKey })
+            : t("world.aim.otherTeam");
+        return { name, action };
       }
       if (container === "pile" || container === "crate") {
         return { name, action: t("world.aim.take", { key: interactKey }) };

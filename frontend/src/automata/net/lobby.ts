@@ -65,6 +65,8 @@ export interface LobbyClient {
   kick(worldId: string, memberId: string): Promise<Answer>;
   ban(worldId: string, memberId: string): Promise<Answer>;
   unban(worldId: string, memberId: string): Promise<Answer>;
+  // what a banned user built for their solo team (#82)
+  removeBuildings(worldId: string, memberId: string): Promise<Answer>;
   transferOwnership(worldId: string, memberId: string): Promise<Answer>;
   deleteWorld(worldId: string, confirmName: string): Promise<Answer>;
   restoreWorld(worldId: string): Promise<Answer>;
@@ -106,7 +108,7 @@ export function createLobbyClient(connection: Requester): LobbyClient {
   const member = (
     type: Extract<
       ControlMessage["type"],
-      "Kick" | "Ban" | "Unban" | "TransferOwnership"
+      "Kick" | "Ban" | "Unban" | "RemoveBuildings" | "TransferOwnership"
     >,
   ) => {
     return (worldId: string, memberId: string) =>
@@ -152,6 +154,7 @@ export function createLobbyClient(connection: Requester): LobbyClient {
     kick: member("Kick"),
     ban: member("Ban"),
     unban: member("Unban"),
+    removeBuildings: member("RemoveBuildings"),
     transferOwnership: member("TransferOwnership"),
     deleteWorld: (worldId, confirmName) =>
       send({ type: "DeleteWorld", worldId, confirmName }),

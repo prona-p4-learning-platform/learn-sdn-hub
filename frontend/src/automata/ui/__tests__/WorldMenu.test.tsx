@@ -8,6 +8,7 @@ import type { AnswerCode } from "../../net/GameConnection";
 import WorldMenu from "../WorldMenu";
 import type { GiveHandler } from "../GiveDialog";
 import { type FakeLobby, details, fakeLobby } from "./fakeLobby";
+import { presenceOf, teamState } from "./fakeTeam";
 
 const MAP = t("world.map.open", { key: "M" });
 
@@ -32,6 +33,8 @@ function renderMenu(
   const onMinimapShown = vi.fn();
   const onOpenSettings = vi.fn();
   const onOpenLabSheet = vi.fn();
+  const team = teamState();
+  const presence = presenceOf({ 14: "Eve" });
   const menu = (shown: boolean) => (
     <WorldMenu
       lobby={lobby}
@@ -48,6 +51,9 @@ function renderMenu(
       onOpenLabSheet={onOpenLabSheet}
       devCommands={devCommands}
       onGive={onGive}
+      team={team}
+      presence={presence}
+      onTeam={() => Promise.resolve({ code: "ok" })}
     />
   );
   const { rerender } = render(menu(true));
@@ -64,8 +70,8 @@ function renderMenu(
 }
 
 // the moderation buttons once the caller's role is known (Return to spawn,
-// the map, the settings and the lab sheet are always there, and have their
-// own tests)
+// the map, the team, the settings and the lab sheet are always there, and
+// have their own tests)
 function moderation(): string[] {
   return screen
     .getAllByRole("button")
@@ -74,6 +80,7 @@ function moderation(): string[] {
       (name) =>
         name !== t("world.returnToSpawn") &&
         name !== MAP &&
+        name !== t("team.open") &&
         name !== t("world.settings") &&
         name !== t("menu.labSheet"),
     );
@@ -170,6 +177,7 @@ describe("WorldMenu: moderation inside a world (#195)", () => {
       t("world.leave"),
       t("world.returnToSpawn"),
       MAP,
+      t("team.open"),
       t("world.settings"),
       t("menu.labSheet"),
     ]);
@@ -220,6 +228,17 @@ describe("WorldMenu: return to spawn (#210)", () => {
     expect((await screen.findByRole("status")).textContent).toBe(
       codeText("move.cancelled"),
     );
+  });
+});
+
+describe("WorldMenu: team (Stage 3 Task 7)", () => {
+  it("opens the team dialog, for players too", async () => {
+    renderMenu(lobbyAs("player"));
+    fireEvent.click(screen.getByRole("button", { name: t("team.open") }));
+    expect(
+      await screen.findByText(t("team.title", { name: "Hütte" })),
+    ).toBeTruthy();
+    expect(screen.getByRole("listitem", { name: "Eve" })).toBeTruthy();
   });
 });
 

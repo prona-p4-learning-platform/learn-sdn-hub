@@ -77,7 +77,10 @@ describe("MembersDialog rank rules (#46, #82, #185)", () => {
       t("members.kick"),
       t("members.ban"),
     ]);
-    expect(await actions(noName)).toEqual([t("members.unban")]);
+    expect(await actions(noName)).toEqual([
+      t("members.unban"),
+      t("members.clear"),
+    ]);
   });
 
   it("lets a world admin act on players only", async () => {
@@ -86,7 +89,10 @@ describe("MembersDialog rank rules (#46, #82, #185)", () => {
     expect(await actions("Olga")).toEqual([]);
     expect(await actions("Ada")).toEqual([]);
     expect(await actions("Pia")).toEqual([t("members.kick"), t("members.ban")]);
-    expect(await actions(noName)).toEqual([t("members.unban")]);
+    expect(await actions(noName)).toEqual([
+      t("members.unban"),
+      t("members.clear"),
+    ]);
   });
 
   it("lets a platform admin kick and ban the owner, but not change roles", async () => {
@@ -126,6 +132,46 @@ describe("MembersDialog actions", () => {
       expect(lobby.kick).toHaveBeenCalledWith("w1", "m-player"),
     );
     await waitFor(() => expect(lobby.listMembers).toHaveBeenCalledTimes(2));
+  });
+
+  it("offers to remove what a player built right after the ban (#82)", async () => {
+    const lobby = lobbyAs("owner", "m-owner");
+    renderDialog(lobby);
+    const pia = await screen.findByRole("listitem", { name: "Pia" });
+    fireEvent.click(
+      within(pia).getByRole("button", { name: t("members.ban") }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: t("common.confirm") }),
+    );
+    expect(
+      await screen.findByText(t("members.clearConfirm", { name: "Pia" })),
+    ).toBeTruthy();
+    expect(lobby.ban).toHaveBeenCalledWith("w1", "m-player");
+    expect(lobby.removeBuildings).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: t("common.confirm") }));
+    await waitFor(() =>
+      expect(lobby.removeBuildings).toHaveBeenCalledWith("w1", "m-player"),
+    );
+  });
+
+  it("removes them later from the list, once", async () => {
+    const lobby = lobbyAs("owner", "m-owner");
+    renderDialog(lobby);
+    const entry = await screen.findByRole("listitem", { name: noName });
+    fireEvent.click(
+      within(entry).getByRole("button", { name: t("members.clear") }),
+    );
+    lobby.listMembers.mockResolvedValue({
+      code: "ok",
+      data: { members: [{ ...members[3], cleared: true }], total: 1 },
+    });
+    fireEvent.click(
+      await screen.findByRole("button", { name: t("common.confirm") }),
+    );
+    expect(await screen.findByText(t("members.cleared"))).toBeTruthy();
+    expect(lobby.removeBuildings).toHaveBeenCalledWith("w1", "m-banned");
+    expect(await actions(noName)).toEqual([t("members.unban")]);
   });
 
   it("shows the server's refusal", async () => {

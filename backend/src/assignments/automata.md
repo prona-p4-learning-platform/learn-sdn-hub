@@ -28,7 +28,9 @@ world admin, and can delete the world. A deleted world is kept for a grace
 period (7 days by default), during which its owner can restore it.
 
 **World admins** create and revoke invite codes and can kick or ban players. A
-kicked player can come back with a valid invite code; a banned player cannot.
+kicked player can come back with a valid invite code; a banned player cannot,
+and leaves their team. The owner and admins can then also remove everything the
+player built for their solo team.
 
 Owners and admins find these in a world's menu in **My worlds** and, inside the
 world, in the menu that Esc shows.
@@ -36,6 +38,30 @@ world, in the menu that Esc shows.
 The owner and the admins of a **private** world see the usernames of its
 players, so a teacher knows who is in their class world. In public worlds,
 everyone sees only display names.
+
+## Teams
+
+What you build belongs to your team: only its members open, change or remove it.
+At first you are in your **solo team**, on your own. **Team** in the world menu
+shows your team and invites players who are in the same world.
+
+- **Inviting.** An invitation lasts 5 minutes, while both of you stay in the
+  world. Once the first player accepts, your solo team becomes a shared team,
+  with everything you have built, and you share your unlocked recipes.
+- **Joining.** An invitation shows at the top of the screen; press Esc to accept
+  or decline it. Buildings of your solo team stay with it, and you cannot use
+  them until you return to it. If you are in a shared team already, leave it
+  first.
+- **Roles.** The team's owner renames the team, appoints admins and removes
+  members. Admins invite players and remove members.
+- **Leaving.** You return to your solo team. What you built for the team stays
+  with the team; your items and the unlocked recipes go with you. A private
+  chest you leave behind is still yours to open and empty, until the team
+  removes it. An owner who leaves chooses an admin as the new owner. Without an
+  admin the team is disbanded, and every building goes to the solo team of the
+  player who built it.
+
+The game says what stays behind before you join or leave.
 
 ## Controls
 

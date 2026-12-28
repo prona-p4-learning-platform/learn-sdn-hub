@@ -42,6 +42,7 @@ export function fakeLobby(): FakeLobby {
     kick: ok(),
     ban: ok(),
     unban: ok(),
+    removeBuildings: ok(),
     transferOwnership: ok(),
     deleteWorld: ok(),
     restoreWorld: ok(),

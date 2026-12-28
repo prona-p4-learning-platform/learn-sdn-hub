@@ -106,7 +106,8 @@ export type WorldMessage =
   | Unlocks
   | GatherProgress
   | ObjectHarvested
-  | ContainerView;
+  | ContainerView
+  | TeamView;
 
 export type ConnectionState =
   | { status: "connecting" }
@@ -436,6 +437,7 @@ export class GameConnection {
       case "GatherProgress":
       case "ObjectHarvested":
       case "ContainerView":
+      case "TeamView":
         if (this.phaseValue === "world") this.worldListeners.emit(message);
         return;
       default:

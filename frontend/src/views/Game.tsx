@@ -25,6 +25,7 @@ import type { EntityState } from "../automata/world/entities";
 import type { GatherState } from "../automata/world/gathering";
 import type { InventoryState } from "../automata/world/inventory";
 import type { MapState } from "../automata/world/mapState";
+import type { TeamState } from "../automata/world/team";
 import type { UnlockState } from "../automata/world/unlocks";
 import { useAuthStore } from "../stores/authStore";
 
@@ -56,7 +57,8 @@ function Game(): JSX.Element {
     session.entities !== null &&
     session.unlocks !== null &&
     session.gathering !== null &&
-    session.container !== null;
+    session.container !== null &&
+    session.team !== null;
 
   return (
     <Box
@@ -78,6 +80,7 @@ function Game(): JSX.Element {
           unlocks={session.unlocks as UnlockState}
           gathering={session.gathering as GatherState}
           container={session.container as ContainerState}
+          team={session.team as TeamState}
           isPlatformAdmin={isPlatformAdmin}
           settings={settings.synced}
           device={settings.device}

@@ -2,9 +2,9 @@
 // and phase for React, the lobby client, and the presence model, the map
 // state (Task 7a), the inventory (Stage 3 Task 1) and the entities around
 // the player (Task 2), the team's unlocks and the gathering progress (Task
-// 3) and the open container (Task 6) fed from the first Welcome on (so
-// nothing is missed before the world view mounts, and a remounted view
-// keeps them).
+// 3), the open container (Task 6) and the player's team (Task 7) fed from
+// the first Welcome on (so nothing is missed before the world view mounts,
+// and a remounted view keeps them).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReasonCode, Welcome } from "@learn-sdn-hub/automata-core";
@@ -17,6 +17,7 @@ import { GatherState } from "../world/gathering";
 import { InventoryState } from "../world/inventory";
 import { MapState } from "../world/mapState";
 import { Presence, yawFromWire } from "../world/presence";
+import { TeamState } from "../world/team";
 import { UnlockState } from "../world/unlocks";
 import {
   type AnswerCode,
@@ -43,6 +44,7 @@ export interface GameSession {
   unlocks: UnlockState | null; // the team's unlocks, this stay
   gathering: GatherState | null; // holding the button on a target, this stay
   container: ContainerState | null; // the container open, this stay
+  team: TeamState | null; // the player's team and invitations, this stay
   state: ConnectionState;
   phase: Phase;
   worldId: string | null; // the world of the last Welcome, while in it
@@ -86,6 +88,8 @@ export function useGameSession(assignment: string): GameSession {
   const gatheringRef = useRef<GatherState | null>(null);
   const [container, setContainer] = useState<ContainerState | null>(null);
   const containerRef = useRef<ContainerState | null>(null);
+  const [team, setTeam] = useState<TeamState | null>(null);
+  const teamRef = useRef<TeamState | null>(null);
   const [notice, setNotice] = useState<AnswerCode | null>(null);
   const [displayNameRequired, setDisplayNameRequired] = useState(false);
   const enterAfterName = useRef<string | null>(null);
@@ -109,6 +113,8 @@ export function useGameSession(assignment: string): GameSession {
           setGathering(null);
           containerRef.current = null;
           setContainer(null);
+          teamRef.current = null;
+          setTeam(null);
           setWorldId(null);
           setWelcome(null);
         }
@@ -148,6 +154,10 @@ export function useGameSession(assignment: string): GameSession {
           containerRef.current?.receive(message);
           return;
         }
+        if (message.type === "TeamView") {
+          teamRef.current?.receive(message, performance.now());
+          return;
+        }
         presence.receive(message, performance.now());
         if (message.type === "Welcome") {
           // the map starts over with each stay, like the welcome
@@ -170,6 +180,8 @@ export function useGameSession(assignment: string): GameSession {
           setGathering(gatheringRef.current);
           containerRef.current = new ContainerState();
           setContainer(containerRef.current);
+          teamRef.current = new TeamState(message.teamId);
+          setTeam(teamRef.current);
           setWorldId(message.worldId);
           setWelcome(message);
         }
@@ -225,6 +237,7 @@ export function useGameSession(assignment: string): GameSession {
     unlocks,
     gathering,
     container,
+    team,
     state,
     phase,
     worldId,

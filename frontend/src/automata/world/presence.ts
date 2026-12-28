@@ -105,6 +105,26 @@ function interpolate(poses: TimedPose[], time: number): PlayerPose {
 export class Presence {
   private selfId: number | null = null;
   private readonly players = new Map<number, Tracked>();
+  // grows when someone enters or leaves, for React; not with their moves
+  version = 0;
+  private readonly listeners = new Set<() => void>();
+
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  // the other players in the world, wherever they are, by name
+  names(): { playerId: number; displayName: string }[] {
+    return [...this.players.values()]
+      .map(({ playerId, displayName }) => ({ playerId, displayName }))
+      .sort((a, b) => a.displayName.localeCompare(b.displayName));
+  }
+
+  private changed(): void {
+    this.version++;
+    for (const listener of this.listeners) listener();
+  }
 
   get playerId(): number | null {
     return this.selfId;
@@ -123,9 +143,11 @@ export class Presence {
           displayName: message.displayName,
           poses: this.players.get(message.playerId)?.poses ?? [],
         });
+        this.changed();
         return;
       case "PlayerLeft":
         this.players.delete(message.playerId);
+        this.changed();
         return;
       case "PlayerStates": {
         const listed = new Set<number>();
@@ -148,6 +170,7 @@ export class Presence {
   clear(): void {
     this.selfId = null;
     this.players.clear();
+    this.changed();
   }
 
   // the other players as they stood INTERPOLATION_DELAY_MS ago; players

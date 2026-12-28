@@ -25,6 +25,8 @@
 // adds the container window: E opens a chest, and a pile or crate once not
 // all of it fits; G drops the stack in hand, the right button plants a
 // sapling in hand, and removing someone's private chest asks first (#32).
+// Task 7 adds the player's team: its dialog in the world menu, and the
+// banner of an invitation with the team's news (TeamInvite.tsx, #244).
 // The renderer lives behind the canvas ref and is never created in tests
 // (jsdom has no WebGPU).
 
@@ -47,11 +49,13 @@ import {
   type ItemId,
   type RecipeId,
   type Rotation,
+  type TeamOp,
   type UserSettings,
   type Welcome,
   createTerrain,
   eyeOf,
   sameKey,
+  teamPreview,
   workbenchInReach,
 } from "@learn-sdn-hub/automata-core";
 
@@ -102,6 +106,7 @@ import type { EntityState } from "../world/entities";
 import type { GatherState } from "../world/gathering";
 import type { InventoryState } from "../world/inventory";
 import type { MapState } from "../world/mapState";
+import type { TeamState } from "../world/team";
 import type { UnlockState } from "../world/unlocks";
 import BuildMenu from "./BuildMenu";
 import ConfirmDialog from "./ConfirmDialog";
@@ -113,7 +118,9 @@ import MapOverlay from "./MapOverlay";
 import Minimap, { MINIMAP_PIXELS } from "./Minimap";
 import { type DeviceSettings, keyName, qualityOf } from "../settings/settings";
 import NoWebGpu from "./NoWebGpu";
+import TeamInvite, { type TeamHandler } from "./TeamInvite";
 import type { MoveRequest } from "./useSlotMoves";
+import { useTeam } from "./useTeam";
 import WorldMenu from "./WorldMenu";
 
 const MOVE_INTERVAL_MS = 50; // 20 Hz
@@ -230,6 +237,9 @@ interface WorldDebug {
   drop: (slot: number, count?: number) => Promise<unknown>;
   plantTarget: () => unknown;
   plant: (x: number, z: number) => Promise<unknown>;
+  // Task 7: the player's team as last sent, and team requests
+  team: () => unknown;
+  teamOp: (op: TeamOp) => Promise<unknown>;
 }
 
 interface WorldViewProps {
@@ -243,6 +253,7 @@ interface WorldViewProps {
   unlocks: UnlockState; // fed by the session since Welcome
   gathering: GatherState; // fed by the session since Welcome
   container: ContainerState; // fed by the session since Welcome
+  team: TeamState; // fed by the session since Welcome
   isPlatformAdmin: boolean;
   settings: UserSettings;
   device: DeviceSettings;
@@ -271,6 +282,7 @@ export default function WorldView({
   unlocks,
   gathering,
   container,
+  team,
   isPlatformAdmin,
   settings,
   device,
@@ -281,6 +293,7 @@ export default function WorldView({
   onLeave,
 }: WorldViewProps): JSX.Element {
   const { worldId } = welcome;
+  useTeam(team); // the player's team changes when they join or leave one
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const labelsRef = useRef<HTMLDivElement>(null);
   const [gpuError, setGpuError] = useState<GpuError | null>(null);
@@ -454,7 +467,7 @@ export default function WorldView({
         },
         (code) => gathering.refuse(code, performance.now()),
         (bench) => {
-          if (bench.teamId === welcome.teamId) openInventory();
+          if (bench.teamId === team.teamId) openInventory();
         },
         {
           // E on a chest (Task 6), and on a pile or a dismantle crate, X on
@@ -467,7 +480,7 @@ export default function WorldView({
     [
       connection,
       gathering,
-      welcome,
+      team,
       openInventory,
       openContainer,
       takeAll,
@@ -628,6 +641,15 @@ export default function WorldView({
         code: reply.code,
         added: typeof added === "number" ? added : undefined,
       };
+    },
+    [connection],
+  );
+
+  const teamRequest: TeamHandler = useCallback(
+    async (op) => {
+      const reply = await connection.request({ type: "Team", ...op });
+      const preview = reply.type === "Result" ? teamPreview(reply.data) : null;
+      return { code: codeOf(reply), ...(preview === null ? {} : { preview }) };
     },
     [connection],
   );
@@ -826,7 +848,7 @@ export default function WorldView({
         const body = movement.state;
         return workbenchInReach(
           entities.set,
-          welcome.teamId,
+          team.teamId,
           eyeOf(body.x, body.y, body.z, body.crouched),
         );
       };
@@ -1036,6 +1058,8 @@ export default function WorldView({
           plantTarget: () => planting.target,
           plant: (x, z) =>
             connection.request({ type: "Build", op: "plant", x, z }),
+          team: () => team.view,
+          teamOp: (op) => connection.request({ type: "Team", ...op }),
         };
         void pool.ready.then((selfTest) => (stats.selfTest = selfTest));
       }
@@ -1121,7 +1145,7 @@ export default function WorldView({
               ],
               inventory: inventory.toInventory(),
               tier: unlocks.unlocks.tier,
-              teamId: welcome.teamId,
+              teamId: team.teamId,
             });
           }
         }
@@ -1237,6 +1261,7 @@ export default function WorldView({
     build,
     planting,
     container,
+    team,
     openContainer,
     isPlatformAdmin,
     entryDevice,
@@ -1296,7 +1321,7 @@ export default function WorldView({
           unlocks={unlocks}
           build={build}
           planting={planting}
-          teamId={welcome.teamId}
+          teamId={team.teamId}
           interactKey={keyName(settings.keys.interact)}
           rotateKey={keyName(settings.keys.rotate)}
           removeKey={keyName(settings.keys.remove)}
@@ -1356,8 +1381,27 @@ export default function WorldView({
           onOpenLabSheet={onOpenLabSheet}
           devCommands={welcome.devCommands}
           onGive={giveItems}
+          team={team}
+          presence={presence}
+          onTeam={teamRequest}
         />
       </Box>
+      {!gpuError && !loading && (
+        <Box
+          sx={{
+            position: "absolute",
+            left: "50%",
+            // below the world menu while it shows
+            top: locked || windowOpen ? 12 : menuHeight + 24,
+            transform: "translateX(-50%)",
+            width: "max-content",
+            maxWidth: "calc(100% - 24px)",
+            pointerEvents: "none",
+          }}
+        >
+          <TeamInvite team={team} mouseFree={!locked} onTeam={teamRequest} />
+        </Box>
+      )}
       {inventoryOpen && !gpuError && (
         <InventoryWindow
           inventory={inventory}
@@ -1375,7 +1419,7 @@ export default function WorldView({
           container={container}
           inventory={inventory}
           kind={openEntity.kind}
-          ownTeam={openEntity.teamId === welcome.teamId}
+          ownTeam={openEntity.teamId === team.teamId}
           closeKey={keyName(inventoryKey)}
           onContainer={containerRequest}
           onInventory={moveItems}

@@ -144,6 +144,11 @@ describe("AimHint", () => {
       t("world.aim.otherTeam"),
     ],
     [
+      "another team's private chest, which may be the player's (#93)",
+      entity("woodenChest", { access: "private" }, 2),
+      t("world.aim.otherPrivate", { key: "E" }),
+    ],
+    [
       "another team's public chest",
       entity("woodenChest", { access: "public" }, 2),
       t("world.aim.openPublic", { key: "E" }),
