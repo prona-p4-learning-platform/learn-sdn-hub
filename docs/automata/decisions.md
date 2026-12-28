@@ -875,7 +875,9 @@ While writing the proxy (Stage 1 Task 4), the plan's internal hello `{ token, us
 | 179 | Platform user id | The internal hello sends the platform username as `user.id`, next to `username`. The world server keys owners, members and bans by this id (#108, #177). | The platform already keys users by username (`filterAssignmentList`, `GetUserAccount`; `MemoryPersister` sets `_id` to the username), and it has no rename feature. Login stays unchanged; per #177 the id never leaves the world server. |
 | 180 | Proxy wire details | The world server's session endpoint is `AUTOMATA_SERVER_URL` + `internal/session` (a path prefix is kept; ws maps http and https to ws and wss). The hello is the first upstream frame, a **text** frame with JSON `{ token, user: { id, username, role } }`, `role` `null` when the JWT has none; after it, browser frames are forwarded unchanged, binary as binary. Refusals send a Notice frame (`0x02` + JSON `{ code }`) and close: `access.denied` with 4403, `server.unavailable` with 1013 (URL or token unset, the connection fails, or the world server closes before it opened). Exceeded limits (frame over 64 KiB, more than 64 KiB held before the upstream opens, `bufferedAmount` over 1 MiB) close both sides with 1009, without a Notice. When one side closes, the other closes with the same code and reason if ws can send it, otherwise with 1000 (closed without a code) or 1011 (dropped). | Stage 1 Task 5's host accepts upgrades on `/internal/session` and reads the hello from the first text frame; a close with 4401 for a wrong token reaches the browser unchanged. The frontend (Task 7) reads the Notice codes; close codes are secondary. |
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 - **Failing access check.** If the access check itself fails (an auth provider throws, e.g. the user database is unreachable), the proxy sends `Notice{server.unavailable}` and closes with 1011, rather than `access.denied`: the user is not refused, the platform is failing, and trying again later is the right advice. Implemented this way in Stage 1 Task 4.
 
@@ -891,7 +893,9 @@ While building the world server (Stage 1 Task 5), three cases came up that neith
 | 182 | Entering without a display name | `EnterWorld` is refused with `displayName.required` until the user has chosen a display name; a username never stands in for one (#108). | The frontend asks for the name at the first start (Task 7); Task 6 Step 8 adds `SetDisplayName` with its rules. New reason code `displayName.required`. |
 | 183 | Loaded-world cap | At `AUTOMATA_MAX_LOADED_WORLDS`, entering a world that is not loaded first unloads the loaded world that has been empty longest; only if every loaded world has players does `EnterWorld` answer `server.busy`. | New reason code `server.busy`. |
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 - **Close codes of the world server.** 4401 when the internal hello is missing after 10 s, malformed, or carries a wrong token, without a Notice, since the peer is not authenticated (#180 passes the code on to the browser); 1002 after `Notice{protocol.version}` or `Notice{protocol.malformed}`; 4409 for #181; 1011 when a world's worker dies; 1001 on shutdown. The frontend (Task 7) can treat 4401 like `server.unavailable`: a deployment fault, not the user's. Implemented this way in Stage 1 Task 5.
 - **PlayerStates** lists every player in the world, the receiver included, so one encoded frame serves the whole world; the client skips its own `playerId` (from `Welcome`). Stage 2's area of interest replaces this.
@@ -916,7 +920,9 @@ While building the lobby (Stage 1 Task 6), eight rules turned out to be open: ho
 | 190 | Names | Display names and world names: 1–32 code points of letters (any script), combining marks, digits, spaces and `- _ . '`; no space at either end and no two in a row, no control or invisible characters; names need not be unique. A display name can be changed in the lobby at any time; a world shows the new one from the user's next enter. | `core/src/world/names.ts`; the lobby answers `name.invalid` (#108). |
 | 191 | List sizes | So every answer fits one 64 KiB frame: world lists hold at most 100 worlds (public: most players first, then latest activity; "mine": owned first, then latest activity); `ListMembers` pages by 100 from an optional `offset` and returns the total; a world holds at most 50 active invite codes (`invite.limit`). | `ListMembers.offset` and `MembersData.total` in the protocol. |
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 Implemented this way in Stage 1 Task 6.
 
@@ -946,7 +952,9 @@ While building the frontend (Stage 1 Task 7), three points turned out to be open
 | 194 | `@testing-library/dom` | Declared in the frontend's dev dependencies, as the install instructions of `@testing-library/react` prescribe. | Spec section 24 lists it next to #172's packages. |
 | 195 | Moderation inside a world | While the mouse is free (after Esc), the world view shows Leave world and, by role, the same World settings (details), Members and Invite codes dialogs as the main menu's world row; quitting stays in the main menu. | Owners, world admins and platform admins kick, ban and manage codes without leaving the world; the world server already answers lobby requests during a stay. No plan had an in-world menu (Stage 2's settings dialog is the player's own settings, #138; Stage 6's world overview is teams and statistics, #109). Spec section 16. |
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 Implemented this way in Stage 1 Task 7.
 
@@ -975,7 +983,9 @@ While building the images (Stage 1 Task 8), the plan's command for the world ser
 | 198 | Publishing the server image | `automata-server` follows the existing rule of `build-push-images.yaml`: built on pushes to `master`, `feature/**`, `fix/**` and on PRs into `master` and `feature/**`, pushed to `ghcr.io` only for release tags (`v*.*.*`). | A branch push writes nothing to the registry. Stage 6's Helm chart deploys a tagged image, or that stage changes the rule. |
 | 199 | Repository docs | AGENTS.md's quality gates follow CI (frontend: lint, test, type-check, build; Automata: core and server test, lint, type-check, server integration tests), its purpose and install lines name the four workspaces; README's "Automata game server" section documents the image's repository-root context and the compose service. | Extends Task 8's AGENTS.md change beyond the map, the CI sentence and the start command. |
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 Implemented this way in Stage 1 Task 8.
 
@@ -1046,7 +1056,9 @@ The author answered open question 92 in two rounds: stamina, crouching, climbing
 
 Stage 2 Task 2 built the world plan, biomes, heights, water, hazard zones and caves in core (`automata/core/src/terrain/`), with the guarantees of #69, #71, #96, #132, #157, #158, #203 and #206 holding by construction and pinned by a test over 72 worlds. The generation numbers that neither the catalogue nor this log set are proposed below; all live in `terrain/params.ts`, version 1's table.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 Implemented this way in Stage 2 Task 2.
 
@@ -1062,7 +1074,9 @@ Implemented this way in Stage 2 Task 2.
 
 Stage 2 Task 4 generated deposits, world objects and ruins per 64 m region (`automata/core/src/gen/`), with the spawn's deposits (#158) and the vaults (#157) guaranteed through the world plan, and colliders for #205. The catalogue sets the deposit densities, purities, spawn distances and ruin rates; the rest is proposed below, all in version 1's parameter table.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 Implemented this way in Stage 2 Task 4.
 
@@ -1101,7 +1115,9 @@ Implemented this way in Stage 2 Task 4.
 
 Stage 2 Task 5 brought the terrain to the browser: protocol version 2 carries a world's generation settings to the client, a pool of terrain workers generates and meshes chunks, and the world view draws terrain, water, objects, ruins and the sky of the day cycle. The browser check in headless Chromium found that pipelines with an automatic layout cannot use dynamic offsets (every frame failed validation until the terrain and water layers got explicit layouts). It also found that nights were too dark, so the night's ambient light rose from the plan's 35 % to 70 %.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 Implemented this way in Stage 2 Task 5.
 
@@ -1132,7 +1148,9 @@ Implemented this way in Stage 2 Task 5.
 
 Stage 2 Task 6 brought movement (#207–#213): core's physics predicts on the client and checks on the server against the same terrain and colliders, players come back where they left (#204), and the in-world menu returns them to the spawn (#210).
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 Implemented this way in Stage 2 Task 6.
 
@@ -1180,7 +1198,9 @@ Implemented this way in Stage 2 Task 6.
 
 214. **Cave floors are walkable both ways.** The generator gives cave tunnels a walkway floor without lips where tunnels meet, still within generator version 1. A core test walks every planned system of 8 seeds down and back up with the physics body, and Task 2's cave guarantees are checked again. The alternatives were straighter entrances (random systems could still trap a player), steeper steps in caves (departing from #209) and leaving it to Return to spawn. Decided by the author after Stage 2 Task 6's browser check (2026-12-03 Task 6 entry).
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 Implemented this way after Stage 2 Task 6. Generator version 1 changed (its golden files are rewritten); generator version 1 stays open until Stage 2's last commit (B5).
 
@@ -1203,7 +1223,9 @@ Implemented this way after Stage 2 Task 6. Generator version 1 changed (its gold
 
 The author's playtest after the walkable cave floors found three problems: no jump on sloped ground, mouse look losing small movements, and stones lying upright on slopes.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 Implemented this way after Stage 2 Task 6. Generation is unchanged, so generator version 1 and its golden files stay as they are.
 
@@ -1221,7 +1243,9 @@ Implemented this way after Stage 2 Task 6. Generation is unchanged, so generator
 
 A playtest on Windows found the view turning by about 180° at once now and then while looking around.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 Implemented this way in `frontend/src/automata/input/FirstPersonControls.ts`. The server and the wire are unchanged: the heading is the client's alone.
 
@@ -1255,7 +1279,9 @@ The author asked what the team needs to pre-produce art, at which scales, and ho
 | 225 | Avatar and held tools | A simple avatar sized to the player's capsule (1.8 m tall, 0.6 m wide) for other players, and first-person models for the axe, the pickaxes, the scanner and the healing items, with the grip as origin (open question 105). | New assets outside the catalogue; the asset test of #51 covers them. Presence swaps its placeholder for the avatar; held tools come with gathering in Stage 3. |
 | 226 | Run directions | Belts and pipes run along the grid axes only and turn 90° at supports and ports, with corner pieces. They still pitch up to about 27° (1:2, #60) (open question 106). | Square support heads; a run occupies a row of cells. |
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 Implemented this way; core's gates pass (spec section 9's determinism lint does not cover `catalog/`, which holds integers and halves only).
 
@@ -1279,7 +1305,9 @@ Implemented this way; core's gates pass (spec section 9's determinism lint does 
 
 Task 7 is split (stage 2 plan): 7a brings the map side, 7b the settings (#138). Until 7b, the minimap's switch is kept per device.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 - **Explored area** (`automata/core/src/world/explored.ts`): 32 m cells; a cell is explored once the player stood within 160 m of its centre (centre distance, inclusive). Cells come in sparse tiles of 32 × 32 (1024 m square), one bit each, 128 bytes per tile; a large world has at most 33 × 33 tiles (about 140 KB). Integer math on 1/256 m positions, so server and client agree.
   - The server reveals on every move it accepts and at the corrected pose after a correction; the client reveals around its predicted pose every 8 m moved, so the map grows at once. The server's record wins on the next visit.
@@ -1299,7 +1327,9 @@ The settings menu of #138 with #211's hold or toggle. The GDD and spec name the 
 
 - **Field of view is horizontal** (the author's choice): 60–110°, default 90°. The camera turns it into a vertical angle each frame for the view's aspect ratio, capped at 120° for very tall windows. The fixed vertical 70° of Task 5 was about 102° across a 16:9 view, so the default view is a little narrower than before.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 - **Synced settings** (`automata/core/src/world/userSettings.ts`), stored in `automata_profiles.settings`:
   - one key per action, a `KeyboardEvent.code`, for forward, back, left, right, jump, sprint, crouch, fly (platform admins only, #212) and map; W S A D, Space, left Shift, C, F and M by default. Both sides of Shift and Control count as one key, so right Shift still sprints. Two actions on one key are refused, by the dialog and by the guard;
@@ -1359,7 +1389,9 @@ The laptop numbers (2026-12-11) come from a Ryzen 7 5800H with its integrated Ra
 - **fps on an integrated GPU, and the chunk time on a laptop CPU.** Headless Chromium on this machine offers only SwiftShader (a fallback adapter): with hardware Vulkan its GPU process crashes, and the machine's Radeon 610M is not exposed to the system. SwiftShader's 15–27 fps say nothing about a GPU. As the plan says, the author measures on a laptop with an integrated GPU: a development build, a world at the default settings, and `automataDebug.stats` in the browser console (`fps`, `chunkMeanMs`, `chunkP95Ms`, `chunksDrawn`) after standing at the spawn for 30 s and after sprinting for 30 s. The default view distance of 384 m (Task 7b) stays proposed until then. If the laptop misses 60 fps or 5 ms, the plan is: default view distance 256 m, and the object distance of medium quality down to 128 m; a profile in Chromium's performance panel decides whether the terrain or the objects cost more.
   - **Measured (2026-12-11, numbers above):** 142–144 fps in Firefox and Chromium on the integrated Radeon of a Ryzen 7 5800H, held at the display's 144 Hz, so the GPU has headroom at 384 m and medium quality. The miss is only the chunk time, which delays streaming and is not a cost of the view distance per frame. **Confirmed by the author (2026-12-11):** 384 m stays the default view distance; the 256 m fallback is not used.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 - **Development hooks for the check:** `automataDebug` (development builds only) gains `workerChecksum(request)` (an FNV-1a checksum of what this client's terrain workers make for a chunk or region request, without the timing; `frontend/src/automata/workers/checksum.ts`, with a test), `dayTimeMs()`, `explored()` (tiles and cells) and `entrances` (the ends of each planned cave's entrance tunnels). Production builds have none of them.
 - **A hot reload shifts the time of day** (development only): when Vite reloads the world view, it mounts again with the stored `Welcome` but a new start time, so its time of day lags by the time since `Welcome` (1.3 s in the check). Entering again fixes it. Nothing to change.
@@ -1377,7 +1409,9 @@ Refining the Stage 3 plan to step level (#176) against the code after Stage 2 tu
 | 229 | Stage 3 task order | Vertical slices, as in Stage 2: region replication and an entity layer come first, and each task then brings its rules, server actions and UI together, with a browser check per task. Same scope as before. | The plan's tasks are renumbered: the old Task 10, replication, becomes Task 2, and hiding name labels behind rock (2026-12-03 Task 6 entry) moves with it. |
 | 230 | Buildings in Stage 3 | Every tier 0–1 building of the catalogue can be placed in Stage 3, except the engine link (Stage 4, #64). Machines stay inert until Stage 4. | Workbench, wooden chest, wooden supports, foundations, ramps, walls, roofs, stairs, railings, lanterns, belt T1 runs, vertical belts, splitter, merger, item sink, furnace and burner extractor. An inert machine has no recipe, buffer or menu yet; an extractor still snaps to a free deposit and holds it (#72). |
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below; the starting values are still tuned in playtests.
 
 - **In-world requests by subject:** the in-world control range 0x30–0x3F has 12 free tags, and Stage 3 adds several dozen requests. Each subject takes one tag with an `op` field in its JSON: `Inventory` (moves, splits, drops, give), `Gather`, `Craft`, `Build` (place, remove, configure, drag), `Container`, `Team`, `Chat` (messages and pings), `Player` (use item, respawn, go to player). Results keep the `Result` frame with reason codes (#166).
 - **Starting values of the plan** (tuned in playtests): reach 5 m for picking up, mining, felling and opening, 24 m for building (#52); region subscriptions up to 768 m (the largest view distance) around the player; team invites valid for 5 minutes while both stay in the world; chat messages up to 200 code points, 1 per second with a burst of 5, pings 1 per 2 s; holding the mouse button keeps mining progress only while the target stays the same.
@@ -1456,7 +1490,9 @@ Stage 3 Task 1 is implemented (plan `2026-12-02-automata-stage-3-building.md`): 
 - **Gates**: core 38 suites, 807 tests, lint and type-check clean; server 18 suites, 398 tests, 38 integration tests, lint and type-check clean; frontend 31 files, 224 tests, lint (the 7 older warnings outside Automata), type-check and build. Prettier clean.
 - **Browser check** (headless Chromium with WebGPU on SwiftShader, own stack on ports 3100–3103: scratch MongoDB, world server with `MONGODB_URL` and `AUTOMATA_DEV_COMMANDS=1`, backend `start:docker` with the MongoDB login, Vite): `admin` (a platform admin) created a world; Welcome allowed the give command and the world menu showed "Give items". Gave 150 stone (two stacks: 100 and 50) and 80 wood; moved the 50 stone to slot 14 by clicking, split the wood with Shift onto slot 21 (40 and 40), dragged one wood stack onto slot 5 with a real drag (CDP `Input.setInterceptDrags`), and got "Only a suit goes into the suit slot." for wood dropped on the suit slot. 3 and the mouse wheel under pointer lock selected hotbar slots 3 and 4. After a page reload and entering again, slots and selection were identical; MongoDB held the record (inventory, `hotbar: 3`, `health: 100`, `teamId: 1`), the solo team "Teacher" (the display name) and the progress `obtained: ["stone", "wood"]`. With the world server restarted without the flag, the same admin's menu had no "Give items" and the inventory was unchanged. No console errors. The settings dialog lists the Inventory key (Tab).
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below, except the key binding, which #241 changes.
 
 - **Inventory rules** (`items/inventory.ts`): adding fills stacks of the item first, then empty slots, both in slot order, so the hotbar fills first; it never fills the suit slot. Taking (crafting and costs, Tasks 3 and 4) takes from the last slots first, so the hotbar's stacks last longest, all or nothing; a worn suit is neither counted nor taken. A whole-stack move merges onto the same item as far as it fits (the rest stays) or swaps with another item; a split moves a count into an empty slot or onto the same item, and is refused onto another item or a full stack (`inventory.occupied`). Only suits go into the suit slot, also in a swap.
 - **The window**: dragging or clicking a stack and then a slot moves it; Shift moves half, rounded up. The hotbar row sits apart above the other 32 slots, the suit slot beside them. Until the icons of Task 10, item names stand in, with the count when above 1.
@@ -1483,7 +1519,9 @@ Stage 3 Task 2 is implemented (plan `2026-12-02-automata-stage-3-building.md`): 
 - **Gates**: core 42 suites, 1 286 tests, lint and type-check clean; server 20 suites, 424 tests, 44 integration tests (the reload scenario against MongoDB among them), lint and type-check clean; frontend 33 files, 237 tests, lint (the 7 older warnings outside Automata), type-check and build. Prettier clean on the changed source and test files (README and this log were not Prettier-formatted before and stay so).
 - **Browser check** (headless Chromium with WebGPU on SwiftShader, own stack on ports 3100–3103: scratch MongoDB, world server with `MONGODB_URL` and `AUTOMATA_DEV_COMMANDS=1`, backend `start:docker` with the MongoDB login, Vite): `admin` (a platform admin) created a public world and `user1` entered it from the public list. The admin placed 11 entities near the spawn with `automataDebug.place` (foundation, wall, furnace, ramp, stairs, lantern, a 5 m wooden support, chest, splitter, workbench, burner extractor); both clients listed the same entities and drew them. Two were removed and placed again, which both clients followed; a placement on a taken cell answered `build.occupied`, a second removal `build.notFound`. `user1` walked into the wall and stopped at x 15.305 (its face at 15 plus the body's 0.3 m) and jumped onto the foundation, standing on its top at y 9.000, with no correction. The admin flew 1 km east and back: their client dropped all 11 entities between 407 and 601 m out (view distance 384 m, kept one region longer) and had the same 11 back on return; over the same stretch `user1` stopped getting the admin's states, so neither their box nor their name label showed, and got them again on return; no corrections. MongoDB held the 11 entities with builder and region, and not the removed ones. No console errors; the only warnings were the development build's double connect of the session socket, from before this task.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below; loading a world's entities with the world was asked separately and kept.
 
 - **A world's entities load with the world**: the plan had them loaded per region on demand. The server loads a world's entities and changed objects with the world instead, as its teams and progress: Stage 4's simulation ticks every machine of a loaded world whether a player is near or not (spec section 13, catch-up in section 15), so a region could never unload while its world runs, and at the cap of 20 000 entities (#139) a world's records stay a few MB. Regions are what clients subscribe to and what the store indexes.
 - **Entity record**: `{entityId, kind, cell, rotation, height, teamId, config}` on both sides; the server and the store add `builder` (the user id, #36, never sent) and `placedAt`, the store `worldId` and `region`. `height` joins the plan's fields, since supports and vertical pieces are built at a chosen height (#60) and the occupancy needs it; for other pieces it is the shape's own. `cell` is the footprint's lowest corner after rotation, and the model's origin (#51) is the bottom centre of that footprint. Entity ids are u32 per world, counting up from the largest stored id + 1, records that could not be read included. An entity belongs to the region of its cell; its footprint may reach into the next one. Stored records of an unknown kind or overlapping another are left out on load (and left in the store) with a log line.
@@ -1511,7 +1549,9 @@ Stage 3 Task 3 is implemented (plan `2026-12-02-automata-stage-3-building.md`): 
 - **Gates**: core 47 suites, 1 359 tests, lint and type-check clean; server 21 suites, 444 tests, 45 integration tests, lint and type-check clean; frontend 36 files, 253 tests, lint (the 7 older warnings outside Automata), type-check and build. Prettier clean on the changed source and test files.
 - **Browser check** (headless Chromium with WebGPU on SwiftShader, own stack on ports 3100–3103: scratch MongoDB, world server with `MONGODB_URL` and `AUTOMATA_DEV_COMMANDS=1`, backend `start:docker` with the MongoDB login, Vite): `admin` created a public world, `user1` entered it. `user1` walked east of the spawn with the keys, aimed at 8 branches and 5 loose stones and pressed E: each went into the inventory (8 wood, 5 stone) and both clients marked each one harvested at once; the admin's client drew 6 objects fewer within a second. Twice the aim took a tree trunk the player stood against instead of the stone or branch behind it, as it should; from the other side the pick-up worked. The crosshair showed "Branch / E: pick up". In the inventory window the crafting list showed both hand recipes and the note about the workbench; "Craft" made a stone axe and a stone pickaxe, and the unlocks listed both. With the axe selected (3), holding the left mouse button on a tree for 6.6 s felled it: 6 wood, 2 saplings, 1 resin, the bar at 48 % after 3 s, and the tree gone on both clients. With the pickaxe (1) on a rock formation, 15 stone in 30 s, `remaining` counting down from 14, then the formation was gone on both clients. After "Leave world" and entering again, all 15 harvested objects stayed gone for both players and the inventory and unlocks were unchanged; MongoDB held 15 `harvested` records and team 2's progress (`wood`, `stone`, `stoneAxe`, `stonePickaxe`, `sapling`, `resin`). The admin gave themselves 4 resin with the give dialog, placed a workbench (`automataDebug.place`), aimed at it ("Workbench / E: craft") and pressed E: the inventory window opened with the workbench recipes, locked ones greyed with what unlocks them, and Shift-click on Salve made 2 salves. `user1` at the admin's workbench saw "Another team's" and got `craft.station`. `user1` mined a stone deposit by hand: 2 stone in 4 s, `remaining` null, the deposit still there. No console errors; the only warnings were the development build's double connect of the session socket, from before this task.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below, except a step that does not fit the inventory (#240) and the interact key's conflict (#241). The raw resources of tiers 2–5 and the tool in hand were asked separately and kept.
 
 - **Raw resources of tiers 2–5 in the item list**: iron ore, limestone, thrumite, sulfur, pyrelith ore, sand, rimeglass and ice are appended to `ITEM_IDS` (catalogue section 2's tiers, S100), so every solid deposit and wall formation yields an item. The stone pickaxe mines the non-tiered ones (limestone, sulfur, sand, ice) already; they count as obtained, while their recipes wait for their tiers (#64).
 - **The tool in hand**: the selected hotbar item is the tool (#112, the held tools of Task 10): the axe fells, a pickaxe mines; with anything else, or nothing, the answer is `gather.tool`. Selecting another slot or moving the tool away while holding the button stops gathering with `gather.tool`.
@@ -1606,13 +1646,31 @@ All as written below. The keys stay for now; the author wants to be asked again 
 - The ghost's look (green or red, 45 % opaque, half lit) until the team's models (Task 10).
 - Crates stand in the removed building's lowest corner cell: under an extractor that is inside the deposit's marker, half hidden. Task 6 decides where crates and piles go when ground piles come.
 
-## Where things stand (2026-12-18, Stage 3 Task 4)
+## 2026-12-28 — Confirmations and belt decisions
+
+Before Stage 3 Task 5 the author went through what was still open: how belts are dragged, turned and removed, the proposals of Stage 3 Tasks 1–3, the older ones of Stages 1 and 2 and of the asset brief, and the two hardening notes from the Stage 1 review. The confirmed proposals are marked in their entries. The Stage 2 review comment turned out to be on issue 443 since 2026-12-17.
+
+### Decided (by the author)
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 236 | Dragging a belt | Click the start, then click the end; the right button cancels. An end that is not in line with the start gives one corner, with an automatic support there; R flips which axis comes first. | Settles the GDD (click, click) against the Stage 3 plan (hold and release). One can look around and walk between the clicks. More corners take more drags. |
+| 237 | Height of supports and vertical belts | While a piece of adjustable height is selected in build mode, the mouse wheel changes its height instead of the hotbar slot. | Keys 1–8 still pick slots; no new key. |
+| 238 | Removing part of a belt | A tap on X removes the metre under the crosshair, holding X the whole stretch between two anchors. | Completes #75: a metre makes room for a splitter, a stretch clears a line. What is left of a run stays as one or two runs. |
+| 239 | Belts without their anchor | Removing a support or a machine leaves its belts where they are; putting it back connects them again. | As foundations, belts need nothing underneath once they stand (#59). The anchors of #60 and #226 are a rule for building a run, not for keeping it. |
+| 240 | Gathering with a full inventory | A finished step's yields that do not fit drop into a ground pile at the player's feet instead of being lost, and gathering stops with `inventory.full`. | Changes the 2026-12-18 Task 3 entry. Built with the ground piles in Task 6. Gathering stops so that endless deposits cannot fill a world with piles. Assumed: starting with no room for one step stays refused. |
+| 241 | Saved keys and new actions | A player's saved bindings stay when a new action's default key is already taken; the new action gets a free key. | Replaces the reset to the defaults (2026-12-18 Task 1 and Task 3 entries). Two actions saved on one key are still refused. |
+
+- **Hardening from the Stage 1 review:** both notes are done before Task 5, as a commit of their own.
+- **Traversal gear (open question 93)** stays open: the author plays with belts, ramps and foundations first and is asked again at the end of Stage 3, before Stage 4 puts the catalogue into code.
+
+## Where things stand (2026-12-28, before Stage 3 Task 5)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.
 
 1. **Review the new spec and plans:** [`docs/superpowers/specs/2026-12-02-automata-design.md`](../superpowers/specs/2026-12-02-automata-design.md) and the six `2026-12-02-automata-stage-*.md` plans. The schedule in spec section 22 is a proposal.
 2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`) is finished and reviewed. Tasks 1–7 built the workspaces, protocol in core, game assignment type with loader validation, access check and WebSocket proxy, world server with worker pool, stores and presence, lobby with worlds, invite codes and moderation, frontend with Vitest, string table, connection, main menu and dialogs, presence view with an in-world moderation menu, and lab sheet drawer (#165's check passed; #177, #179–#195); #171 is raised as [issue 457](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/457). Task 8 brought CI jobs and path filters for `automata/**`, frontend and all-in-one images from the repository root, the `automata-server` image and compose service, AGENTS.md and README (#196–#199); both workflows ran the new jobs on `2446896` and passed. Task 9 verified it end to end: all gates pass in the four workspaces, the manual check passed every item of the plan, the gap it found is fixed (#201), and README documents the local run. Stage 1's review comment (gates, manual check, screenshots, AI usage) is posted on [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), from the comparison of `ba44ee3` to `3b5e643` (#200); later stages are reviewed the same way, on the feature branch (#202).
-3. **Stage 2** (`2026-12-02-automata-stage-2-world.md`, target 2027-01-17) is implemented and verified; only the fps measurement on an integrated GPU is left. Its plan is refined to step level (#176), with the world centre and spawn, position across visits, object collision and the biome distance bound decided (#203–#206), and movement settled (#207–#213: unlimited sprint, crouching with an edge guard, no climbing, return to spawn, hold or toggle, fly mode for platform admins, snappy feel). It is implemented task by task on the feature branch (#202). Done:
+3. **Stage 2** (`2026-12-02-automata-stage-2-world.md`, target 2027-01-17) is implemented and verified. Its plan is refined to step level (#176), with the world centre and spawn, position across visits, object collision and the biome distance bound decided (#203–#206), and movement settled (#207–#213: unlimited sprint, crouching with an edge guard, no climbing, return to spawn, hold or toggle, fly mode for platform admins, snappy feel). It is implemented task by task on the feature branch (#202). Done:
    - Tasks 1–4: math, terrain, chunks and meshing, deposits, objects and ruins;
    - Task 5: terrain streaming and rendering in the browser;
    - Task 6: movement, swimming, the server's movement check, stored positions and return to spawn.
@@ -1625,16 +1683,15 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    Firefox on the desktop gives 180 fps, but its chunk time misses the 5 ms budget (p95 7 ms; the Task 8 entry has the plan, parked for now: a TypeScript rewrite of the mesher first, WebAssembly only if that is not enough).
    The laptop (Ryzen 7 5800H, integrated Radeon) is measured (2026-12-11): 142–144 fps in Firefox and Chromium at 384 m, the display's limit; chunk time p95 5.6 ms in Chromium and 10–14 ms in Firefox, so the mesher rewrite was unparked and done (#231–#233, 2026-12-11 "Chunk time" entry: about 2.6 → 1.3 ms per surface chunk in Node, output bit-identical; Firefox on the laptop standing p95 10 → 4 ms, moving p95 14 → 10 ms). 384 m stays the default view distance (confirmed by the author).
    The Firefox profile traced the rest of the moving p95 to Firefox discarding its workers' compiled code every 5 s; it is accepted until Stage 6's performance pass, and the budget is 5 ms on average in every browser, the p95 in Chromium (#234, #235).
-   Next: the stage's review comment on issue 443.
-   The proposals of each task wait in their entries for confirmation. Traversal gear stays open until Stage 4 (open question 93).
-4. **Stage 3** (`2026-12-02-automata-stage-3-building.md`, target 2027-02-07) is refined to step level (2026-12-10 "Stage 3 plan refinement" entry): vertical slices with a browser check per task (#229), every tier 0–1 building but the engine link placeable while machines stay inert (#230), a give command for platform admins behind `AUTOMATA_DEV_COMMANDS` (#227), and "go to player" for platform admins (#228, answering open question 94). Its in-world requests by subject and its starting values wait in that entry for confirmation. Done:
-   - Task 1: items, inventory, solo teams and the HUD (2026-12-18 entry): protocol 3 with `Inventory` and `InventoryView`, the tier 0–1 catalogue subset in core, teams and their progress in the stores, the batched writer, the give command, hotbar, inventory window and give dialog; browser check passed. Its inventory, wire, team and record details wait in that entry for confirmation.
-   - Task 2: entities, region replication and the entity layer (2026-12-18 entry): the grid, occupancy and building colliders in core, harvested objects, region subscriptions with paced snapshots, presence by region, the development Build ops, and the client's entity store and placeholder layer; browser check passed with two users. Its proposals wait in that entry for confirmation, first among them loading a world's entities with the world instead of per region.
-   - Task 3: gathering, harvested state, crafting and unlocks (2026-12-18 entry): reach, gathering, crafting and unlock rules in core, `Gather`, `Craft`, `Unlocks`, `GatherProgress` and `ObjectHarvested` on the wire, held progress and partly mined formations on the server, the crosshair, aiming, progress bar and crafting list in the browser; browser check passed with two users. Its proposals wait in that entry for confirmation, first among them the raw resources of tiers 2–5 in the item list and the tool being the item in hand.
+   The stage's review comment is on issue 443 (2026-12-17), and the proposals of its tasks are confirmed (2026-12-28). Traversal gear is asked again at the end of Stage 3 (open question 93).
+4. **Stage 3** (`2026-12-02-automata-stage-3-building.md`, target 2027-02-07) is refined to step level (2026-12-10 "Stage 3 plan refinement" entry): vertical slices with a browser check per task (#229), every tier 0–1 building but the engine link placeable while machines stay inert (#230), a give command for platform admins behind `AUTOMATA_DEV_COMMANDS` (#227), and "go to player" for platform admins (#228, answering open question 94). Its in-world requests by subject and its starting values are confirmed (2026-12-28). Done:
+   - Task 1: items, inventory, solo teams and the HUD (2026-12-18 entry): protocol 3 with `Inventory` and `InventoryView`, the tier 0–1 catalogue subset in core, teams and their progress in the stores, the batched writer, the give command, hotbar, inventory window and give dialog; browser check passed. Its details are confirmed (2026-12-28), but for saved keys (#241).
+   - Task 2: entities, region replication and the entity layer (2026-12-18 entry): the grid, occupancy and building colliders in core, harvested objects, region subscriptions with paced snapshots, presence by region, the development Build ops, and the client's entity store and placeholder layer; browser check passed with two users. Its proposals are confirmed (2026-12-28), loading a world's entities with the world among them.
+   - Task 3: gathering, harvested state, crafting and unlocks (2026-12-18 entry): reach, gathering, crafting and unlock rules in core, `Gather`, `Craft`, `Unlocks`, `GatherProgress` and `ObjectHarvested` on the wire, held progress and partly mined formations on the server, the crosshair, aiming, progress bar and crafting list in the browser; browser check passed with two users. Its proposals are confirmed (2026-12-28), but for gathering with a full inventory (#240, built in Task 6).
    - Task 4: placement, costs, protection and limits in core and on the server, and the build mode, ghost and build menu in the browser (2026-12-18 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-18); the build keys are asked again at the end of the stage.
-   Next: Task 5 (supports, belts and drag placement).
-5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details wait there for confirmation.
-6. **Still open from Stage 1**, not blocking Stage 3. Two hardening notes from the Stage 1 review: a cap on queued lobby requests per session in the world server's `Host.ts`, and `maxPayload` on the proxy's upstream socket (`GameHandler.ts`). Proposed and awaiting confirmation: how the proxy answers a failing access check (2026-12-02 Task 4 entry), the world server's wire details (2026-12-02 Task 5 entry), the lobby's wire details (2026-12-03 Task 6 entry), the frontend's details (2026-12-03 Task 7 entry: reconnecting, client codes, position conventions, presence, dialog defaults, a retrying tab taking over, the lab sheet's advice for fast mice) and the details of CI, images and compose (2026-12-03 Task 8 entry). [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443) tracks Automata (#178); when it closes is proposed in the 2026-12-02 tracking-issue entry.
+   Next: Task 5 (supports, belts and drag placement), with #236–#239.
+5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
+6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are being done before Task 5.
 
 - **Re-checking numbers:** the reference factories (catalogue section 9) and the belt and pipe tables (section 6) come from a throwaway recipe model outside the repo. When a recipe, a machine rate or a phase quantity changes, re-check them from the recipe tables in section 4; from Stage 4 on, core tests do this (Stage 4 Task 1).
 - **Known thin spot:** tier 4's biggest line (256 items/min) is only 7 % above belt T3 (#150), because phase 4's lines grow little; playtests decide whether phase 4 or the belts change.

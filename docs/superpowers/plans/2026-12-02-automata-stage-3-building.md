@@ -131,8 +131,8 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 - Modify: `frontend/src/automata/build/{BuildMode.ts,Ghost.ts}` (drag from port or support to a point, the ghost of supports and the run, the total cost), `frontend/src/automata/render/entityModels.ts` (belt, corner and support placeholders, port collars at every port, #218).
 
 - [ ] **Step 1:** Failing core tests: support heights and stacking; a run from a furnace's output port to a support 16 m away is level and valid, 17 m is not; slopes over 1:2 refused; corners only at supports and ports; automatic supports every ≤ 16 m on a long drag; the drag's total cost; a run into another team's port refused.
-- [ ] **Step 2:** Failing server tests: a drag is paid in full or refused; removing the middle of a run refunds that part and leaves two runs; the run counts as one building (#167); occupancy property test extended to runs.
-- [ ] **Step 3:** Failing frontend tests: dragging shows the supports and the total cost; releasing sends one `Build{drag}`.
+- [ ] **Step 2:** Failing server tests: a drag is paid in full or refused; removing the middle of a run refunds that part and leaves two runs, removing the stretch takes all of it (#238); removing a support or a machine leaves its runs (#239); the run counts as one building (#167); occupancy property test extended to runs.
+- [ ] **Step 3:** Failing frontend tests: after the first click the ghost shows the supports, the run and the total cost; the second click sends one `Build{drag}`; R flips the corner's direction and the right button cancels (#236); the wheel sets the height of supports and vertical belts (#237); a tap on X removes a metre, holding it the stretch (#238).
 - [ ] **Step 4:** Implement.
 - [ ] **Step 5:** Browser check: give copper sheets and wood (#227); drag a belt from a burner extractor over two automatic supports to a furnace; walk on a belt on the ground; remove part of it.
 - [ ] **Step 6:** Record the support and run details in the decision log.
@@ -149,7 +149,7 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 - Create: `frontend/src/automata/ui/ContainerWindow.tsx` (with the access setting for the owning team, read-only for platform admins on private ones); `frontend/src/automata/render/entityModels.ts` gains piles, crates and saplings.
 
 - [ ] **Step 1:** Failing core tests: access per setting and role; pile splitting at 40 stacks; crates vanish when empty; engine parts refused for piles and public containers; saplings refused on foundations, grown exactly at 10 minutes.
-- [ ] **Step 2:** Failing server tests: two players share through a public chest and a pile; a private chest refuses the team owner and the world owner but lets a platform admin look without taking (#31); removing a private chest destroys its contents (#32); a sapling planted before unloading has grown after reloading 10 minutes later (#20, #41); item conservation property test extended to containers and piles.
+- [ ] **Step 2:** Failing server tests: two players share through a public chest and a pile; a private chest refuses the team owner and the world owner but lets a platform admin look without taking (#31); removing a private chest destroys its contents (#32); a sapling planted before unloading has grown after reloading 10 minutes later (#20, #41); a gathering step that does not fit drops into a pile at the player's feet and stops gathering (#240); item conservation property test extended to containers and piles.
 - [ ] **Step 3:** Failing frontend tests: the container window moves stacks both ways and shows the access setting only to the owning team; G drops the selected hotbar stack.
 - [ ] **Step 4:** Implement.
 - [ ] **Step 5:** Browser check, two users: a public chest and a pile shared; a private chest refused; plant a sapling first, and fell the grown tree 10 minutes later (growth runs on the server's clock; the client's day offset does not touch it).
@@ -235,7 +235,7 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
   - join one team and check what moved;
   - restart the server and find everything in place.
 - [ ] **Step 4:** Numbers for the review comment: bytes per second per client in a world with 1 000 buildings; time of a full region snapshot; fps with 1 000 buildings in view.
-- [ ] **Step 5:** Update the decision log's "Where things stand", ask the author again whether to change the build keys (Q, R, X, right click; Task 4 part 2 entry), tick this plan's boxes, and draft the review comment for issue 443 (gates, manual check, screenshots, numbers, AI usage; spec section 25) for the author to post. **Commit** `docs(automata): stage 3 verification` (if docs changed)
+- [ ] **Step 5:** Update the decision log's "Where things stand", ask the author again whether to change the build keys (Q, R, X, right click; Task 4 part 2 entry) and whether v1 gets traversal gear (open question 93), tick this plan's boxes, and draft the review comment for issue 443 (gates, manual check, screenshots, numbers, AI usage; spec section 25) for the author to post. **Commit** `docs(automata): stage 3 verification` (if docs changed)
 
 ## Acceptance criteria
 

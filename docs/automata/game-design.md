@@ -152,6 +152,7 @@ Placement, puzzle numbers and loot tables are in catalogue section 10. Desert va
 - Tools have no durability (#13).
 - A tool's tier decides what it can mine (see *Tier ladder*). With the tier the target requires, mining one item takes 2 s (#85); each tier above that cuts the time by 25 %, down to 1 s (#103).
 - Mining by hand is deliberately slower than the first extractor, so automating pays off right away: the burner extractor yields more than 30 items/min (#85, #93).
+- What a finished step yields beyond the inventory's room drops into a ground pile at the player's feet, and gathering stops (#240).
 
 ## 8. Crafting
 
@@ -242,7 +243,7 @@ Items, recipes and machines per tier are in catalogue section 4 (#152). Stone to
   - Steeper changes use vertical belts and vertical pipes: 1 to 16 m per piece, stackable, e.g. out of caves.
 - **Cost and refund (#1, #4, #56).** The cost is paid from the inventory when placing, as in Satisfactory; the build menu shows it. Removing a building puts its full cost back into the inventory. A drag placement shows its total cost, automatic supports included, and is refused as a whole if the inventory cannot pay it (#61). Removing a building that holds items, belts included, moves those items into the inventory; fluids and gases in it are lost (#75). Whatever does not fit, refund or contents, goes into a dismantle crate at the spot, which disappears when empty (#89, #94).
 - **Cosmetic pieces (#136).** Walls, windows, roofs, stairs, railings and lamps, without gameplay effects. Like every building they cost materials and count towards the building limits (#87); stairs are walkable (#104). Lamps need no power and light caves and nights.
-- **Placement (#52).** Drag placement for belts, pipes and wires (click the start, click the end). Build reach about 20–30 m. Belts and pipes run along the grid axes and turn 90° at supports and ports (#226).
+- **Placement (#52).** Drag placement for belts, pipes and wires (click the start, click the end; one corner at most, R flips its direction, #236). The mouse wheel sets the height of supports and vertical pieces while building (#237). Build reach about 20–30 m. Belts and pipes run along the grid axes and turn 90° at supports and ports (#226). A tap on X removes one metre of a belt, holding X the stretch between two anchors (#238); belts stay when a support or machine at their end is removed (#239).
 
 ## 11. Logistics and production
 
