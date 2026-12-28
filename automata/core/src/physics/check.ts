@@ -7,7 +7,8 @@
 //   may overdraw it by 0.5 m, which later moves pay back;
 // - rising: at most a jump plus a step plus 0.25 m above the last ground;
 // - airtime: after 1 s in the air the body must follow the ballistic
-//   curve from where it left the ground, with 1 m of slack;
+//   curve from where it left the ground, with 1 m of slack; who stood
+//   still sent no moves, so of the pause before a jump only 0.1 s counts;
 // - collision: the body may not sit in rock or a collider by more than
 //   0.1 m (its height by the crouch flag), nor pass through them;
 // - the edge: no further than the swim limit beyond the radius, nor below
@@ -48,6 +49,9 @@ const SLACK = m(0.5);
 const RISE = m(1.25) + STEP + m(0.25);
 const BALLISTIC_AFTER_MS = 1000;
 const BALLISTIC_SLACK = m(1);
+// the client sends a move every 50 ms while it moves, so the first one in
+// the air left the ground no longer ago than two of them
+const TAKEOFF_MS = 100;
 const MAX_AIR_MS = 60_000; // keeps the curve's arithmetic small
 const PENETRATION = m(0.1);
 const PATH_STEP = m(0.25);
@@ -264,7 +268,8 @@ export function checkMove(
   // in the air: no higher than a jump above the last ground, and after a
   // second along the ballistic curve
   if (move.y - state.groundY > RISE) return { accepted: false, reason: "rise" };
-  const airMs = min(MAX_AIR_MS, state.airMs + elapsed);
+  const flown = state.airMs === 0 ? min(TAKEOFF_MS, elapsed) : elapsed;
+  const airMs = min(MAX_AIR_MS, state.airMs + flown);
   if (airMs > BALLISTIC_AFTER_MS) {
     const highest =
       state.launchY +

@@ -167,6 +167,30 @@ describe("movement check", () => {
     ).toBe(true);
   });
 
+  it.each([33, 58, 66, 100])(
+    "accepts a jump after standing still, the first move %d ms into it",
+    (first) => {
+      // standing still sends no moves; the pause is no time in the air
+      for (const still of [0, 700, 1000, 60_000]) {
+        let state = startCheck(0, 0, 0, 0);
+        let body = stepBody(flat, bodyAt(0, 0, 0), NO_INPUT, 50, RADIUS);
+        let ms = first;
+        body = stepBody(flat, body, { ...NO_INPUT, jump: true }, ms, RADIUS);
+        for (let i = 0; i < 20; i++) {
+          const { x, y, z } = body;
+          const move = { x, y, z, flags: 0, correction: 0 };
+          const now = still + ms;
+          const checked = checkMove(flat, state, move, now, RADIUS, false);
+          expect(checked).toMatchObject({ accepted: true });
+          if (checked.accepted) state = checked.state;
+          body = stepBody(flat, body, NO_INPUT, 50, RADIUS);
+          ms += 50;
+        }
+        expect(body.y).toBe(0);
+      }
+    },
+  );
+
   it("refuses rising without support and hovering", () => {
     const start = startCheck(0, 0, 0, 0);
     expect(
