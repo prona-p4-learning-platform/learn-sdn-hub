@@ -32,7 +32,9 @@ import {
 } from "../rules/teams";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import {
+  type MapCrate,
   MAX_MARKERS,
+  MAX_SHOWN_CRATES,
   type MapMarker,
   isMapMarker,
   isMarkerLabel,
@@ -329,11 +331,12 @@ export interface RemoveMapMarker {
   markerId: number;
 }
 
-// server → client: all of the player's markers in this world, after
-// Welcome and after each change
+// server → client: all of the player's markers in this world, and their
+// death crates (Stage 3 Task 8, #146), after Welcome and after each change
 export interface MapMarkers {
   type: "MapMarkers";
   markers: MapMarker[];
+  crates?: MapCrate[]; // missing without any
 }
 
 // the most a give request asks for: a full inventory of an S100 item
@@ -562,6 +565,21 @@ export interface TeamView {
   notes: TeamNote[];
 }
 
+// Player (Stage 3 Task 8): what the player does with themselves; counts
+// towards the 10 actions a second (#52).
+// - useItem: the healing item in hand (rules/health.ts), pressed once
+//   (#247). Answered when it is over: ok once it healed, after USE_MS, or
+//   use.stopped when another item came in hand or the player died; at once
+//   with use.nothing, use.locked or use.full. Only ok uses the item up.
+// A dead player comes back without a request (#246); the choice of a
+// teleport beacon (#105) will need one.
+export type PlayerOp = { op: "useItem" };
+
+export type PlayerRequest = {
+  type: "Player";
+  requestId: number;
+} & PlayerOp;
+
 // the highest tier a team can open (6, concordite) with room to spare
 export const MAX_TIER = 15;
 
@@ -614,7 +632,8 @@ export type ControlMessage =
   | CraftRequest
   | Unlocks
   | TeamRequest
-  | TeamView;
+  | TeamView
+  | PlayerRequest;
 
 export type ControlType = ControlMessage["type"];
 
@@ -1328,7 +1347,18 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
         label: marker.label,
       });
     }
-    return { type: "MapMarkers", markers };
+    if (value.crates === undefined) return { type: "MapMarkers", markers };
+    const crates = listOf(
+      value.crates,
+      MAX_SHOWN_CRATES,
+      ({ entityId, x, z }): MapCrate | null =>
+        isInteger(entityId, 1, U32_MAX) &&
+        isInteger(x, I32_MIN, I32_MAX) &&
+        isInteger(z, I32_MIN, I32_MAX)
+          ? { entityId, x, z }
+          : null,
+    );
+    return crates && { type: "MapMarkers", markers, crates };
   },
 
   Inventory: (value) => {
@@ -1356,6 +1386,11 @@ export const controlGuards: { [T in ControlType]: ControlGuard<T> } = {
   },
 
   TeamView: (value) => (isRecord(value) ? teamView(value) : null),
+
+  Player: (value) =>
+    isRecord(value) && isRequestId(value.requestId) && value.op === "useItem"
+      ? { type: "Player", requestId: value.requestId, op: value.op }
+      : null,
 
   Gather: (value) => {
     if (!isRecord(value) || !isRequestId(value.requestId)) return null;

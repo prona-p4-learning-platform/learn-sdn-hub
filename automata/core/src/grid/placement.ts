@@ -38,6 +38,7 @@ import { UNIT } from "../physics/world";
 import type { ReasonCode } from "../protocol/codes";
 import { isPile } from "../rules/containers";
 import { buildingPlaceable } from "../rules/costs";
+import { isDeathCrate } from "../rules/crates";
 import { DEPOSIT_ITEMS } from "../rules/gathering";
 import { isPlanted } from "../rules/saplings";
 import {
@@ -171,9 +172,14 @@ export function groundLevel(lowestQ: number): number {
   return floorDiv(lowestQ, ONE);
 }
 
-// what nothing stands on: belts, piles, saplings and trees
+// what nothing stands on: belts, piles, death crates, saplings and trees
 function carriesNothing(entity: Entity): boolean {
-  return isRunKind(entity.kind) || isPile(entity) || isPlanted(entity);
+  return (
+    isRunKind(entity.kind) ||
+    isPile(entity) ||
+    isDeathCrate(entity) ||
+    isPlanted(entity)
+  );
 }
 
 // is the footprint's every column on top of a building, one cell below?

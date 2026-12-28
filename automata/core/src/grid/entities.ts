@@ -21,6 +21,7 @@ import { ONE } from "../math/fixed";
 import type { PhysicsWorld, WorldOverlay } from "../physics/world";
 import type { JsonValue } from "../protocol/control";
 import { isPile } from "../rules/containers";
+import { isDeathCrate } from "../rules/crates";
 import { isGrownTree, isPlanted } from "../rules/saplings";
 import type { Box } from "../terrain/caves";
 import {
@@ -51,8 +52,8 @@ import {
 
 export type EntityConfig = { [key: string]: JsonValue };
 
-// how far above its cell's bottom a ground pile or a planted tree stands,
-// 1/256 m: piles lie on the ground, not on the grid; under a sapling it may
+// how far above its cell's bottom a ground pile, a death crate or a planted
+// tree stands, 1/256 m: piles lie on the ground, not on the grid; under a sapling it may
 // vary by 1 m (Stage 3 Task 6)
 export const MAX_RISE = 511;
 
@@ -175,6 +176,7 @@ export function riseOf({ rise }: EntityConfig): number {
 // a pile lies on the ground; a sapling is what one aims at, a tree its
 // trunk, to the top of its cells
 const PILE_BOX = { half: 0.4, height: 0.4 };
+const DEATH_CRATE_BOX = { half: 0.4, height: 0.7 }; // on the ground too (#146)
 const SAPLING_BOX = { half: 0.25, height: 0.9 };
 const TRUNK_HALF = 0.4; // as generated trees' (gen/colliders.ts)
 
@@ -196,6 +198,10 @@ export function entityBoxes(
   if (isPile(entity)) {
     return standing(PILE_BOX.half, (rise) => rise + PILE_BOX.height);
   }
+  if (isDeathCrate(entity)) {
+    const { half, height: top } = DEATH_CRATE_BOX;
+    return standing(half, (rise) => rise + top);
+  }
   if (isPlanted(entity)) {
     return isGrownTree(entity)
       ? standing(TRUNK_HALF, () => height)
@@ -215,10 +221,15 @@ export function entityOrigin(
   return [cell.x + width / 2, cell.y, cell.z + depth / 2];
 }
 
-// do bodies pass through it? Piles lie at players' feet, and a sapling
-// does not block until it is a tree (Task 6)
+// do bodies pass through it? Piles lie at players' feet, death crates
+// where others may stand (Task 8), and a sapling does not block until it is
+// a tree (Task 6)
 export function isPassable(entity: Pick<Entity, "kind" | "config">): boolean {
-  return isPile(entity) || (isPlanted(entity) && !isGrownTree(entity));
+  return (
+    isPile(entity) ||
+    isDeathCrate(entity) ||
+    (isPlanted(entity) && !isGrownTree(entity))
+  );
 }
 
 // the boxes that block bodies (#104): every Stage 3 piece but the passable

@@ -124,7 +124,7 @@ The internal token never reaches the browser or a log line (checked by grep in S
 - **Framing:** binary WebSocket frames, little-endian, `u8` type tag + payload. Tags `0x00–0x3F`: control messages with a UTF-8 JSON payload, checked by guards in core. Tags `0x40–0xFF`: binary messages. Max frame 64 KiB. `Hello{protocolVersion}` first; a mismatch closes with a clear code.
 - **Session phases:** *lobby* (main menu) → `EnterWorld{worldId}` → *in world* → `LeaveWorld` back to the lobby.
 - **Lobby (control):** world lists (mine, public; at most 100 worlds each, #191), create world (settings, #45), join with code, enter world, world details and settings, invite codes, members (paged by 100, #191; kick, ban, unban, roles; addressed by world-scoped member ids, #177), quit a world (#186), transfer ownership, delete and restore (#44), display name (#108, rules #190), user settings sync (#138). A session removed from its world (kick, ban, deletion) gets a Notice and stays in the lobby (#187).
-- **In world (binary):** `Welcome`, `Move`, `PlayerStates` (10 Hz, quantized), `PositionCorrection`, `SubscribeRegions`, `RegionSnapshot`, `EntityAdded/Removed/Updated`, `ContainerView`, `MachineState`, `NetworkState`, `BeltSnapshot`, `ActionResult{seq, code}`.
+- **In world (binary):** `Welcome`, `Move`, `PlayerStates` (10 Hz, quantized), `PositionCorrection`, `SubscribeRegions`, `RegionSnapshot`, `EntityAdded/Removed/Updated`, `ContainerView`, `Health`, `MachineState`, `NetworkState`, `BeltSnapshot`, `ActionResult{seq, code}`.
 - **In world (control):** build, remove, configure, inventory moves, craft, gather, drop and pick up, team operations, chat and pings (#107), map markers, use item, respawn choice, go to player (platform admins, #228), give items (development flag, #227). From Stage 3 on, one control tag per subject with an `op` field (2026-12-10 Stage 3 refinement entry).
 - **Positions:** `i32` in 1/256 m (fits the 16 384 m radius); yaw `u16`.
 - **Rate limits:** build and interaction actions 10/s per player (counting actions, not entities, #52); chat and pings separately (#107); invite code redemption per user (#22).
@@ -192,7 +192,7 @@ The session WebSocket of the proxy is `/internal/session` (#180). `GET /internal
 
 - **Movement:** capsule against the density field and the occupancy map (#104), walking 5 m/s, sprinting 8 m/s, jumping, wading and slow swimming (#105, #132); client prediction with `Move{seq}`.
 - **Server check:** accepts moves within speed and penetration tolerance, otherwise `PositionCorrection`; a density cache (LRU of sampled chunks) keeps it cheap (review B7); measures falls (#143); stops swimmers beyond the radius; knows the player's team for ruin doors (#90).
-- **Health (#143–#147):** stored per player and world; falls and hazard zones; regeneration; healing items; death, respawn choice and death crate per the world setting.
+- **Health (#143–#149, #246–#249):** stored per player and world; falls and hazard zones; regeneration; healing items; death, the way back to the spawn after 5 s (a choice only once there are teleport beacons, #105) and the death crate per the world setting.
 - **Inventory (#112):** 40 slots, 8 of them hotbar, plus the suit slot (#145); stacks per catalogue section 1.
 
 ## 12. Building and ownership

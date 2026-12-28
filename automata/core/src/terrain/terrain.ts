@@ -138,7 +138,9 @@ export class Terrain implements DensitySource {
   }
 
   hazardZone(x: number, y: number, z: number): HazardZone | null {
-    return hazardZoneIn(this.biomeAt(x, z), y, this.params.hazardDepth);
+    const { hazardDepth } = this.params;
+    if (y >= hazardDepth) return null; // without the biome's noise
+    return hazardZoneIn(this.biomeAt(x, z), y, hazardDepth);
   }
 
   // --- density ------------------------------------------------------------

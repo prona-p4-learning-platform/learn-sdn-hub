@@ -19,7 +19,14 @@ import {
   isContainerAccess,
 } from "../rules/containers";
 import { DEPOSIT_TARGET, parseTargetId, targetId } from "../rules/gathering";
+import {
+  MAX_HEALTH,
+  RESPAWN_MS,
+  SUIT_STATES,
+  type SuitState,
+} from "../rules/health";
 import { parsePlantedId, plantedId } from "../rules/saplings";
+import type { HazardZone } from "../terrain/zones";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import { DAY_CYCLE_MS } from "../world/dayCycle";
 import { EXPLORED_TILE_BYTES, type ExploredTile } from "../world/explored";
@@ -396,6 +403,45 @@ function checkContainerView(view: ContainerView): void {
   }
 }
 
+// what changed the player's health last, for the hurt and heal sounds
+// (#147) and the death screen
+export const HEALTH_CAUSES = ["fall", "heat", "cold", "heal"] as const;
+
+export type HealthCause = (typeof HEALTH_CAUSES)[number];
+
+// server → client, to the player themselves (Stage 3 Task 8, #147): after
+// Welcome and whenever the whole HP, the hazard zone or the suit against it
+// change, on death and on coming back
+export interface Health {
+  type: "Health";
+  health: number; // 0-100 HP, rounded up; 0 only while dead
+  zone: HazardZone | null; // the hazard zone the player is in
+  suit: SuitState; // what the worn suit does against it; none outside
+  cause: HealthCause | null; // null: regeneration, or not health at all
+  // while dead: the time left until the player is back at the spawn, and
+  // whether a death crate holds what they had beyond the hotbar (#146)
+  dead: { respawnMs: number; crate: boolean } | null;
+}
+
+const ZONES: readonly (HazardZone | null)[] = [null, "heat", "cold"];
+const CAUSES: readonly (HealthCause | null)[] = [null, ...HEALTH_CAUSES];
+const DEAD_FLAGS = { dead: 1, crate: 2 } as const;
+
+function checkHealth({ health, zone, suit, dead }: Health): void {
+  if (!Number.isInteger(health) || health < 0 || health > MAX_HEALTH) {
+    throw new ProtocolError(`Health.health out of range: ${health}`);
+  }
+  if ((health === 0) !== (dead !== null)) {
+    throw new ProtocolError("Health: dead at 0 HP and only then");
+  }
+  if (dead !== null && (dead.respawnMs < 0 || dead.respawnMs > RESPAWN_MS)) {
+    throw new ProtocolError("Health.respawnMs out of range");
+  }
+  if (zone === null && suit !== "none") {
+    throw new ProtocolError("Health.suit without a hazard zone");
+  }
+}
+
 const ENDLESS = 0xffff; // GatherProgress.remaining of a deposit
 // GatherProgress's target kind for a planted tree, whose entity id takes
 // the place of region and index
@@ -403,6 +449,7 @@ const PLANTED_TARGET = DEPOSIT_TARGET + 1;
 const GATHER_PROGRESS_BYTES = 1 + 1 + 2 + 2 + 2 + 2 + 2 + 2 + 1;
 
 export type BinaryMessage =
+  | Health
   | ContainerView
   | GatherProgress
   | ObjectHarvested
@@ -890,6 +937,19 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
       }
       return writer.frame();
     }
+    case "Health": {
+      checkHealth(message);
+      const { health, zone, suit, cause, dead } = message;
+      const crate = dead?.crate ? DEAD_FLAGS.crate : 0;
+      return new Writer("Health", 1 + 1 + 1 + 1 + 1 + 2)
+        .u8("health", health)
+        .u8("zone", ZONES.indexOf(zone))
+        .u8("suit", SUIT_STATES.indexOf(suit))
+        .u8("cause", CAUSES.indexOf(cause))
+        .u8("flags", dead === null ? 0 : DEAD_FLAGS.dead | crate)
+        .u16("respawnMs", dead?.respawnMs ?? 0)
+        .frame();
+    }
     case "ObjectHarvested": {
       const parts = parseObjectId(message.objectId);
       if (parts === null) {
@@ -1193,6 +1253,38 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
         slots,
       };
       checkContainerView(message);
+      return message;
+    }
+    case "Health": {
+      const reader = new Reader(type, payload);
+      const health = reader.u8();
+      const zone = reader.u8();
+      const suit = reader.u8();
+      const cause = reader.u8();
+      const flags = reader.u8();
+      const respawnMs = reader.u16();
+      reader.end();
+      const dead = (flags & DEAD_FLAGS.dead) !== 0;
+      if (
+        zone >= ZONES.length ||
+        suit >= SUIT_STATES.length ||
+        cause >= CAUSES.length ||
+        flags > (dead ? DEAD_FLAGS.dead | DEAD_FLAGS.crate : 0) ||
+        (!dead && respawnMs !== 0)
+      ) {
+        throw new ProtocolError("malformed Health");
+      }
+      const message: Health = {
+        type,
+        health,
+        zone: ZONES[zone],
+        suit: SUIT_STATES[suit],
+        cause: CAUSES[cause],
+        dead: dead
+          ? { respawnMs, crate: (flags & DEAD_FLAGS.crate) !== 0 }
+          : null,
+      };
+      checkHealth(message);
       return message;
     }
     case "ObjectHarvested": {

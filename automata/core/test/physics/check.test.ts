@@ -230,6 +230,19 @@ describe("movement check", () => {
     expect(run.falls[0] / M).toBeLessThanOrEqual(12);
   });
 
+  it("water at least 0.5 m deep breaks a fall (#143, #249)", () => {
+    const fallsOnto = (bed: number) => {
+      const cliff = field({ height: (x) => (x < 2 ? 12 : bed) });
+      const input = { ...east, sprint: true };
+      const run = play(cliff, bodyAt(0, 12 * M, 0), input, 4000);
+      expect(run.refused).toEqual([]);
+      return run.falls;
+    };
+    expect(fallsOnto(-0.3)).toHaveLength(1);
+    expect(fallsOnto(-0.8)).toEqual([]); // wading
+    expect(fallsOnto(-5)).toEqual([]); // swimming
+  });
+
   it("refuses a sustained sprint at 12 m/s", () => {
     let state = startCheck(0, 0, 0, 0);
     const refused: string[] = [];

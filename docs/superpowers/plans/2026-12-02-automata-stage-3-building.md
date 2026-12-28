@@ -178,7 +178,7 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 **Files:**
 
 - Create: `automata/core/src/rules/health.ts`: 100 HP; falls over 5 m cost 10 HP per metre, none into water (#143); hazard zones 5 HP/s without the matching suit (#143, #145, #149); regeneration 0.5 HP/s after 10 s without damage (#144); the salve heals 40 HP in 1 s (#144); death at 0 HP, respawn after 5 s at the world spawn (engine links in Stage 4, #146).
-- Modify: `automata/server/src/world/MovementCheck.ts` (the fall height it already measures), `automata/server/src/world/WorldRuntime.ts` (health per tick, the death crate or keep everything per world setting, #146), `automata/core/src/protocol/*` (`Player` 0x3B: `op` useItem, respawn; the server's `Health` binary 0x4F).
+- Modify: `automata/server/src/world/MovementCheck.ts` (the fall height it already measures), `automata/server/src/world/WorldRuntime.ts` (health per tick, the death crate or keep everything per world setting, #146), `automata/core/src/protocol/*` (`Player` 0x3B: `op` useItem; no respawn, #246; the server's `Health` binary 0x4F).
 - Create: `frontend/src/automata/ui/{HealthBar.tsx,DeathScreen.tsx,HazardWarning.tsx}`; right mouse button uses the selected item (#144); the death crate marked on the map (#146); hurt and heal sound hooks without sounds yet (#147).
 
 - [ ] **Step 1:** Failing core tests: fall damage at 5, 6 and 20 m and into water; zone damage with and without a suit, and with a suit from a locked tier (#141); regeneration timing; salve.

@@ -26,6 +26,15 @@ export function isMarkerLabel(value: unknown): value is string {
   return value === "" || isValidName(value);
 }
 
+// one of the player's own death crates on their map (#146), as an entity
+export interface MapCrate {
+  entityId: number;
+  x: number; // its middle, 1/256 m
+  z: number;
+}
+
+export const MAX_SHOWN_CRATES = 32; // the newest
+
 export function isMapMarker(value: unknown): value is MapMarker {
   return (
     isRecord(value) &&

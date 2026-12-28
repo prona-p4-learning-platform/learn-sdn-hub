@@ -96,6 +96,11 @@ export const REASON_CODES = [
   "team.owner", // TeamView note: this player owns the team now (#33)
   "team.removed", // TeamView note: you were removed from this team (#97)
   "team.disbanded", // TeamView note: this team was disbanded (#37)
+  "player.dead", // any in-world action but map markers and Team: the player is dead and comes back soon (#146)
+  "use.nothing", // Player{useItem}: the item in hand does not heal
+  "use.locked", // Player{useItem}: the item is above the team's tier (#141)
+  "use.full", // Player{useItem}: health is full, so nothing is used up
+  "use.stopped", // Player{useItem}: another item in hand, or death, before the second was over (#247)
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

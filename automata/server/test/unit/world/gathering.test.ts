@@ -644,9 +644,10 @@ describe("unlocks", () => {
         { slot: 0, item: "wood", count: 1 },
       ]),
     );
-    expect(sent.slice(0, 3).map((s) => s.message.type)).toEqual([
+    expect(sent.slice(0, 4).map((s) => s.message.type)).toEqual([
       "Welcome",
       "InventoryView",
+      "Health",
       "Unlocks",
     ]);
     gather(1, { op: "pickUp", target: a.id });

@@ -54,7 +54,7 @@ const COLUMNS: readonly (readonly [dx: number, dz: number])[] = (() => {
 // the cell on the ground of a column and how far above its bottom the
 // ground lies, or null where nothing can lie
 function spotIn(
-  { physics, feet }: DropContext,
+  { physics, feet }: Omit<DropContext, "slotsOf">,
   dx: number,
   dz: number,
 ): { cell: GridCell; rise: number } | null {
@@ -69,6 +69,20 @@ function spotIn(
   if (!own && bodyBlocked(physics, px, ground, pz, HEIGHT)) return null;
   const y = floorDiv(ground, UNIT);
   return { cell: { x, y, z }, rise: ground - y * UNIT };
+}
+
+// the nearest cell that takes a container of its own (a death crate,
+// rules/death.ts), or null
+export function freeSpot(
+  context: Omit<DropContext, "slotsOf">,
+): { cell: GridCell; rise: number } | null {
+  for (const [dx, dz] of COLUMNS) {
+    const spot = spotIn(context, dx, dz);
+    if (spot === null) continue;
+    const { x, y, z } = spot.cell;
+    if (context.entities.occupancy.at(x, y, z) === null) return spot;
+  }
+  return null;
 }
 
 // where all of the items go, or a refusal if they find no room

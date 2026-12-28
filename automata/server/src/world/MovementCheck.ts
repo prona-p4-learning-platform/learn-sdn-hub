@@ -28,7 +28,7 @@ export interface Pose {
 export type MoveOutcome =
   | {
       kind: "accepted";
-      fall: number | null; // a landing's height, 1/256 m (Stage 3, #143)
+      fall: number | null; // a landing's height, 1/256 m (#143)
       cancelled: number | null; // a ReturnToSpawn this move cancelled
     }
   | { kind: "dropped" } // sent before the client saw the last correction
@@ -145,11 +145,24 @@ export class MovementCheck {
     if (returning === null || nowMs - returning.since < RETURN_STILL_MS) {
       return null;
     }
+    const { requestId } = returning;
+    return { requestId, correction: this.moveTo(nowMs, spawn) };
+  }
+
+  // puts the player elsewhere, at rest: back at the spawn
+  moveTo(nowMs: number, pose: Pose): PositionCorrection {
     this.returning = null;
-    this.state = corrected(this.state, nowMs, spawn);
-    this.yaw = spawn.yaw;
+    this.state = corrected(this.state, nowMs, pose);
+    this.yaw = pose.yaw;
     this.flags = 0;
-    return { requestId: returning.requestId, correction: this.correction() };
+    return this.correction();
+  }
+
+  // ends the wait for the return; the request's id if there was one
+  cancelReturn(): number | null {
+    const requestId = this.returning?.requestId ?? null;
+    this.returning = null;
+    return requestId;
   }
 
   private correction(): PositionCorrection {

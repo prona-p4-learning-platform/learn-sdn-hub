@@ -6,24 +6,31 @@ import {
   CRATE_KIND,
   type ContainerActor,
   type ContainerRequest,
+  DEATH_CRATE_KIND,
   DEFAULT_BUILDING_LIMITS,
+  DEFAULT_ITEMS_ON_DEATH,
   type CraftRequest,
   type Entity,
   ExploredArea,
   type GatherRequest,
   type GridCell,
   HEIGHT,
+  type HazardZone,
+  type HealthCause,
   INVITE_MS,
   type InventoryRequest,
   type ItemAmount,
   type ItemId,
+  type ItemsOnDeath,
   type JsonValue,
   MOVE_FLAGS,
   MAX_HEALTH,
   MAX_MARKERS,
+  MAX_SHOWN_CRATES,
   MAX_SHOWN_INVITED,
   MAX_SHOWN_INVITES,
   MAX_TEAM_MEMBERS,
+  type MapCrate,
   type MapMarker,
   type Message,
   type Move,
@@ -31,18 +38,23 @@ import {
   PLANT_KIND,
   PhysicsWorld,
   type PlacementBody,
+  type PlayerRequest,
   type PlayerState,
   type Point,
+  RESPAWN_MS,
   type ReasonCode,
   type RemoveMapMarker,
   type ReturnToSpawn,
   SUIT_SLOT,
   SWIM_LIMIT,
   type SubscribeRegions,
+  type SuitState,
+  USE_MS,
   type TeamNote,
   type TeamPreview,
   type TeamRequest,
   type TeamRole,
+  type Vitals,
   accessConfig,
   accessRefusal,
   addAll,
@@ -56,7 +68,11 @@ import {
   disbandBuildings,
   entityBox,
   entityCells,
+  fallDamage,
+  healed,
+  hurt,
   isBound,
+  isDeathCrate,
   isEmptySlots,
   isRunKind,
   isValidTeamName,
@@ -67,8 +83,10 @@ import {
   mayManageTeam,
   mayRemoveMember,
   openRefusal,
+  passTime,
   pay,
   pileConfig,
+  planDeathCrate,
   planDrop,
   refundOf,
   removesPrivate,
@@ -76,11 +94,17 @@ import {
   runConfig,
   runCost,
   runMetreCells,
+  shownHealth,
   slotItems,
   stackAt,
   stacksOf,
+  standingSpot,
+  suitAgainst,
   takeAllStacks,
+  takeCarried,
   takeRefusal,
+  useRefusal,
+  vitalsOf,
   type Terrain,
   type WorldObject,
   type WorldSettings,
@@ -191,6 +215,12 @@ import { Teams } from "./Teams";
 // they built for their solo team can be removed (#82); the lobby writes
 // both into the world's metadata, and the world applies them when that
 // changes or when it loads.
+// Task 8 brings health (Player, Health): falls and hazard zones hurt,
+// health comes back by itself or with a healing item in hand, and whoever
+// dies is back at the spawn 5 s later, with what they had beyond the hotbar
+// in a death crate, or all of it by the world's setting (#146). A dead
+// player's requests are refused, their moves dropped, and the others do not
+// see them.
 // Task 3 brings gathering and crafting (Gather, Craft): picked-up stones
 // and branches, felled trees and emptied formations stay harvested (#20)
 // and every subscriber of their region learns it (ObjectHarvested); a
@@ -246,8 +276,13 @@ interface Player {
   savedAt: number; // when the record was last written, or the join
   teamId: number;
   held: HeldInventory;
-  health: number;
   gathering: Gathering | null; // holding the button on a target (Task 3)
+  // health (Task 8)
+  vitals: Vitals;
+  vitalsAt: number; // the time vitals has counted up to
+  dead: { at: number; crate: boolean } | null;
+  using: { requestId: number; item: ItemId; startedAt: number } | null;
+  shown: string; // the Health last sent, but for what changed it
 }
 
 // what a runtime needs of the world's stored metadata
@@ -260,6 +295,7 @@ export interface RuntimeWorld {
   // them nobody owns it and the defaults apply (#139)
   ownerId?: string;
   buildingLimits?: Required<BuildingLimits>;
+  itemsOnDeath?: ItemsOnDeath; // Task 8 (#146); a death crate without it
   // Task 7: who is banned, and whose buildings are removed (#82)
   bans?: readonly BanRecord[];
   cleared?: readonly ClearedRecord[];
@@ -291,6 +327,7 @@ export class WorldRuntime {
   private readonly actions: RateLimiter;
   private ownerId: string | null;
   private limits: Required<BuildingLimits>;
+  private itemsOnDeath: ItemsOnDeath;
 
   // throws for a generator version this server does not know
   constructor(
@@ -330,6 +367,7 @@ export class WorldRuntime {
     this.random = options.random ?? Math.random;
     this.ownerId = world.ownerId ?? null;
     this.limits = { ...(world.buildingLimits ?? DEFAULT_BUILDING_LIMITS) };
+    this.itemsOnDeath = world.itemsOnDeath ?? DEFAULT_ITEMS_ON_DEATH;
     if (this.entities.droppedStacks > 0) {
       console.warn(
         `[automata] world ${this.worldId}: ${this.entities.droppedStacks} unreadable stack(s) in containers dropped`,
@@ -382,7 +420,6 @@ export class WorldRuntime {
     );
     this.markTeams();
     const { dropped, ...held } = inventoryFromRecord(stored);
-    const health = stored?.health;
     // an unreadable explored area starts over; markers came through the
     // store as written
     const explored =
@@ -402,14 +439,12 @@ export class WorldRuntime {
       savedAt: now,
       teamId: team.teamId,
       held,
-      health:
-        health !== undefined &&
-        Number.isInteger(health) &&
-        health >= 0 &&
-        health <= MAX_HEALTH
-          ? health
-          : MAX_HEALTH,
       gathering: null,
+      vitals: vitalsOf(storedHealth(stored), now),
+      vitalsAt: now,
+      dead: null,
+      using: null,
+      shown: "",
     };
     this.players.set(sessionId, joined);
     if (dropped > 0) {
@@ -441,6 +476,7 @@ export class WorldRuntime {
       }),
     );
     this.send([sessionId], encodeMessage(inventoryView(held)));
+    this.showHealth(joined, null);
     this.send(
       [sessionId],
       encodeMessage(this.teams.unlocksMessage(team.teamId)),
@@ -499,9 +535,10 @@ export class WorldRuntime {
     return [...this.players.values()].map((player) => this.recordOf(player));
   }
 
+  // a dead player's moves were sent before they knew
   move(sessionId: number, move: Move): void {
     const player = this.players.get(sessionId);
-    if (!player) return;
+    if (!player || player.dead !== null) return;
     const outcome = player.motion.move(
       move,
       this.now(),
@@ -517,12 +554,14 @@ export class WorldRuntime {
     if (outcome.kind === "corrected") {
       this.send([sessionId], encodeMessage(outcome.correction));
       this.logCorrection(player, move, outcome.reason);
+    } else if (outcome.fall !== null) {
+      this.damage(player, fallDamage(outcome.fall), "fall");
     }
   }
 
   // ReturnToSpawn (#210): answered once the player stood still for 10 s
   returnToSpawn(sessionId: number, request: ReturnToSpawn): void {
-    const player = this.players.get(sessionId);
+    const player = this.livingPlayer(sessionId, request.requestId);
     if (!player) return;
     const earlier = player.motion.requestReturn(request.requestId, this.now());
     if (earlier !== null) this.answer(sessionId, earlier, "move.cancelled");
@@ -575,7 +614,7 @@ export class WorldRuntime {
   // sends the new InventoryView, records newly held items as obtained (#74)
   // and is written with the batch
   inventory(sessionId: number, request: InventoryRequest): void {
-    const player = this.players.get(sessionId);
+    const player = this.livingPlayer(sessionId, request.requestId);
     if (!player) return;
     if (request.op === "drop") {
       const code = this.actions.take(player.info.userId)
@@ -611,7 +650,7 @@ export class WorldRuntime {
   // Gather (Task 3): stop always succeeds; pickUp and start count as
   // actions (#52). A start on another target drops the progress so far.
   gather(sessionId: number, request: GatherRequest): void {
-    const player = this.players.get(sessionId);
+    const player = this.livingPlayer(sessionId, request.requestId);
     if (!player) return;
     if (request.op === "stop") {
       this.endGathering(player, "ok");
@@ -674,7 +713,7 @@ export class WorldRuntime {
   // Craft (Task 3): instant (#77), at the team's workbench for workbench
   // recipes (#110); counts as an action (#52)
   craft(sessionId: number, request: CraftRequest): void {
-    const player = this.players.get(sessionId);
+    const player = this.livingPlayer(sessionId, request.requestId);
     if (!player) return;
     if (!this.actions.take(player.info.userId)) {
       this.answer(sessionId, request.requestId, "rate.limited");
@@ -713,7 +752,7 @@ export class WorldRuntime {
   // devPlace and devRemove stay for platform admins with
   // AUTOMATA_DEV_COMMANDS (#227).
   build(sessionId: number, request: BuildRequest): void {
-    const player = this.players.get(sessionId);
+    const player = this.livingPlayer(sessionId, request.requestId);
     if (!player) return;
     if (request.op === "devPlace" || request.op === "devRemove") {
       this.devBuild(player, request);
@@ -737,7 +776,7 @@ export class WorldRuntime {
   // the rights of core's rules/containers.ts; all but close count as
   // actions (#52)
   container(sessionId: number, request: ContainerRequest): void {
-    const player = this.players.get(sessionId);
+    const player = this.livingPlayer(sessionId, request.requestId);
     if (!player) return;
     const { requestId } = request;
     if (request.op === "close") {
@@ -816,14 +855,49 @@ export class WorldRuntime {
     );
   }
 
+  // Player (Task 8): the healing item in hand, used up and answered a second
+  // later (#247); counts as an action (#52)
+  playerAction(sessionId: number, request: PlayerRequest): void {
+    const { requestId } = request;
+    const player = this.livingPlayer(sessionId, requestId);
+    if (!player) return;
+    if (!this.actions.take(player.info.userId)) {
+      this.answer(sessionId, requestId, "rate.limited");
+      return;
+    }
+    const item = this.heldItem(player);
+    const tier = this.teams.tierOf(player.teamId);
+    const refused = useRefusal(item, tier, player.vitals);
+    if (refused !== null || item === null) {
+      this.answer(sessionId, requestId, refused ?? "use.nothing");
+      return;
+    }
+    this.stopUsing(player);
+    player.using = { requestId, item, startedAt: this.now() };
+  }
+
+  // the session's player for a request that a dead player may not make,
+  // which is answered here
+  private livingPlayer(
+    sessionId: number,
+    requestId: number,
+  ): Player | undefined {
+    const player = this.players.get(sessionId);
+    if (player === undefined || player.dead === null) return player;
+    this.answer(sessionId, requestId, "player.dead");
+    return undefined;
+  }
+
   // a lobby change of the running world (#175): a new owner, new
-  // building limits (a lower limit removes nothing, #87), bans and the
-  // removal of a banned player's buildings (#82)
+  // building limits (a lower limit removes nothing, #87), what happens to
+  // items on death (#149), bans and the removal of a banned player's
+  // buildings (#82)
   updateWorld(changes: WorldChanges): void {
     if (changes.ownerId !== undefined) this.ownerId = changes.ownerId;
     if (changes.buildingLimits !== undefined) {
       this.limits = { ...changes.buildingLimits };
     }
+    this.itemsOnDeath = changes.itemsOnDeath ?? this.itemsOnDeath;
     if (changes.bans !== undefined) this.applyBans(changes.bans);
     if (changes.cleared !== undefined) this.applyCleared(changes.cleared);
   }
@@ -876,14 +950,16 @@ export class WorldRuntime {
     };
   }
 
-  // every player's body: nothing is placed where one stands (#104)
+  // every living player's body: nothing is placed where one stands (#104)
   private bodies(): PlacementBody[] {
-    return [...this.players.values()].map(({ motion }) => ({
-      x: motion.x,
-      y: motion.y,
-      z: motion.z,
-      crouched: (motion.flags & MOVE_FLAGS.crouched) !== 0,
-    }));
+    return [...this.players.values()]
+      .filter(({ dead }) => dead === null)
+      .map(({ motion }) => ({
+        x: motion.x,
+        y: motion.y,
+        z: motion.z,
+        crouched: (motion.flags & MOVE_FLAGS.crouched) !== 0,
+      }));
   }
 
   // pays the cost, places the building and collects the loose stones and
@@ -1821,8 +1897,13 @@ export class WorldRuntime {
 
   // the removed entity, or null if there was none
   removeEntity(entityId: number): Entity | null {
+    const builder = this.entities.builderOf(entityId);
     const entity = this.entities.remove(entityId);
     if (entity === null) return null;
+    if (isDeathCrate(entity) && builder !== null) {
+      const player = this.playerOf(builder);
+      if (player) this.sendMarkers(player); // off their map
+    }
     this.markEntity(entityId);
     this.tellRegion(entityRegion(entity), { type: "EntityRemoved", entityId });
     for (const sessionId of this.viewers.of(entityId)) {
@@ -1865,8 +1946,8 @@ export class WorldRuntime {
     this.batch.flush(this.now(), true);
   }
 
-  // one tick: due returns to the spawn, records changed for 30 s, the
-  // batch once due, waiting region snapshots, and PlayerStates every
+  // one tick: due returns to the spawn, health, records changed for 30 s,
+  // the batch once due, waiting region snapshots, and PlayerStates every
   // second tick. Each session's PlayerStates lists the other players
   // standing in the regions it subscribed to (Task 2).
   step(): void {
@@ -1874,10 +1955,13 @@ export class WorldRuntime {
     const now = this.now();
     for (const player of this.players.values()) {
       if (!player.motion.returnPending) continue;
-      const due = player.motion.returnIfDue(now, this.terrain.spawn);
+      const due = player.motion.returnIfDue(now, this.spawnPose());
       if (due === null) continue;
       this.send([player.sessionId], encodeMessage(due.correction));
       this.answer(player.sessionId, due.requestId, "ok");
+    }
+    for (const player of this.players.values()) {
+      this.advanceHealth(player, now);
     }
     for (const player of this.players.values()) {
       if (!player.changed || now - player.savedAt < SAVE_INTERVAL_MS) continue;
@@ -1905,7 +1989,9 @@ export class WorldRuntime {
     if (this.ticks % TICKS_PER_STATES !== 0 || this.players.size === 0) return;
     const states: { sessionId: number; region: number; entry: PlayerState }[] =
       [];
-    for (const { sessionId, playerId, motion } of this.players.values()) {
+    for (const player of this.players.values()) {
+      const { sessionId, playerId, motion } = player;
+      if (player.dead !== null) continue;
       states.push({
         sessionId,
         region: regionOfCell({
@@ -2013,6 +2099,175 @@ export class WorldRuntime {
     this.send([player.sessionId], encodeMessage(inventoryView(player.held)));
     this.recordObtained(player);
     this.markPlayer(player);
+  }
+
+  // --- health (Task 8) -------------------------------------------------------
+
+  // the hazard zone the player is in, if any, and what their suit does
+  // against it; platform admins fly through unharmed
+  private hazardOf({ motion, info, held, teamId }: Player): {
+    zone: HazardZone | null;
+    suit: SuitState;
+  } {
+    const flying =
+      info.platformAdmin && (motion.flags & MOVE_FLAGS.flying) !== 0;
+    const [x, y, z] = [motion.x, motion.y, motion.z].map((v) =>
+      Math.floor(v / UNIT),
+    );
+    const zone = flying ? null : this.terrain.hazardZone(x, y, z);
+    if (zone === null) return { zone, suit: "none" };
+    const worn = held.inventory.suit?.item ?? null;
+    return { zone, suit: suitAgainst(zone, worn, this.teams.tierOf(teamId)) };
+  }
+
+  // one tick of a player's health: a dead one comes back once it is time, a
+  // living one is hurt by a hazard zone, regenerates or heals
+  private advanceHealth(player: Player, now: number): void {
+    if (player.dead !== null) {
+      if (now - player.dead.at >= RESPAWN_MS) this.respawn(player, now);
+      return;
+    }
+    const { zone, suit } = this.hazardOf(player);
+    const hurting = zone !== null && suit !== "protects";
+    const before = player.vitals;
+    player.vitals = passTime(before, player.vitalsAt, now, hurting);
+    player.vitalsAt = now;
+    if (player.vitals.units !== before.units) player.changed = true;
+    if (player.vitals.units === 0) {
+      this.die(player, zone);
+      return;
+    }
+    this.showHealth(player, hurting ? zone : null);
+    this.advanceUse(player, now);
+  }
+
+  private damage(player: Player, units: number, cause: HealthCause): void {
+    if (units === 0) return;
+    player.vitals = hurt(player.vitals, units, this.now());
+    if (player.vitals.units === 0) this.die(player, cause);
+    else {
+      this.markPlayer(player);
+      this.showHealth(player, cause);
+    }
+  }
+
+  // Health to the player if what it shows changed, with what changed it
+  private showHealth(player: Player, cause: HealthCause | null): void {
+    const { dead, vitals } = player;
+    const shown = {
+      health: shownHealth(vitals),
+      ...(dead === null
+        ? this.hazardOf(player)
+        : { zone: null, suit: "none" as const }),
+    };
+    const key = JSON.stringify(shown);
+    if (key === player.shown) return;
+    player.shown = key;
+    const respawnMs = RESPAWN_MS - (this.now() - (dead?.at ?? 0));
+    this.send(
+      [player.sessionId],
+      encodeMessage({
+        type: "Health",
+        ...shown,
+        cause,
+        dead: dead && { respawnMs, crate: dead.crate },
+      }),
+    );
+  }
+
+  // the item is used up once the second is over, if it is still in hand
+  private advanceUse(player: Player, now: number): void {
+    const { using, held } = player;
+    if (using === null) return;
+    const stack = held.inventory.slots[held.selected];
+    if (stack?.item !== using.item) {
+      this.stopUsing(player);
+      return;
+    }
+    if (now - using.startedAt < USE_MS) return;
+    player.using = null;
+    const tier = this.teams.tierOf(player.teamId);
+    const refused = useRefusal(using.item, tier, player.vitals);
+    if (refused === null) {
+      stack.count--;
+      if (stack.count === 0) held.inventory.slots[held.selected] = null;
+      player.vitals = healed(player.vitals, using.item);
+      this.inventoryChanged(player);
+      this.showHealth(player, "heal");
+    }
+    this.answer(player.sessionId, using.requestId, refused ?? "ok");
+  }
+
+  private stopUsing(player: Player): void {
+    if (player.using === null) return;
+    this.answer(player.sessionId, player.using.requestId, "use.stopped");
+    player.using = null;
+  }
+
+  // ends what the player was doing; the way back starts at once (#246)
+  private die(player: Player, cause: HealthCause | null): void {
+    const { sessionId, motion } = player;
+    this.endGathering(player, "player.dead");
+    this.stopUsing(player);
+    const returning = motion.cancelReturn();
+    if (returning !== null) {
+      this.answer(sessionId, returning, "player.dead");
+    }
+    const open = this.viewers.entries().find(([id]) => id === sessionId);
+    if (open !== undefined) this.closeContainer(...open);
+    const crate =
+      this.itemsOnDeath === "deathCrate" && this.leaveDeathCrate(player);
+    player.dead = { at: this.now(), crate };
+    this.markPlayer(player);
+    this.showHealth(player, cause);
+  }
+
+  // what the player had beyond the hotbar goes into a crate where they died
+  // (#146), whatever the building limits say; false if there was nothing, or
+  // no place for it: then they keep it
+  private leaveDeathCrate(player: Player): boolean {
+    const { x, y, z } = player.motion;
+    const spot = planDeathCrate({
+      physics: this.physics,
+      entities: this.entities.set,
+      feet: { x, y, z },
+    });
+    const after = cloneInventory(player.held.inventory);
+    const slots = takeCarried(after);
+    if (slots.length === 0 || spot === null) return false;
+    const crate = this.placeEntity({
+      kind: DEATH_CRATE_KIND,
+      cell: spot.cell,
+      rotation: 0,
+      teamId: player.teamId,
+      builder: player.info.userId,
+      config: { rise: spot.rise },
+      slots,
+    });
+    if (crate === null) return false;
+    player.held.inventory = after;
+    this.inventoryChanged(player);
+    this.sendMarkers(player);
+    return true;
+  }
+
+  // back at the spawn with full health; Stage 4 brings the engine link
+  private respawn(player: Player, now: number): void {
+    const pose = this.spawnPose();
+    player.dead = null;
+    player.vitals = vitalsOf(MAX_HEALTH, now);
+    player.vitalsAt = now;
+    const correction = player.motion.moveTo(now, pose);
+    player.explored.reveal(pose.x, pose.z);
+    this.markPlayer(player);
+    this.send([player.sessionId], encodeMessage(correction));
+    this.showHealth(player, null);
+  }
+
+  // the spawn, or beside it while something built there is in the way
+  private spawnPose(): Pose {
+    const { spawn } = this.terrain;
+    return { ...spawn, ...standingSpot(this.physics, spawn) };
   }
 
   // --- gathering (Task 3) ----------------------------------------------------
@@ -2252,10 +2507,26 @@ export class WorldRuntime {
     );
   }
 
-  private sendMarkers(player: Player): void {
+  // the player's markers and the death crates they have not emptied (#146)
+  private sendMarkers({ sessionId, info, markers }: Player): void {
+    const crates: MapCrate[] = [];
+    for (const entity of this.entities.set.values()) {
+      const { entityId, cell } = entity;
+      if (!isDeathCrate(entity)) continue;
+      if (this.entities.builderOf(entityId) !== info.userId) continue;
+      const middle = (metre: number) => metre * UNIT + UNIT / 2;
+      crates.push({ entityId, x: middle(cell.x), z: middle(cell.z) });
+    }
+    crates.sort((a, b) => b.entityId - a.entityId); // the newest first
     this.send(
-      [player.sessionId],
-      encodeMessage({ type: "MapMarkers", markers: player.markers }),
+      [sessionId],
+      encodeMessage({
+        type: "MapMarkers",
+        markers,
+        ...(crates.length === 0
+          ? {}
+          : { crates: crates.slice(0, MAX_SHOWN_CRATES) }),
+      }),
     );
   }
 
@@ -2272,15 +2543,16 @@ export class WorldRuntime {
       markers: markers.map((marker) => ({ ...marker })),
       teamId: player.teamId,
       ...inventoryToRecord(player.held),
-      health: player.health,
+      health: shownHealth(player.vitals),
       updatedAt: new Date(this.now()),
     };
   }
 
-  // the stored pose if it is still inside the world and not in rock
+  // the stored pose if it is still inside the world and not in rock; who
+  // left while dead is back at the spawn
   private startPose(stored: PlayerRecord | null): Pose {
-    const { spawn } = this.terrain;
-    if (stored === null) return spawn;
+    const spawn = this.spawnPose();
+    if (stored === null || stored.health === 0) return spawn;
     const fx = Math.floor(stored.x / 16);
     const fz = Math.floor(stored.z / 16);
     const inside =
@@ -2295,6 +2567,15 @@ export class WorldRuntime {
     }
     return { x: stored.x, y: stored.y, z: stored.z, yaw: stored.yaw };
   }
+}
+
+// the HP a player enters with: full on a first visit, after dying (#246), or
+// if the record's cannot be read
+function storedHealth(stored: PlayerRecord | null): number {
+  const health = stored?.health ?? MAX_HEALTH;
+  return Number.isInteger(health) && health > 0 && health <= MAX_HEALTH
+    ? health
+    : MAX_HEALTH;
 }
 
 // the batch's key for a player's record; user ids never contain a line

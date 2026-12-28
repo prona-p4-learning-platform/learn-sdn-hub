@@ -1,5 +1,5 @@
 // Containers (Stage 3 Task 6; #24, #28, #31, #32, #72, #133, #140-#142):
-// chests, ground piles and dismantle crates, each a row of slots. A chest
+// chests, ground piles, dismantle and death crates, each a row of slots. A chest
 // is open to its team, private to one player, or public; a pile is open to
 // everyone; a crate is its team's and only gives. The entity's
 // configuration goes to every client, so it carries only what everyone may
@@ -27,7 +27,7 @@ import {
   stackAt,
 } from "../items/inventory";
 import type { ReasonCode } from "../protocol/codes";
-import { CRATE_KIND } from "./crates";
+import { CRATE_KIND, isDeathCrate } from "./crates";
 
 export type Slots = (Stack | null)[];
 
@@ -45,7 +45,7 @@ type ContainerEntity = Pick<Entity, "kind" | "teamId" | "config">;
 // what kind of container a building is, or null for none
 export function containerType(kind: BuildingId): ContainerType | null {
   if (kind === PILE_KIND) return "pile";
-  if (kind === CRATE_KIND) return "crate";
+  if (kind === CRATE_KIND || isDeathCrate({ kind })) return "crate";
   return CHESTS.has(kind) ? "chest" : null;
 }
 
@@ -118,7 +118,8 @@ export interface ContainerActor {
   teamId: number;
   worldOwner: boolean;
   platformAdmin: boolean;
-  owner: boolean; // the player this private container belongs to
+  // the player this private container belongs to, or whose death crate it is
+  owner: boolean;
 }
 
 export interface ContainerRights {
@@ -143,8 +144,11 @@ export function containerRights(
       return { open: false, take: false, put: false, configure: false };
     case "pile":
       return { open: true, take: true, put: true, configure: false };
-    case "crate":
-      return { open: may || look, take: may, put: false, configure: false };
+    case "crate": {
+      // a player's own death crate, also after they changed teams (#248)
+      const take = may || (isDeathCrate(entity) && actor.owner);
+      return { open: take || look, take, put: false, configure: false };
+    }
     case "chest":
       switch (containerAccess(entity)) {
         case "public":

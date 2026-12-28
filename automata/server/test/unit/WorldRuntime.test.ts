@@ -46,6 +46,15 @@ function ofType<T extends Message["type"]>(
   );
 }
 
+const FULL_HEALTH: Message = {
+  type: "Health",
+  health: 100,
+  zone: null,
+  suit: "none",
+  cause: null,
+  dead: null,
+};
+
 const M = 256; // 1/256 m per metre
 const world = worldRecord("w1", "alice");
 const terrain = createTerrain(world.settings, world.generatorVersion);
@@ -136,13 +145,14 @@ describe("joining", () => {
           devCommands: false,
         },
       },
-      // an empty inventory (Stage 3 Task 1), the team's unlocks (Task 3)
-      // and members (Task 7), no markers yet, and the area around the spawn
+      // an empty inventory (Stage 3 Task 1), full health (Task 8), the
+      // team's unlocks (Task 3) and members (Task 7), no markers yet, and the area around the spawn
       // explored
       {
         to: [11],
         message: { type: "InventoryView", selected: 0, slots: [] },
       },
+      { to: [11], message: FULL_HEALTH },
       { to: [11], message: { type: "Unlocks", tier: 1, obtained: [] } },
       {
         to: [11],
@@ -197,6 +207,7 @@ describe("joining", () => {
     expect(sentTo(12)).toEqual([
       expect.objectContaining({ type: "Welcome", playerId: 2 }),
       { type: "InventoryView", selected: 0, slots: [] },
+      FULL_HEALTH,
       { type: "Unlocks", tier: 1, obtained: [] },
       expect.objectContaining({ type: "TeamView", teamId: 2 }),
       { type: "MapMarkers", markers: [] },

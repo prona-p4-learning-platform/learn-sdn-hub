@@ -381,12 +381,13 @@ describe("worlds", () => {
     // bob, from her own world
     await statesWhere(alice, (s) => s.entries.length === 1);
 
-    // after Hello, Result, Welcome, her inventory, unlocks, team, map
-    // markers and explored tiles
-    const [inventory, unlocks, team, markers, explored] = carol
+    // after Hello, Result, Welcome, her inventory, health, unlocks, team,
+    // map markers and explored tiles
+    const [inventory, health, unlocks, team, markers, explored] = carol
       .messages()
-      .slice(3, 8);
+      .slice(3, 9);
     expect(inventory.type).toBe("InventoryView");
+    expect(health).toMatchObject({ type: "Health", health: 100 });
     expect(unlocks.type).toBe("Unlocks");
     expect(team).toMatchObject({ type: "TeamView", solo: true });
     expect(markers).toEqual({ type: "MapMarkers", markers: [] });
@@ -394,7 +395,7 @@ describe("worlds", () => {
     // then her regions' snapshots and PlayerStates without anyone else
     const seen = carol
       .messages()
-      .slice(8)
+      .slice(9)
       .filter((message) => message.type !== "RegionSnapshot");
     expect(seen.length).toBeGreaterThanOrEqual(3);
     for (const message of seen) {
@@ -519,6 +520,15 @@ describe("worlds", () => {
     expect(await alice.nextOf("Result")).toEqual({
       type: "Result",
       requestId: craftId,
+      code: "permission.denied",
+    });
+    const useId = nextRequestId++;
+    alice.send(
+      encodeMessage({ type: "Player", requestId: useId, op: "useItem" }),
+    );
+    expect(await alice.nextOf("Result")).toEqual({
+      type: "Result",
+      requestId: useId,
       code: "permission.denied",
     });
   });

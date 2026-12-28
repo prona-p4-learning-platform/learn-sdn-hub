@@ -1875,7 +1875,41 @@ The browser part of Stage 3 Task 7; Task 7 is finished.
 - **Another team's private chest** says "Another team's · E: open, if it is yours", since clients are not told whose it is.
 - **After a ban** the removal is offered at once and stays in the member list until it is done; then the list says "Buildings removed".
 
-## Where things stand (2026-12-28, Stage 3 Task 7)
+## 2026-12-28 — Stage 3 Task 8, part 1: health and death in core and on the server
+
+Stage 3 Task 8 in core and on the server; the browser part follows.
+
+### Decided (by the author)
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 246 | Coming back after death | By itself, 5 s after dying (#146): the player then stands at the spawn and plays on, with the mouse still captured. | The plan's `Player{respawn}` is gone for now; a request comes with the choice of a teleport beacon (tier 3, #105). |
+| 247 | Using a healing item | One press of the right mouse button starts it, and after 1 s it heals (#144). The player can keep walking. Another item in hand, or death, stops it without using it up; at full health it is refused. | The request is answered once the second is over, as ReturnToSpawn is. |
+| 248 | Who empties a death crate | Its team and the world's owner, as with dismantle crates (#24, #89), and the player who died, whatever team they are in by then. | The crate stays on their map after they changed teams, as they keep a private chest in a former team (#93). |
+| 249 | Water that breaks a fall | From 0.5 m deep, where wading starts (#143). | The movement check reports no fall there; a puddle counts as ground. |
+
+### Done
+
+- **Core**: `rules/health.ts` (falls, hazard zones, suits, regeneration, healing), `rules/death.ts` (what goes into the crate, and where it stands), the new building kind `deathCrate`, and `physics/spots.ts` (where a body fits near a point). `Player` (0x3B) with `useItem`, `Health` (0x4F), the player's death crates in `MapMarkers`, and five reason codes.
+- **Server**: `WorldRuntime` keeps each player's health: falls from the movement check, hazard zones, regeneration and healing with the tick, then death, the crate or everything kept by the world's setting, and the way back. The setting can change while the world runs (#149).
+- **Frontend**: the texts of the new codes and the crate's name.
+
+### Checks
+
+- **Gates**: core 62 suites, 1 784 tests; server 25 suites, 594 tests, and 52 integration tests; lint and type-check in both; the frontend's type-check.
+- An integration test with MongoDB kills a player with a fall, reloads the world while they are dead, and finds them at the spawn with full health and their items in the crate.
+
+### Proposed, awaiting confirmation
+
+- **Coming back**: with full health. Who leaves the world while dead is at the spawn with full health on their next visit.
+- **The spawn** can be built on: whoever comes back, returns or enters there stands beside or on top of what is in the way, up to 5 m from it.
+- **The height of a fall** counts from its highest point, so a jump off an edge adds up to 1.25 m. Who leaves the world in the middle of a fall starts it again from there on the next visit.
+- **The death crate** stands at the player's feet, or in the next free cell up to 3 m away; for a death in the air it drops up to 64 m. Bodies pass through it, so it traps nobody. It counts towards the player's building limit but is never refused for it. Where no crate can stand, the player keeps everything.
+- **On the map** only the player who died sees their crates, the newest 32.
+- **While dead** a player is invisible to others, nobody is blocked by them, and all they can do is change map markers and their team.
+- **Platform admins** take no damage from hazard zones while they fly; a fall counts from where they stop flying.
+
+## Where things stand (2026-12-28, Stage 3 Task 8, part 1)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.
 
@@ -1903,7 +1937,8 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 5: supports, runs and drags in core and on the server, and dragging, heights and cutting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-28).
    - Task 6: chests with access settings, ground piles, crates and saplings in core and on the server, with #240, and the container window, dropping and planting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals are confirmed (2026-12-28).
    - Task 7: teams: inviting, joining, leaving, roles, removal, succession and disbanding, and what a ban does, in core and on the server (#242–#245), and the team dialog, the invitation's banner and the removal of a banned player's buildings in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with three users. Its proposals are confirmed (2026-12-28).
-   Next: Task 8 (health, death and respawn).
+   - Task 8, part 1: health, death and respawn in core and on the server (#246–#249; 2026-12-28 entry). Its proposals await confirmation.
+   Next: Task 8, part 2 (health in the browser).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
 6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
 

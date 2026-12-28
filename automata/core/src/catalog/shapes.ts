@@ -128,6 +128,8 @@ export const BUILDING_IDS = [
   // and the tree it grows into (#41); neither is placed from the build menu
   "groundPile",
   "plantedTree",
+  // Task 8: what a player who died had beyond the hotbar (#146)
+  "deathCrate",
 ] as const;
 
 export type BuildingId = (typeof BUILDING_IDS)[number];
@@ -325,6 +327,7 @@ export const BUILDING_SHAPES: Readonly<Record<BuildingId, BuildingShape>> =
     beltT1: shape([1, 1, 1]), // one metre of it
     groundPile: shape([1, 1, 1]),
     plantedTree: shape([1, 1, 4]), // the trunk's room, from planting on
+    deathCrate: shape([1, 1, 1]),
   });
 
 export type ModelPoint = readonly [number, number, number];

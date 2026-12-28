@@ -55,13 +55,14 @@ export const Tag = {
   RemoveMapMarker: 0x32,
   MapMarkers: 0x33, // server → client, written by the world worker
   // from Stage 3 on, one tag per subject with an op field (2026-12-10
-  // refinement entry): Chat 0x3a, Player 0x3b follow
+  // refinement entry): Chat 0x3a follows
   Inventory: 0x34,
   Gather: 0x35,
   Craft: 0x36,
   Build: 0x37,
   Container: 0x38,
   Team: 0x39,
+  Player: 0x3b,
   Unlocks: 0x3c, // server → client, written by the world worker
   TeamView: 0x3d, // server → client, written by the world worker
 
@@ -81,7 +82,7 @@ export const Tag = {
   EntityUpdated: 0x4c,
   GatherProgress: 0x4d,
   ContainerView: 0x4e,
-  // 0x4f Health (Task 8) is planned
+  Health: 0x4f,
   ObjectHarvested: 0x50,
 } as const;
 

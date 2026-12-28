@@ -224,6 +224,7 @@ const examples: ControlMessage[] = [
   { type: "Gather", requestId: 52, op: "stop" },
   { type: "Craft", requestId: 53, recipe: "woodenBeam", count: 12 },
   { type: "Unlocks", tier: 1, obtained: ["wood", "resin", "copperOre"] },
+  { type: "Player", requestId: 54, op: "useItem" },
   { type: "Team", requestId: 55, op: "invite", playerId: 4 },
   { type: "Team", requestId: 56, op: "setRole", memberId: 4, role: "admin" },
   {

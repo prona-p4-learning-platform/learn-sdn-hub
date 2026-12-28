@@ -14,7 +14,8 @@
 //   bedrock or above the build ceiling;
 // - flying: only platform admins (#212), within the bounds and a speed cap
 //   of 1.25 x 48 m/s; anyone else's fly flag is ignored;
-// - falls: each landing reports its height (Stage 3 turns it into damage).
+// - falls: each landing reports its height, which costs health
+//   (rules/health.ts); water breaks a fall from where wading starts (#249).
 // Each correction counts up; moves still carrying the previous count were
 // sent before the client saw it and are dropped without a second one.
 
@@ -31,6 +32,7 @@ import {
   STEP,
   SWIM_DEPTH,
   SWIM_LIMIT,
+  WADE_DEPTH,
   bodyBlocked,
 } from "./movement";
 import { type PhysicsWorld, UNIT } from "./world";
@@ -232,13 +234,14 @@ export function checkMove(
   const ground = world.groundBelow(move.x, move.y, move.z, m(0.25), m(0.35));
   // in the open water above the bed, not in a cave under a lake
   const water = world.waterDepth(move.x, move.z);
-  const swimming =
-    water > SWIM_DEPTH && move.y < m(0.2) && move.y > -water - m(0.5);
+  const inWater = move.y < m(0.2) && move.y > -water - m(0.5);
+  const swimming = water > SWIM_DEPTH && inWater;
   const supported = ground !== null || swimming;
 
   if (supported) {
+    const broken = water > WADE_DEPTH && inWater;
     const fall =
-      state.airMs > 0 && !swimming ? max(0, state.peakY - move.y) : null;
+      state.airMs > 0 && !broken ? max(0, state.peakY - move.y) : null;
     return {
       accepted: true,
       state: {

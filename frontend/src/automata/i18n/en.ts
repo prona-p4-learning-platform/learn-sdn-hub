@@ -145,6 +145,11 @@ const reasons: ReasonTexts = {
   "reason.team.owner": "Your team has a new owner.",
   "reason.team.removed": "You were removed from your team.",
   "reason.team.disbanded": "Your team was disbanded.",
+  "reason.player.dead": "You died. You will be back in a moment.",
+  "reason.use.nothing": "This item cannot be used like that.",
+  "reason.use.locked": "This item works from a tier your team has not reached.",
+  "reason.use.full": "You are at full health.",
+  "reason.use.stopped": "You stopped before it worked. Nothing was used up.",
 };
 
 // the catalogue's items (#173), the tier 0-1 subset of Stage 3
@@ -180,8 +185,8 @@ const items: ItemTexts = {
 };
 
 // the buildings a player can place in Stage 3 (rules/costs.ts
-// placeableBuildings), belts, the dismantle crate, ground piles and planted
-// saplings; the rest of the catalogue follows with Stage 4 (strings.test.ts
+// placeableBuildings), belts, dismantle and death crates, ground piles and
+// planted saplings; the rest of the catalogue follows with Stage 4 (strings.test.ts
 // checks the list)
 const buildings = {
   "building.furnace": "Furnace",
@@ -201,6 +206,7 @@ const buildings = {
   "building.railing": "Railing",
   "building.lantern": "Lantern",
   "building.dismantleCrate": "Dismantle crate",
+  "building.deathCrate": "Death crate",
   "building.beltT1": "Belt",
   "building.groundPile": "Dropped items",
   "building.plantedTree": "Sapling",

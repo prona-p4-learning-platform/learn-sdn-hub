@@ -387,11 +387,11 @@ First person only (#7): WASD, mouse look, pointer lock, jump, sprint, wading and
 
 Players have 100 HP. There is no combat and there are no creatures (spec non-goals); damage comes only from the world, and it cannot be turned off.
 
-- **Falls (#143).** Harmless up to 5 m, then 10 HP per metre, so a 15 m fall from full health is fatal. Landing in water does no damage.
+- **Falls (#143).** Harmless up to 5 m, then 10 HP per metre, so a 15 m fall from full health is fatal. Landing in water at least 0.5 m deep does no damage (#249).
 - **Hazard zones (#143).** Heat in the deep desert caves where pyrelith lies (tier 4), cold in the deep tundra caves where rimeglass lies (tier 5). Without the matching suit a player loses 5 HP/s there, about 20 s from full health. Zones are computed from biome and depth, like the deposits; a warning with an icon shows on entering one.
 - **Nothing else hurts:** no hunger, no drowning (players swim at the surface, #132), no damage from machines, belts or the reactor.
 - **Regeneration (#144).** 0.5 HP/s once a player has taken no damage for 10 s; full in about 3.5 min.
-- **Healing items (#144).** Selected in the hotbar and used with the right mouse button; using one takes 1 s. Names are placeholders; recipes in catalogue section 3.
+- **Healing items (#144, #247).** Selected in the hotbar and used with one press of the right mouse button; it heals after 1 s, also while walking. Another item in hand stops it, and then nothing is used up; at full health it is refused. Names are placeholders; recipes in catalogue section 3.
 
   | Item | Tier | Made from | Heals |
   |---|---|---|---|
@@ -399,8 +399,8 @@ Players have 100 HP. There is no combat and there are no creatures (spec non-goa
   | Medkit | 4 (workbench or assembler) | 2 salve + 1 plastic | to full |
 
 - **Suits (#145).** One suit slot next to the inventory; a suit protects while worn. The heat suit is one of tier 4's entry recipes, the cold suit one of tier 5's (it may be lined with pyrelith, which holds heat). Suits have no durability (#13) and use up nothing. Healing items and suits from a locked tier neither heal nor protect (#141).
-- **Death and respawn (#146).** At 0 HP the player comes back after 5 s at their team's engine link, or at the world spawn if the team has none; from tier 3 they may pick a powered teleport beacon of the team instead (#105). The world setting *items on death* decides what is kept:
-  - **Death crate** (default): the hotbar and the worn suit stay with the player; the other 32 slots go into a crate at the spot. It belongs to the player's team like the dismantle crate (#89), disappears when empty (never on its own) and is marked on the player's map (#106).
+- **Death and respawn (#146).** At 0 HP the player comes back after 5 s at their team's engine link, or at the world spawn if the team has none; from tier 3 they may pick a powered teleport beacon of the team instead (#105). Until then this happens by itself (#246). The world setting *items on death* decides what is kept:
+  - **Death crate** (default): the hotbar and the worn suit stay with the player; the other 32 slots go into a crate at the spot. It belongs to the player's team like the dismantle crate (#89), disappears when empty (never on its own) and is marked on the player's map (#106). The player can empty it even after changing teams (#248).
   - **Keep everything:** nothing is left behind.
 - **Server and display (#147).** Health is stored per player and world, next to the inventory. The movement check (#104) measures falls; nothing happens to players who are offline. The HUD shows a health bar with its number (section 15).
 

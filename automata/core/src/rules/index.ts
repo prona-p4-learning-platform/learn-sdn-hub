@@ -2,6 +2,7 @@ export * from "./containers";
 export * from "./costs";
 export * from "./crafting";
 export * from "./crates";
+export * from "./death";
 export * from "./gathering";
 export * from "./health";
 export * from "./limits";

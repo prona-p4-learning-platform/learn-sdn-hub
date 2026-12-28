@@ -291,6 +291,69 @@ export function describeEntityReload(
     await unload();
   }, 30_000);
 
+  it("keeps a death crate, and who left while dead is back at the spawn (Task 8)", async () => {
+    await store.insertWorld(world);
+    const { spawn } = terrain;
+    const x = spawn.x + 12 * 256;
+    const ground = terrain.findGround(x, spawn.y + 8 * 256, spawn.z) as number;
+    await store.putPlayer({
+      worldId,
+      userId: "t",
+      x,
+      y: ground + 8 * 256,
+      z: spawn.z,
+      yaw: 0,
+      inventory: [
+        { slot: 0, item: "stoneAxe", count: 1 },
+        { slot: 8, item: "wood", count: 70 },
+      ],
+      health: 10,
+      updatedAt: world.createdAt,
+    });
+    const last = <T extends Message["type"]>(type: T) =>
+      messages()
+        .filter((m): m is Extract<Message, { type: T }> => m.type === type)
+        .at(-1);
+
+    await enter();
+    expect(last("Health")).toMatchObject({ health: 10 });
+    for (const [seq, height] of [6, 3, 0].entries()) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      frame({
+        type: "Move",
+        seq,
+        correction: 0,
+        flags: 0,
+        x,
+        y: ground + height * 256,
+        z: spawn.z,
+        yaw: 0,
+      });
+    }
+    expect(last("Health")).toMatchObject({ health: 0, dead: { crate: true } });
+    await unload();
+    expect((await store.getPlayer(worldId, "t"))?.health).toBe(0);
+
+    await enter();
+    expect(last("Welcome")).toMatchObject({ x: spawn.x, z: spawn.z });
+    expect(last("Health")).toMatchObject({ health: 100, dead: null });
+    expect(last("InventoryView")?.slots).toHaveLength(1);
+    const [crate] = last("MapMarkers")?.crates ?? [];
+    frame({
+      type: "Container",
+      requestId: 1,
+      op: "open",
+      entityId: crate.entityId,
+    });
+    await waitFor(() => last("Result") !== undefined);
+    // it lies out of reach of the spawn, with what the player had
+    expect(last("Result")?.code).toBe("container.reach");
+    expect(await store.entitiesOfWorld(worldId)).toMatchObject([
+      { kind: "deathCrate", slots: [{ item: "wood", count: 70 }] },
+    ]);
+    await unload();
+  }, 30_000);
+
   it("keeps chests, piles and growing saplings (Task 6)", async () => {
     await store.insertWorld(world);
     const planted = (entityId: number, x: number, minutesAgo: number) =>

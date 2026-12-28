@@ -300,7 +300,8 @@ export class WorldWorker {
 
   // a lobby change of a loaded world's metadata, which this worker writes
   // (#175) and the running world applies at once (Stage 3 Task 4: its
-  // owner and building limits; Task 7: bans and cleared buildings)
+  // owner and building limits; Task 7: bans and cleared buildings; Task 8:
+  // items on death)
   private async update(
     worldId: string,
     updateId: number,
@@ -322,8 +323,8 @@ export class WorldWorker {
 
   // in-world frames arrive undecoded: a client's Move, SubscribeRegions
   // or in-world control (ReturnToSpawn, the map markers, Inventory,
-  // Build, Container, Gather, Craft, Team); anything else breaks the
-  // protocol
+  // Build, Container, Gather, Craft, Team, Player); anything else breaks
+  // the protocol
   private frame(worldId: string, sessionId: number, frame: Uint8Array): void {
     const runtime = this.runtimes.get(worldId);
     if (!runtime) return;
@@ -354,6 +355,8 @@ export class WorldWorker {
         runtime.craft(sessionId, message);
       } else if (message.type === "Team") {
         runtime.team(sessionId, message);
+      } else if (message.type === "Player") {
+        runtime.playerAction(sessionId, message);
       } else {
         throw new ProtocolError(
           `${message.type} is no in-world client message`,

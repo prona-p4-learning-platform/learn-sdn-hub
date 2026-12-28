@@ -1,7 +1,7 @@
 // Hazard zones (#143), as data: heat in the desert caves and cold in the
 // tundra caves below the depth where pyrelith and rimeglass start. A zone
-// is a function of biome and depth and needs no stored data; damage comes
-// in Stage 3, suits in Stage 5.
+// is a function of biome and depth and needs no stored data. What it costs
+// and which suit protects is in rules/health.ts.
 
 import { Biome } from "./biomes";
 

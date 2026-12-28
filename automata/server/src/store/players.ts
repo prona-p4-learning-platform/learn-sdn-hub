@@ -20,7 +20,7 @@ export interface PlayerRecord {
   inventory?: StoredSlot[]; // the slots 0-39 that hold something
   suit?: StoredStack | null; // the suit slot (#145)
   hotbar?: number; // the selected hotbar slot, 0-7
-  health?: number; // 0-100 (#147)
+  health?: number; // 0-100 (#147); 0: left while dead
   updatedAt: Date;
 }
 

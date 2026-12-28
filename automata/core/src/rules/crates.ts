@@ -5,6 +5,11 @@
 // room. A crate is an entity of the kind dismantleCrate (1 x 1 x 1 m) and a
 // container that only gives (rules/containers.ts); it counts towards the
 // limits, and an empty one is removed.
+//
+// A death crate (Task 8, #146) is one as well: it holds what a player who
+// died had beyond the hotbar, belongs to their team at that time, and the
+// player empties it whatever team they are in (#248). It is a kind of its
+// own, since bodies pass through it and its player's map marks it.
 
 import { type ItemAmount, isItemId } from "../catalog/items";
 import type { BuildingId } from "../catalog/shapes";
@@ -12,9 +17,14 @@ import type { Entity, EntityConfig } from "../grid/entities";
 import { mergeAmounts } from "./costs";
 
 export const CRATE_KIND: BuildingId = "dismantleCrate";
+export const DEATH_CRATE_KIND: BuildingId = "deathCrate";
 
 export function isCrate(entity: Pick<Entity, "kind">): boolean {
   return entity.kind === CRATE_KIND;
+}
+
+export function isDeathCrate(entity: Pick<Entity, "kind">): boolean {
+  return entity.kind === DEATH_CRATE_KIND;
 }
 
 // the items a crate stored by Task 4 has in its configuration, before

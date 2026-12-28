@@ -362,6 +362,17 @@ describe("world worker", () => {
       expect((await store.getWorld("w1"))?.bans).toEqual(bans);
     });
 
+    it("hands Player to the runtime (Task 8)", async () => {
+      await loaded(new MemoryStore());
+      await joined(1, alice);
+      send(1, encodeMessage({ type: "Player", requestId: 9, op: "useItem" }));
+      expect(messages(1)).toContainEqual({
+        type: "Result",
+        requestId: 9,
+        code: "use.nothing",
+      });
+    });
+
     it("reports an inventory request for a slot that does not exist as malformed", async () => {
       await loaded(new MemoryStore());
       await joined(1, alice);

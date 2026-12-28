@@ -1,6 +1,7 @@
 import {
   BUILDING_IDS,
   CRATE_KIND,
+  DEATH_CRATE_KIND,
   ITEM_IDS,
   KEY_ACTIONS,
   PILE_KIND,
@@ -63,6 +64,7 @@ describe("string table", () => {
       ...placeableBuildings(BUILDING_IDS),
       ...RUN_IDS,
       CRATE_KIND,
+      DEATH_CRATE_KIND,
       PILE_KIND,
       PLANT_KIND,
     ].filter(
