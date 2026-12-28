@@ -9,7 +9,9 @@
 // matter; the two sides of Shift and Control count as one key. The field of
 // view is horizontal, in degrees. The guard fills what is missing with the
 // defaults and drops actions it does not know, so a record stays readable
-// when later stages add actions; two actions on one key are refused.
+// when later stages add actions. A new action whose default key the player
+// has bound already gets a free one instead (#241); two saved actions on one
+// key are refused.
 
 import { isInteger, isRecord } from "../protocol/fields";
 
@@ -84,6 +86,10 @@ export const DEFAULT_USER_SETTINGS: Readonly<UserSettings> = Object.freeze({
 
 const KEY_CODE = /^[A-Za-z0-9]{1,32}$/;
 
+// where a new action goes when its default key is taken (#241), in this
+// order; G and T come last, since dropping and the chat want them (#113)
+const SPARE_KEYS = [..."BVNZHJKLUIOPYGT"].map((letter) => `Key${letter}`);
+
 // the key a code stands for: both sides of Shift and Control are one key
 function keyOf(code: string): string {
   return code.replace(/^(Shift|Control)(Left|Right)$/, "$1");
@@ -100,15 +106,33 @@ function isHoldMode(value: unknown): value is HoldMode {
 function keyBindings(value: unknown): Record<KeyAction, string> | null {
   if (value === undefined) return { ...DEFAULT_USER_SETTINGS.keys };
   if (!isRecord(value)) return null;
-  const keys = { ...DEFAULT_USER_SETTINGS.keys };
+  const defaults = DEFAULT_USER_SETTINGS.keys;
+  const keys = { ...defaults };
+  const used = new Set<string>();
+  const missing: KeyAction[] = [];
   for (const action of KEY_ACTIONS) {
     const code = value[action];
-    if (code === undefined) continue;
+    if (code === undefined) {
+      missing.push(action);
+      continue;
+    }
     if (typeof code !== "string" || !KEY_CODE.test(code)) return null;
+    if (used.has(keyOf(code))) return null;
+    used.add(keyOf(code));
     keys[action] = code;
   }
-  const used = new Set(KEY_ACTIONS.map((action) => keyOf(keys[action])));
-  return used.size === KEY_ACTIONS.length ? keys : null;
+
+  const reserved = new Set(Object.values(defaults).map(keyOf));
+  for (const action of missing) {
+    let code: string | undefined = defaults[action];
+    if (used.has(keyOf(code))) {
+      code = SPARE_KEYS.find((key) => !used.has(key) && !reserved.has(key));
+    }
+    if (code === undefined) return null;
+    used.add(keyOf(code));
+    keys[action] = code;
+  }
+  return keys;
 }
 
 // a fresh, complete copy of the settings, or null if a field is invalid

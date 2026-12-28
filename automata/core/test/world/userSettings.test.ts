@@ -36,8 +36,46 @@ describe("user settings (#138, #211)", () => {
     const keys = { ...DEFAULT_USER_SETTINGS.keys } as Record<string, string>;
     delete keys.inventory;
     expect(userSettings({ keys })?.keys.inventory).toBe("Tab");
-    // a key bound before to another action keeps that action
-    expect(userSettings({ keys: { ...keys, map: "Tab" } })).toBeNull();
+  });
+
+  it("keeps saved keys and gives a new action a free one if its default is taken (#241)", () => {
+    const keys = { ...DEFAULT_USER_SETTINGS.keys } as Record<string, string>;
+    delete keys.inventory;
+    delete keys.buildMenu;
+    const saved = { ...keys, map: "Tab", fly: "KeyQ" };
+
+    const settings = userSettings({ keys: saved, fieldOfView: 100 });
+
+    expect(settings?.fieldOfView).toBe(100);
+    expect(settings?.keys).toMatchObject(saved);
+    const used = Object.values(settings?.keys ?? {});
+    expect(new Set(used).size).toBe(KEY_ACTIONS.length);
+    // neither may take the default of an action that comes later
+    const defaults = Object.values(DEFAULT_USER_SETTINGS.keys);
+    expect(defaults).not.toContain(settings?.keys.inventory);
+    expect(defaults).not.toContain(settings?.keys.buildMenu);
+    // the same record reads the same way every time, and reads back
+    expect(userSettings({ keys: saved, fieldOfView: 100 })).toEqual(settings);
+    expect(userSettings(settings)).toEqual(settings);
+  });
+
+  it("finds a free key for every action, whatever one saved key takes (#241)", () => {
+    for (const action of KEY_ACTIONS) {
+      for (const other of KEY_ACTIONS) {
+        const key = DEFAULT_USER_SETTINGS.keys[other];
+        const settings = userSettings({ keys: { [action]: key } });
+        expect(settings?.keys[action]).toBe(key);
+        expect(new Set(Object.values(settings?.keys ?? {})).size).toBe(
+          KEY_ACTIONS.length,
+        );
+      }
+    }
+  });
+
+  it("counts both sides of Shift as taken when it looks for a free key", () => {
+    const settings = userSettings({ keys: { jump: "ShiftRight" } });
+    expect(settings?.keys.jump).toBe("ShiftRight");
+    expect(sameKey(settings?.keys.sprint ?? "", "ShiftLeft")).toBe(false);
   });
 
   it("reads settings saved before the build keys existed (Task 4)", () => {
@@ -101,10 +139,14 @@ describe("user settings (#138, #211)", () => {
     expect(settings?.keys).toEqual(DEFAULT_USER_SETTINGS.keys);
   });
 
-  it("refuses two actions on the same key", () => {
-    expect(userSettings({ keys: { forward: "KeyS" } })).toBeNull();
+  it("refuses two saved actions on the same key", () => {
+    expect(
+      userSettings({ keys: { forward: "KeyS", back: "KeyS" } }),
+    ).toBeNull();
     // the two sides of Shift count as one key
-    expect(userSettings({ keys: { jump: "ShiftRight" } })).toBeNull();
+    expect(
+      userSettings({ keys: { jump: "ShiftRight", sprint: "ShiftLeft" } }),
+    ).toBeNull();
   });
 
   it.each([

@@ -630,7 +630,7 @@ describe("settings messages (Task 7b)", () => {
       check("SaveSettings", { requestId: 1, settings });
     expect(save({ fieldOfView: 120 })).toBeNull();
     expect(save({ mouseSensitivity: 0 })).toBeNull();
-    expect(save({ keys: { jump: "KeyW" } })).toBeNull();
+    expect(save({ keys: { forward: "KeyW", jump: "KeyW" } })).toBeNull();
   });
 
   it("are requests from the client", () => {
