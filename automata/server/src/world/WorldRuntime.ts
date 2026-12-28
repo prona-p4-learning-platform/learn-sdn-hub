@@ -4,6 +4,7 @@ import {
   type BuildRequest,
   type BuildingLimits,
   CRATE_KIND,
+  type ContainerActor,
   type ContainerRequest,
   DEFAULT_BUILDING_LIMITS,
   type CraftRequest,
@@ -22,6 +23,8 @@ import {
   type MapMarker,
   type Message,
   type Move,
+  PILE_KIND,
+  PLANT_KIND,
   PhysicsWorld,
   type PlacementBody,
   type PlayerState,
@@ -29,22 +32,40 @@ import {
   type ReasonCode,
   type RemoveMapMarker,
   type ReturnToSpawn,
+  SUIT_SLOT,
   SWIM_LIMIT,
   type SubscribeRegions,
+  accessConfig,
+  accessRefusal,
   addAll,
   addItems,
-  crateConfig,
-  crateItems,
+  bodyInBox,
+  cloneInventory,
+  containerAccess,
+  containerRights,
+  containerType,
   cutRun,
+  entityBox,
   entityCells,
-  isCrate,
+  isBound,
+  isEmptySlots,
   isRunKind,
+  limitRefusal,
+  openRefusal,
   pay,
+  pileConfig,
+  planDrop,
   refundOf,
+  removesPrivate,
+  riseOf,
   runConfig,
   runCost,
   runMetreCells,
-  takeFromCrate,
+  slotItems,
+  stackAt,
+  stacksOf,
+  takeAllStacks,
+  takeRefusal,
   type Terrain,
   type WorldObject,
   type WorldSettings,
@@ -81,12 +102,21 @@ import {
   type BuildContext,
   type Builder,
   configureRefusal,
+  countsFor,
   cutRefusal,
   planPlace,
+  planPlant,
   planRun,
   removeRefusal,
-  takeRefusal,
 } from "./Building";
+import {
+  type Contents,
+  Viewers,
+  closedView,
+  containerInReach,
+  containerView,
+  moveStack,
+} from "./Containers";
 import { applyCraft } from "./Crafting";
 import { Entities, type PlaceInput } from "./Entities";
 import { type Gathering, findTarget, fits, remainingSteps } from "./Gathering";
@@ -130,6 +160,12 @@ import { Teams } from "./Teams";
 // metre. Platform
 // admins still place and remove directly with the development flag
 // (devPlace, devRemove).
+// Task 6 brings containers (Containers.ts): chests, ground piles and
+// crates hold items; players with one open get a ContainerView after every
+// change. Dropped items and what a gathering step yields beyond the
+// inventory's room (#240) go into ground piles. Saplings are planted with
+// Build{plant} and become trees 10 minutes later (#41), felled like
+// generated ones.
 // Task 3 brings gathering and crafting (Gather, Craft): picked-up stones
 // and branches, felled trees and emptied formations stay harvested (#20)
 // and every subscriber of their region learns it (ObjectHarvested); a
@@ -217,6 +253,7 @@ export class WorldRuntime {
   private readonly saveProgress: (progress: TeamProgressRecord) => void;
   readonly entities: Entities;
   private readonly regions = new Regions();
+  private readonly viewers = new Viewers(); // of open containers (Task 6)
   private readonly saveEntity: (entity: EntityRecord) => void;
   private readonly deleteEntity: (worldId: string, entityId: number) => void;
   private readonly saveWorldObject: (object: WorldObjectRecord) => void;
@@ -261,6 +298,12 @@ export class WorldRuntime {
     this.actions = new RateLimiter(ACTIONS_AT_ONCE, ACTION_REFILL_MS, now);
     this.ownerId = world.ownerId ?? null;
     this.limits = { ...(world.buildingLimits ?? DEFAULT_BUILDING_LIMITS) };
+    if (this.entities.droppedStacks > 0) {
+      console.warn(
+        `[automata] world ${this.worldId}: ${this.entities.droppedStacks} unreadable stack(s) in containers dropped`,
+      );
+    }
+    this.growSaplings(now()); // those that grew while the world was unloaded
   }
 
   get tick(): number {
@@ -399,6 +442,7 @@ export class WorldRuntime {
     this.players.delete(sessionId);
     this.batch.drop(playerKey(player));
     this.regions.drop(sessionId);
+    this.viewers.drop(sessionId);
 
     if (this.players.size === 0) {
       this.lastLeftAt = new Date(this.now());
@@ -494,6 +538,13 @@ export class WorldRuntime {
   inventory(sessionId: number, request: InventoryRequest): void {
     const player = this.players.get(sessionId);
     if (!player) return;
+    if (request.op === "drop") {
+      const code = this.actions.take(player.info.userId)
+        ? this.dropStack(player, request.slot, request.count)
+        : "rate.limited";
+      this.answer(sessionId, request.requestId, code);
+      return;
+    }
     const outcome = applyInventoryRequest(
       player.held,
       request,
@@ -552,6 +603,7 @@ export class WorldRuntime {
       this.entities,
       request.target,
       this.eyeOf(player),
+      this.builderOf(player),
     );
     if (typeof found === "string") {
       this.answer(sessionId, request.requestId, found);
@@ -633,29 +685,78 @@ export class WorldRuntime {
       return;
     }
     if (request.op === "place") this.placeBuilding(player, request);
+    else if (request.op === "plant") this.plantSapling(player, request);
     else if (request.op === "drag") this.dragRun(player, request);
     else if (request.op === "configure") {
       this.configureBuilding(player, request);
     } else if (request.metre === undefined) {
-      this.removeBuilding(player, request.requestId, request.entityId);
+      this.removeBuilding(player, request);
     } else this.cutBuilding(player, request, request.metre);
   }
 
-  // Container (Task 4; Task 6 brings the container window): takeAll
-  // empties a dismantle crate of the team as far as the inventory has
-  // room; counts as an action (#52)
+  // Container (Task 6): chests, ground piles and crates within reach, by
+  // the rights of core's rules/containers.ts; all but close count as
+  // actions (#52)
   container(sessionId: number, request: ContainerRequest): void {
     const player = this.players.get(sessionId);
     if (!player) return;
-    if (!this.actions.take(player.info.userId)) {
-      this.answer(sessionId, request.requestId, "rate.limited");
+    const { requestId } = request;
+    if (request.op === "close") {
+      this.viewers.drop(sessionId);
+      this.answer(sessionId, requestId, "ok");
       return;
     }
-    this.answer(
-      sessionId,
-      request.requestId,
-      this.takeCrate(player, request.entityId),
-    );
+    if (!this.actions.take(player.info.userId)) {
+      this.answer(sessionId, requestId, "rate.limited");
+      return;
+    }
+    if (request.op === "takeAll") {
+      this.takeAll(player, requestId, request.entityId);
+      return;
+    }
+    const entity = this.entities.get(request.entityId);
+    const contents = this.entities.contentsOf(request.entityId);
+    if (entity === undefined || contents === null) {
+      this.answer(sessionId, requestId, "container.notFound");
+      return;
+    }
+    const actor = this.containerActor(player, entity, contents);
+    const closed =
+      openRefusal(actor, entity) ??
+      (containerInReach(entity, this.eyeOf(player)) ? null : "container.reach");
+    if (closed !== null) {
+      this.answer(sessionId, requestId, closed);
+      return;
+    }
+    if (request.op === "open") {
+      this.viewers.add(sessionId, entity.entityId);
+      this.sendContainer(player, entity, contents);
+      this.answer(sessionId, requestId, "ok");
+      return;
+    }
+    if (request.op === "setAccess") {
+      const { access } = request;
+      const refused = accessRefusal(actor, entity, access, contents.slots);
+      if (refused === null && access !== containerAccess(entity)) {
+        const { userId, displayName } = player.info;
+        contents.owner =
+          access === "private" ? { userId, name: displayName } : null;
+        this.updateEntity({
+          ...entity,
+          config: accessConfig(entity.config, access),
+        });
+        this.showContainer(entity.entityId);
+      }
+      this.answer(sessionId, requestId, refused ?? "ok");
+      return;
+    }
+    const { inventory } = player.held;
+    const code = moveStack(request, actor, entity, contents.slots, inventory);
+    if (code === "ok") {
+      this.inventoryChanged(player);
+      this.containerChanged(entity.entityId);
+    }
+    this.answer(sessionId, requestId, code);
   }
 
   // a lobby change of the running world (#175): a new owner, new
@@ -830,36 +931,58 @@ export class WorldRuntime {
     this.answerData(sessionId, request.requestId, { entityIds, voided });
   }
 
-  // gives the whole cost back; what does not fit goes into a dismantle
-  // crate of the remover's team at the building's cell (#89, #94). A crate
-  // is emptied instead.
+  // gives the whole cost and what it held back (#4, #75); what does not fit
+  // goes into a dismantle crate of the remover's team at the building's
+  // cell (#89, #94). A crate or a ground pile is emptied instead. Another
+  // player's private container goes with its contents, once confirmed (#32).
   private removeBuilding(
     player: Player,
-    requestId: number,
-    entityId: number,
+    { requestId, entityId, destroy }: Extract<BuildRequest, { op: "remove" }>,
   ): void {
+    const { sessionId } = player;
     const entity = this.entities.get(entityId);
     if (entity === undefined) {
-      this.answer(player.sessionId, requestId, "build.notFound");
+      this.answer(sessionId, requestId, "build.notFound");
       return;
     }
-    if (isCrate(entity)) {
-      this.answer(
-        player.sessionId,
-        requestId,
-        this.takeCrate(player, entityId),
-      );
+    const contents = this.entities.contentsOf(entityId);
+    const type = containerType(entity.kind);
+    if (type === "crate" || type === "pile") {
+      this.takeAll(player, requestId, entityId);
       return;
     }
     const refused = removeRefusal(entity, this.builderOf(player));
     if (refused !== null) {
-      this.answer(player.sessionId, requestId, refused);
+      this.answer(sessionId, requestId, refused);
       return;
+    }
+    let items: ItemAmount[] = [];
+    if (contents !== null) {
+      const removal = removesPrivate(
+        this.containerActor(player, entity, contents),
+        entity,
+      );
+      if (!removal.ok) {
+        this.answer(sessionId, requestId, removal.code);
+        return;
+      }
+      if (!removal.destroys) items = slotItems(contents.slots);
+      else if (destroy !== true) {
+        const owner = contents.owner?.name ?? "";
+        this.answer(sessionId, requestId, "container.confirm", { owner });
+        return;
+      }
     }
     this.removeEntity(entityId);
     // a run's cell may be one that was cut out: its first metre instead
     const cell = isRunKind(entity.kind) ? entityCells(entity)[0] : entity.cell;
-    this.giveBack(player, requestId, entityId, refundOf(entity), cell);
+    this.giveBack(
+      player,
+      requestId,
+      entityId,
+      [...refundOf(entity), ...items],
+      cell,
+    );
   }
 
   // cuts a metre out of a run (Task 5, #75, #238): its cost comes back, and
@@ -924,7 +1047,7 @@ export class WorldRuntime {
         rotation: 0,
         teamId: player.teamId,
         builder: player.info.userId,
-        config: crateConfig(rest),
+        slots: stacksOf(rest),
       });
       if (crate === null) {
         console.warn(
@@ -967,25 +1090,233 @@ export class WorldRuntime {
     this.answer(player.sessionId, request.requestId, "ok");
   }
 
-  // moves what fits from a crate of the team into the inventory; an empty
-  // crate is removed
-  private takeCrate(player: Player, entityId: number): ReasonCode {
-    const crate = this.entities.get(entityId);
-    const refused = takeRefusal(crate, this.builderOf(player));
-    if (refused !== null || crate === undefined) {
-      return refused ?? "container.notFound";
+  // --- containers, piles and saplings (Task 6) -------------------------------
+
+  private containerActor(
+    player: Player,
+    entity: Entity,
+    { owner }: Contents,
+  ): ContainerActor & { teamAdmin: boolean } {
+    const { userId, platformAdmin } = player.info;
+    const role = this.teams
+      .get(player.teamId)
+      ?.members.find((member) => member.userId === userId)?.role;
+    return {
+      teamId: player.teamId,
+      worldOwner: userId === this.ownerId,
+      platformAdmin,
+      // a private container without a recorded owner is its builder's
+      owner:
+        userId === (owner?.userId ?? this.entities.builderOf(entity.entityId)),
+      teamAdmin: role === "owner" || role === "admin",
+    };
+  }
+
+  // everything that fits from a container into the inventory; Result data
+  // { left }, the stacks that stay
+  private takeAll(player: Player, requestId: number, entityId: number): void {
+    const { sessionId } = player;
+    const entity = this.entities.get(entityId);
+    const contents = this.entities.contentsOf(entityId);
+    if (entity === undefined || contents === null) {
+      this.answer(sessionId, requestId, "container.notFound");
+      return;
     }
-    const before = crateItems(crate);
-    const rest = takeFromCrate(player.held.inventory, crate);
-    const moved = before.some(
-      ({ item, count }) =>
-        count !== (rest.find((r) => r.item === item)?.count ?? 0),
+    const refused =
+      takeRefusal(this.containerActor(player, entity, contents), entity) ??
+      (containerInReach(entity, this.eyeOf(player)) ? null : "container.reach");
+    if (refused !== null) {
+      this.answer(sessionId, requestId, refused);
+      return;
+    }
+    const held = !isEmptySlots(contents.slots);
+    const { moved, left } = takeAllStacks(
+      contents.slots,
+      player.held.inventory,
     );
-    if (!moved) return "inventory.full";
-    if (rest.length === 0) this.removeEntity(entityId);
-    else this.updateEntity({ ...crate, config: crateConfig(rest) });
+    if (held && moved === 0) {
+      this.answer(sessionId, requestId, "inventory.full");
+      return;
+    }
+    this.inventoryChanged(player);
+    this.containerChanged(entityId);
+    this.answer(sessionId, requestId, "ok", { left });
+  }
+
+  // after a container's slots changed: an empty pile or crate goes, a pile
+  // shows what it holds, the record is written and the viewers told
+  private containerChanged(entityId: number): void {
+    const entity = this.entities.get(entityId);
+    const contents = this.entities.contentsOf(entityId);
+    if (entity === undefined || contents === null) return;
+    const type = containerType(entity.kind);
+    if (type !== "chest" && isEmptySlots(contents.slots)) {
+      this.removeEntity(entityId);
+      return;
+    }
+    if (type === "pile") {
+      const config = pileConfig(contents.slots, riseOf(entity.config));
+      const shown = JSON.stringify(entity.config.items);
+      if (JSON.stringify(config.items) !== shown) {
+        this.updateEntity({ ...entity, config });
+      }
+    }
+    this.markEntity(entityId);
+    this.showContainer(entityId);
+  }
+
+  // the container to everyone who has it open, or its end to those who may
+  // not open it any more
+  private showContainer(entityId: number): void {
+    const entity = this.entities.get(entityId);
+    const contents = this.entities.contentsOf(entityId);
+    if (entity === undefined || contents === null) return;
+    for (const sessionId of this.viewers.of(entityId)) {
+      const player = this.players.get(sessionId);
+      if (player) this.sendContainer(player, entity, contents);
+    }
+  }
+
+  private sendContainer(
+    player: Player,
+    entity: Entity,
+    contents: Contents,
+  ): void {
+    const actor = this.containerActor(player, entity, contents);
+    const rights = containerRights(actor, entity);
+    if (!rights.open) this.closeContainer(player.sessionId, entity.entityId);
+    else {
+      this.send(
+        [player.sessionId],
+        encodeMessage(containerView(entity, contents, rights)),
+      );
+    }
+  }
+
+  private closeContainer(sessionId: number, entityId: number): void {
+    this.viewers.drop(sessionId);
+    this.send([sessionId], encodeMessage(closedView(entityId)));
+  }
+
+  // a stack, or part of it, into a pile at the player's feet (#140)
+  private dropStack(player: Player, slot: number, count?: number): ReasonCode {
+    const { inventory } = player.held;
+    const stack = stackAt(inventory, slot);
+    if (stack === null) return "inventory.empty";
+    const dropped = count ?? stack.count;
+    if (dropped > stack.count) return "inventory.count";
+    if (isBound(stack.item)) return "container.bound";
+    const code = this.dropItems(player, [{ item: stack.item, count: dropped }]);
+    if (code !== "ok") return code;
+    const left =
+      dropped === stack.count
+        ? null
+        : { item: stack.item, count: stack.count - dropped };
+    if (slot === SUIT_SLOT) inventory.suit = left;
+    else inventory.slots[slot] = left;
     this.inventoryChanged(player);
     return "ok";
+  }
+
+  // items into the pile at the player's feet and new ones beside it (#148),
+  // all of them or none; new piles count towards the limits (#140)
+  private dropItems(player: Player, items: readonly ItemAmount[]): ReasonCode {
+    const { x, y, z } = player.motion;
+    const plan = planDrop(items, {
+      physics: this.physics,
+      entities: this.entities.set,
+      feet: { x, y, z },
+      slotsOf: (id) => this.entities.contentsOf(id)?.slots ?? null,
+    });
+    if (!plan.ok) return plan.code;
+    if (plan.start.length > 0) {
+      const limit = limitRefusal(
+        countsFor(this.builderOf(player), this.entities),
+        this.limits,
+        plan.start.length,
+      );
+      if (limit !== null) return limit;
+    }
+    for (const { entityId, slots } of plan.into) {
+      const contents = this.entities.contentsOf(entityId);
+      if (contents === null) continue;
+      contents.slots = slots;
+      this.containerChanged(entityId);
+    }
+    for (const { cell, rise, slots } of plan.start) {
+      const pile = this.placeEntity({
+        kind: PILE_KIND,
+        cell,
+        rotation: 0,
+        teamId: player.teamId,
+        builder: player.info.userId,
+        config: pileConfig(slots, rise),
+        slots,
+      });
+      if (pile === null) {
+        console.warn(
+          `[automata] world ${this.worldId}: no ground pile for dropped items; they are lost`,
+        );
+      }
+    }
+    return "ok";
+  }
+
+  private plantSapling(
+    player: Player,
+    request: Extract<BuildRequest, { op: "plant" }>,
+  ): void {
+    const { sessionId } = player;
+    const { requestId } = request;
+    const plan = planPlant(
+      request,
+      this.builderOf(player),
+      this.buildContext(),
+    );
+    if (plan.code !== "ok") {
+      this.answer(sessionId, requestId, plan.code);
+      return;
+    }
+    const { inventory } = player.held;
+    if (!pay(inventory, plan.cost)) {
+      this.answer(sessionId, requestId, "build.cost");
+      return;
+    }
+    const sapling = this.placeEntity({
+      kind: PLANT_KIND,
+      cell: plan.cell,
+      rotation: 0,
+      teamId: player.teamId,
+      builder: player.info.userId,
+      config: plan.config,
+    });
+    if (sapling === null) {
+      // no entity id left: the sapling goes back
+      addAll(inventory, plan.cost);
+      this.answer(sessionId, requestId, "build.occupied");
+      return;
+    }
+    const voided = this.collect(player, plan.collected);
+    this.inventoryChanged(player);
+    this.answerData(sessionId, requestId, {
+      entityId: sapling.entityId,
+      voided,
+    });
+  }
+
+  // saplings planted 10 minutes ago become trees (#41), unless someone
+  // stands where the trunk will be: then as soon as they leave
+  private growSaplings(now: number): void {
+    const due = this.entities.dueSaplings(now);
+    if (due.length === 0) return;
+    const bodies = this.bodies();
+    for (const sapling of due) {
+      const config = { ...sapling.config, grown: true };
+      const tree: Entity = { ...sapling, config };
+      const trunk = entityBox(tree);
+      if (bodies.some((body) => bodyInBox(body, trunk))) continue;
+      this.updateEntity(tree);
+    }
   }
 
   // --- the entity layer (Task 2): every change of entities goes through
@@ -1007,6 +1338,9 @@ export class WorldRuntime {
     if (entity === null) return null;
     this.markEntity(entityId);
     this.tellRegion(entityRegion(entity), { type: "EntityRemoved", entityId });
+    for (const sessionId of this.viewers.of(entityId)) {
+      this.closeContainer(sessionId, entityId);
+    }
     return entity;
   }
 
@@ -1067,6 +1401,16 @@ export class WorldRuntime {
     for (const player of this.players.values()) {
       if (player.gathering !== null) this.advanceGathering(player, now);
     }
+    this.growSaplings(now);
+    // who walked away from a container closes it
+    for (const [sessionId, entityId] of this.viewers.entries()) {
+      const player = this.players.get(sessionId);
+      const entity = this.entities.get(entityId);
+      if (!player || !entity) continue;
+      if (!containerInReach(entity, this.eyeOf(player))) {
+        this.closeContainer(sessionId, entityId);
+      }
+    }
     this.batch.flush(now);
     for (const player of this.players.values()) this.sendSnapshots(player);
 
@@ -1123,8 +1467,21 @@ export class WorldRuntime {
     );
   }
 
-  private answer(sessionId: number, requestId: number, code: ReasonCode): void {
-    this.send([sessionId], encodeMessage({ type: "Result", requestId, code }));
+  private answer(
+    sessionId: number,
+    requestId: number,
+    code: ReasonCode,
+    data?: { [key: string]: JsonValue },
+  ): void {
+    this.send(
+      [sessionId],
+      encodeMessage({
+        type: "Result",
+        requestId,
+        code,
+        ...(data === undefined ? {} : { data }),
+      }),
+    );
   }
 
   private answerData(
@@ -1132,10 +1489,7 @@ export class WorldRuntime {
     requestId: number,
     data: { [key: string]: JsonValue },
   ): void {
-    this.send(
-      [sessionId],
-      encodeMessage({ type: "Result", requestId, code: "ok", data }),
-    );
+    this.answer(sessionId, requestId, "ok", data);
   }
 
   private mayUseDevCommands(info: PlayerInfo): boolean {
@@ -1201,6 +1555,7 @@ export class WorldRuntime {
       this.entities,
       objectId,
       this.eyeOf(player),
+      this.builderOf(player),
     );
     if (typeof found === "string") return found;
     const amount = found.kind === "object" ? pickUpYield(found.object) : null;
@@ -1212,7 +1567,9 @@ export class WorldRuntime {
   }
 
   // the held progress: checks the target, reach and tool, then completes
-  // every step that is due
+  // every step that is due. What a step yields beyond the inventory's room
+  // drops into a pile at the player's feet, and gathering stops (#240);
+  // where no pile can lie, the step is lost.
   private advanceGathering(player: Player, now: number): void {
     const gathering = player.gathering;
     if (gathering === null) return;
@@ -1221,6 +1578,7 @@ export class WorldRuntime {
       this.entities,
       gathering.id,
       this.eyeOf(player),
+      this.builderOf(player),
     );
     if (typeof found === "string") {
       this.endGathering(player, found);
@@ -1239,14 +1597,23 @@ export class WorldRuntime {
     let changed = false;
     let done = false;
     while (!done && now - gathering.stepStartedAt >= plan.stepMs) {
-      if (!this.give(player, plan.yields)) {
+      const inventory = cloneInventory(player.held.inventory);
+      const rest = addAll(inventory, plan.yields);
+      const dropped = rest.length > 0 ? this.dropItems(player, rest) : "ok";
+      if (dropped !== "ok") {
         if (changed) this.inventoryChanged(player);
-        this.endGathering(player, "inventory.full");
+        this.endGathering(player, dropped);
         return;
       }
+      player.held.inventory = inventory;
       changed = true;
       gathering.stepStartedAt += plan.stepMs;
       done = this.completeStep(gathering);
+      if (rest.length > 0) {
+        this.inventoryChanged(player);
+        this.endGathering(player, "inventory.full");
+        return;
+      }
     }
     if (!changed) return;
     this.inventoryChanged(player);
@@ -1258,6 +1625,10 @@ export class WorldRuntime {
   private completeStep(gathering: Gathering): boolean {
     const { target, plan, id } = gathering;
     if (target.kind === "deposit" || plan.total === null) return false;
+    if (target.kind === "planted") {
+      this.removeEntity(target.entity.entityId);
+      return true;
+    }
     if (plan.action === "fell") return this.harvestObject(id) || true;
     const emptied = this.entities.mine(id, plan.total, new Date(this.now()));
     this.objectChanged(id, emptied);

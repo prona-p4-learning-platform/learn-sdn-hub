@@ -108,10 +108,11 @@ export interface InventoryOutcome {
 }
 
 // applies a request to the held inventory; may give only with the
-// development flag, for platform admins (#227)
+// development flag, for platform admins (#227). Dropping needs the world
+// around the player and is WorldRuntime's.
 export function applyInventoryRequest(
   held: HeldInventory,
-  request: InventoryRequest,
+  request: Exclude<InventoryRequest, { op: "drop" }>,
   mayGive: boolean,
 ): InventoryOutcome {
   switch (request.op) {

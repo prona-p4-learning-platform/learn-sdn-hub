@@ -733,9 +733,6 @@ describe("inventory messages (Stage 3 Task 1)", () => {
   });
 
   it("knows only its ops, and keeps only each op's fields", () => {
-    expect(
-      check("Inventory", { requestId: 1, op: "drop", slot: 0 }),
-    ).toBeNull();
     expect(check("Inventory", { requestId: 1, op: "craft" })).toBeNull();
     expect(
       check("Inventory", { requestId: 1, op: "select", slot: 2, count: 9 }),
@@ -843,7 +840,6 @@ describe("build messages (Stage 3 Task 2)", () => {
   it("takes all from a container on tag 0x38", () => {
     const take = { requestId: 1, op: "takeAll", entityId: 4 };
     expect(check("Container", take)).toEqual({ type: "Container", ...take });
-    expect(check("Container", { ...take, op: "take" })).toBeNull();
     expect(check("Container", { ...take, entityId: 0 })).toBeNull();
     expect(
       isClientMessage({ type: "Container", ...take } as ControlMessage),

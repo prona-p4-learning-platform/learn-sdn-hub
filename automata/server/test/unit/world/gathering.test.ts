@@ -8,6 +8,7 @@ import {
   type InventoryView,
   type Message,
   ObjectKind,
+  PILE_KIND,
   PhysicsWorld,
   type ReachCylinder,
   type RegionCoords,
@@ -19,6 +20,7 @@ import {
   eyeOf,
   objectTarget,
   parseTargetId,
+  slotItems,
   treeYields,
   withinReach,
 } from "@learn-sdn-hub/automata-core";
@@ -211,6 +213,15 @@ function record(
     hotbar,
     updatedAt: new Date(NOW),
   };
+}
+
+// what the ground piles hold
+function piles(): { item: string; count: number }[][] {
+  return [...runtime.entities.set.values()]
+    .filter((entity) => entity.kind === PILE_KIND)
+    .map(({ entityId }) =>
+      slotItems(runtime.entities.contentsOf(entityId)?.slots ?? []),
+    );
 }
 
 // steps the world forward
@@ -510,7 +521,7 @@ describe("mining (#17, #85)", () => {
     );
   });
 
-  it("stops when the inventory is full, and refuses to start then", () => {
+  it("drops what does not fit into a pile, stops, and refuses to start then (#240)", () => {
     const rock = nearest(ObjectKind.rock);
     const at = standNear(objectTarget(rock));
     runtime.join(
@@ -525,10 +536,18 @@ describe("mining (#17, #85)", () => {
     expect(code(1, gather(1, { op: "start", target: rock.id }))).toBe("ok");
     advance(2000);
     expect(count(1, "stone")).toBe(100);
+    expect(piles()).toEqual([]);
     advance(2000);
     expect(messages(1, "GatherProgress").at(-1)).toEqual(
-      expect.objectContaining({ working: false, code: "inventory.full" }),
+      expect.objectContaining({
+        working: false,
+        code: "inventory.full",
+        remaining: 13, // the step counts: its stone lies in the pile
+      }),
     );
+    expect(piles()).toEqual([[{ item: "stone", count: 1 }]]);
+    advance(10_000);
+    expect(piles()).toEqual([[{ item: "stone", count: 1 }]]);
     expect(code(1, gather(1, { op: "start", target: rock.id }))).toBe(
       "inventory.full",
     );

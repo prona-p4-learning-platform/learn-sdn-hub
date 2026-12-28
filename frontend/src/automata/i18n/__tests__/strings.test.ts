@@ -3,6 +3,8 @@ import {
   CRATE_KIND,
   ITEM_IDS,
   KEY_ACTIONS,
+  PILE_KIND,
+  PLANT_KIND,
   PRESET_LABELS,
   REASON_CODES,
   RUN_IDS,
@@ -56,11 +58,13 @@ describe("string table", () => {
     expect(itemName("copperSheet")).toBe(en["item.copperSheet"]);
   });
 
-  it("names every building the build menu lists, belts and the crate", () => {
+  it("names every building the build menu lists, belts, crates, piles and saplings", () => {
     const missing = [
       ...placeableBuildings(BUILDING_IDS),
       ...RUN_IDS,
       CRATE_KIND,
+      PILE_KIND,
+      PLANT_KIND,
     ].filter(
       (kind) => !(en as Record<string, string>)[`building.${kind}`]?.trim(),
     );

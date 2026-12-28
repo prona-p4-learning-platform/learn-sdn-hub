@@ -11,7 +11,7 @@
 //    - foundations and ramps stand where asked, need nothing underneath
 //      and may sink into the terrain, but not completely (build.buried);
 //    - other pieces stand on top of buildings when every cell under the
-//      footprint is taken, by anything but a belt;
+//      footprint is taken, by anything but belts, piles and trees;
 //    - otherwise on the ground: it may vary by at most 1 m under the
 //      footprint (build.slope), and the piece snaps to the grid level of
 //      its lowest point and sinks into the higher side. Under shallow
@@ -36,8 +36,10 @@ import { ONE, floorDiv, isqrt } from "../math/fixed";
 import { CROUCH_HEIGHT, HEIGHT, RADIUS } from "../physics/movement";
 import { UNIT } from "../physics/world";
 import type { ReasonCode } from "../protocol/codes";
+import { isPile } from "../rules/containers";
 import { buildingPlaceable } from "../rules/costs";
 import { DEPOSIT_ITEMS } from "../rules/gathering";
+import { isPlanted } from "../rules/saplings";
 import {
   type Point,
   type ReachBox,
@@ -169,8 +171,12 @@ export function groundLevel(lowestQ: number): number {
   return floorDiv(lowestQ, ONE);
 }
 
+// what nothing stands on: belts, piles, saplings and trees
+function carriesNothing(entity: Entity): boolean {
+  return isRunKind(entity.kind) || isPile(entity) || isPlanted(entity);
+}
+
 // is the footprint's every column on top of a building, one cell below?
-// Belts carry nothing.
 function onTop(
   entities: EntitySet,
   cell: GridCell,
@@ -181,7 +187,7 @@ function onTop(
     for (let dx = 0; dx < width; dx++) {
       const below = entities.occupancy.at(cell.x + dx, cell.y - 1, cell.z + dz);
       const entity = below === null ? undefined : entities.get(below);
-      if (entity === undefined || isRunKind(entity.kind)) return false;
+      if (entity === undefined || carriesNothing(entity)) return false;
     }
   }
   return true;
@@ -310,7 +316,7 @@ function objectInBox(o: WorldObject, box: ReachBox): boolean {
 }
 
 // does a body stand in the box? (#104)
-function bodyInBox(body: PlacementBody, box: ReachBox): boolean {
+export function bodyInBox(body: PlacementBody, box: ReachBox): boolean {
   const top = body.y + (body.crouched ? CROUCH_HEIGHT : HEIGHT);
   if (top <= box.minY || body.y >= box.maxY) return false;
   const nx = Math.max(box.minX, Math.min(body.x, box.maxX));

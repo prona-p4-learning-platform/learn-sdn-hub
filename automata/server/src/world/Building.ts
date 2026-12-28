@@ -24,12 +24,13 @@ import {
   canPay,
   dragCost,
   entityBox,
-  isCrate,
+  isGrownTree,
   isRunKind,
   limitRefusal,
   placeCost,
   placementVerdict,
   planDrag,
+  plantVerdict,
   protectionRefusal,
   runMetreCells,
   runShape,
@@ -77,7 +78,8 @@ export interface BuildContext {
   limits: Required<BuildingLimits>;
 }
 
-// the settings each kind has; none before Task 6 (the chest's access)
+// the settings each kind has; none yet: a chest's access has its own
+// request, Container{setAccess}
 const SETTINGS: ReadonlyMap<Entity["kind"], readonly string[]> = new Map();
 
 export function planPlace(
@@ -159,7 +161,10 @@ export function planRun(
   return { code: "ok", pieces: plan.pieces, cost, collected: plan.collected };
 }
 
-function countsFor(builder: Builder, entities: Entities): BuildingCounts {
+export function countsFor(
+  builder: Builder,
+  entities: Entities,
+): BuildingCounts {
   return {
     player: entities.builtBy(builder.userId),
     team: entities.ofTeam(builder.teamId),
@@ -171,8 +176,46 @@ function depositConfig(deposit: Deposit | null): EntityConfig {
   return deposit === null ? {} : { deposit: deposit.id };
 }
 
-// may the builder remove the entity? A crate is emptied instead
-// (Container{takeAll}).
+export interface PlantPlan {
+  code: "ok";
+  cell: { x: number; y: number; z: number };
+  cost: ItemAmount[];
+  collected: WorldObject[];
+  config: EntityConfig;
+}
+
+// a sapling (Task 6, #41): core's verdict, the limits, the sapling itself
+export function planPlant(
+  { x, z }: { x: number; z: number },
+  builder: Builder,
+  context: BuildContext,
+): PlantPlan | { code: Exclude<ReasonCode, "ok"> } {
+  const verdict = plantVerdict(x, z, {
+    world: context.terrain,
+    entities: context.entities.set,
+    eye: builder.eye,
+    reach: INTERACT_REACH + SLACK,
+  });
+  if (!verdict.ok) return { code: verdict.code };
+  const limit = limitRefusal(
+    countsFor(builder, context.entities),
+    context.limits,
+  );
+  if (limit !== null) return { code: limit };
+  const cost: ItemAmount[] = [{ item: "sapling", count: 1 }];
+  if (!canPay(builder.inventory, cost)) return { code: "build.cost" };
+  return {
+    code: "ok",
+    cell: verdict.cell,
+    cost,
+    collected: verdict.collected,
+    config: { biome: context.terrain.biomeAt(x, z), rise: verdict.rise },
+  };
+}
+
+// may the builder remove the entity? A crate or pile is emptied instead
+// (Container{takeAll}), and a private container asks more
+// (rules/containers.ts, removesPrivate).
 export function removeRefusal(
   entity: Entity,
   builder: Builder,
@@ -182,7 +225,7 @@ export function removeRefusal(
   if (!boxWithinReach(builder.eye, entityBox(entity), BUILD_REACH + SLACK)) {
     return "build.reach";
   }
-  return null;
+  return isGrownTree(entity) ? "plant.grown" : null;
 }
 
 // may the builder cut this metre out of the run (#238)? Its own cells must
@@ -225,18 +268,4 @@ export function configureRefusal(
   return Object.keys(config).every((key) => known.includes(key))
     ? null
     : "build.config";
-}
-
-// may the builder empty the crate?
-export function takeRefusal(
-  entity: Entity | undefined,
-  builder: Builder,
-): ReasonCode | null {
-  if (entity === undefined || !isCrate(entity)) return "container.notFound";
-  const refused = protectionRefusal(builder, entity);
-  if (refused !== null) return refused;
-  if (!boxWithinReach(builder.eye, entityBox(entity), INTERACT_REACH + SLACK)) {
-    return "container.reach";
-  }
-  return null;
 }

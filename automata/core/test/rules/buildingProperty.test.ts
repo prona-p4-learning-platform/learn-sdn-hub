@@ -33,18 +33,28 @@ import {
   runCost,
 } from "../../src/rules/costs";
 import {
-  CRATE_KIND,
-  crateConfig,
-  crateItems,
-  isCrate,
-  takeFromCrate,
-} from "../../src/rules/crates";
+  PILE_KIND,
+  type Slots,
+  containerType,
+  emptySlots,
+  isEmptySlots,
+  isPile,
+  putStack,
+  slotItems,
+  stacksOf,
+  takeAllStacks,
+  takeStack,
+} from "../../src/rules/containers";
+import { CRATE_KIND, isCrate } from "../../src/rules/crates";
+import { planDrop } from "../../src/rules/piles";
+import { field } from "../physics/field";
 
-// Property test (Stage 3 Tasks 4 and 5): random place, drag, remove, cut
-// and take sequences, seeded so a failure can be run again. After every step the occupancy is
-// the one rebuilt from the entities, and no item appears or vanishes:
-// what is held, in crates and built equals what the player started with
-// and collected, less what a full inventory voided (#99).
+// Property test (Stage 3 Tasks 4 to 6): random place, drag, remove, cut,
+// drop, put and take sequences, seeded so a failure can be run again. After
+// every step the occupancy is the one rebuilt from the entities, and no
+// item appears or vanishes: what is held, in chests, piles and crates and
+// built equals what the player started with and collected, less what a full
+// inventory voided (#99).
 
 const SEQUENCES = 300;
 const STEPS = 40;
@@ -55,6 +65,7 @@ const KINDS: BuildingId[] = [
   "lantern",
   "woodenSupport",
   "furnace",
+  "woodenChest",
 ];
 // what the sequences did, so the test knows it covered each case
 const seen = {
@@ -68,6 +79,11 @@ const seen = {
   crates: 0,
   emptied: 0,
   voided: 0,
+  put: 0,
+  taken: 0,
+  dropped: 0,
+  piles: 0,
+  filledChests: 0,
 };
 
 const ITEMS: ItemId[] = [
@@ -153,6 +169,9 @@ function run(seed: number): void {
     list[Math.floor(next() * list.length)];
   const world = fixture();
   const set = new EntitySet();
+  const physics = field({ height: () => 10 });
+  set.attach(physics);
+  const contents = new Map<number, Slots>(); // chests, piles and crates
   const inventory = emptyInventory();
   // what the player started with, plus what was collected, less what was
   // voided: what must be held, in crates or built
@@ -171,6 +190,9 @@ function run(seed: number): void {
       throw new Error(
         `seed ${seed}, step ${step}: ${problem ?? "the verdict let it overlap"}`,
       );
+    }
+    if (containerType(entity.kind) !== null) {
+      contents.set(entity.entityId, emptySlots(entity.kind));
     }
   };
   const collect = (objects: readonly WorldObject[]): void => {
@@ -192,18 +214,75 @@ function run(seed: number): void {
     const rest = addAll(inventory, items);
     if (rest.length === 0) return;
     seen.crates++;
-    add(
-      {
-        entityId: nextId++,
-        kind: CRATE_KIND,
-        cell,
-        rotation: 0,
-        height: 1,
-        teamId: 1,
-        config: crateConfig(rest),
-      },
-      step,
-    );
+    start(CRATE_KIND, cell, stacksOf(rest), step);
+  };
+  const start = (
+    kind: BuildingId,
+    cell: Entity["cell"],
+    slots: Slots,
+    step: number,
+  ): void => {
+    const entityId = nextId++;
+    const placed = { rotation: 0, height: 1, teamId: 1, config: {} } as const;
+    add({ entityId, kind, cell, ...placed }, step);
+    contents.set(entityId, slots);
+  };
+  // the player's stacks, piles or a container, one move at random
+  const moveItems = (step: number): void => {
+    const what = next();
+    // mostly a slot that holds something
+    const slotOf = (slots: Slots): number => {
+      const filled = slots.flatMap((stack, i) => (stack ? [i] : []));
+      return filled.length > 0 && next() < 0.9
+        ? pick(filled)
+        : Math.floor(next() * slots.length);
+    };
+    const slot = slotOf(inventory.slots);
+    const stack = inventory.slots[slot];
+    if (what < 0.3) {
+      // drop a stack, or part of it, somewhere on the field
+      if (stack === null) return;
+      const count = 1 + Math.floor(next() * stack.count);
+      const at = () => (60 + Math.floor(next() * 24)) * UNIT + 128;
+      const plan = planDrop([{ item: stack.item, count }], {
+        physics,
+        entities: set,
+        feet: { x: at(), y: 10 * UNIT, z: at() },
+        slotsOf: (id) => contents.get(id) ?? null,
+      });
+      if (!plan.ok) return;
+      stack.count -= count;
+      if (stack.count === 0) inventory.slots[slot] = null;
+      for (const { entityId, slots } of plan.into)
+        contents.set(entityId, slots);
+      for (const pile of plan.start)
+        start(PILE_KIND, pile.cell, pile.slots, step);
+      seen.dropped++;
+      seen.piles += plan.start.length;
+      return;
+    }
+    if (contents.size === 0) return;
+    const entityId = pick([...contents.keys()]);
+    const slots = contents.get(entityId) ?? [];
+    const entity = set.get(entityId);
+    if (entity === undefined) throw new Error("contents of nothing");
+    const to = next() < 0.5 ? null : Math.floor(next() * 40);
+    const count = next() < 0.5 ? undefined : 1 + Math.floor(next() * 40);
+    if (what < 0.6) {
+      if (putStack(inventory, slot, slots, entity, to, count) === "ok") {
+        seen.put++;
+      }
+    } else if (what < 0.85) {
+      const from = slotOf(slots);
+      if (takeStack(slots, entity, from, inventory, to, count) === "ok") {
+        seen.taken++;
+      }
+    } else if (takeAllStacks(slots, inventory).left === 0) seen.emptied++;
+    // an empty pile or crate is gone
+    if (containerType(entity.kind) !== "chest" && isEmptySlots(slots)) {
+      set.remove(entityId);
+      contents.delete(entityId);
+    }
   };
 
   for (let step = 0; step < STEPS; step++) {
@@ -255,7 +334,7 @@ function run(seed: number): void {
       seen.cut++;
       if (parts.length === 2) seen.split++;
       giveBack(runCost(run.kind, 1), cell, step);
-    } else if (roll < 0.55 || standing.length === 0) {
+    } else if (roll < 0.5 || standing.length === 0) {
       // place
       const kind = pick(KINDS);
       const height =
@@ -287,9 +366,10 @@ function run(seed: number): void {
       seen.placed++;
       add(entity, step);
       collect(verdict.collected);
-    } else if (roll < 0.85) {
-      // remove a building: its cost back, the rest into a crate
-      const buildings = standing.filter((e) => !isCrate(e));
+    } else if (roll < 0.7) {
+      // remove a building: its cost and what it held back, the rest into a
+      // crate
+      const buildings = standing.filter((e) => !isCrate(e) && !isPile(e));
       if (buildings.length === 0) continue;
       const entity = pick(buildings);
       set.remove(entity.entityId);
@@ -297,16 +377,11 @@ function run(seed: number): void {
       const metre = runShape(entity.config)?.from;
       const cell =
         metre === undefined ? entity.cell : runMetreCells(entity, metre)[0];
-      giveBack(refundOf(entity), cell, step);
-    } else {
-      // empty a crate as far as there is room
-      const crate = standing.find(isCrate);
-      if (crate === undefined) continue;
-      const rest = takeFromCrate(inventory, crate);
-      set.remove(crate.entityId);
-      if (rest.length === 0) seen.emptied++;
-      if (rest.length > 0) set.add({ ...crate, config: crateConfig(rest) });
-    }
+      const items = slotItems(contents.get(entity.entityId) ?? []);
+      contents.delete(entity.entityId);
+      if (items.length > 0) seen.filledChests++;
+      giveBack([...refundOf(entity), ...items], cell, step);
+    } else moveItems(step);
 
     // the occupancy is the one rebuilt from the entities
     const rebuilt = new EntitySet();
@@ -316,9 +391,8 @@ function run(seed: number): void {
     }
     // no item appears or vanishes
     const actual = held(inventory);
-    for (const entity of set.values()) {
-      tally(actual, isCrate(entity) ? crateItems(entity) : refundOf(entity));
-    }
+    for (const entity of set.values()) tally(actual, refundOf(entity));
+    for (const slots of contents.values()) tally(actual, slotItems(slots));
     if (!sameCounts(actual, expected)) {
       throw new Error(
         `seed ${seed}, step ${step}: items ${JSON.stringify([...actual])} ` +
@@ -349,5 +423,10 @@ describe("building: random sequences keep items and occupancy", () => {
     expect(seen.crates).toBeGreaterThan(50);
     expect(seen.emptied).toBeGreaterThan(10);
     expect(seen.voided).toBeGreaterThan(0);
+    expect(seen.put).toBeGreaterThan(200);
+    expect(seen.taken).toBeGreaterThan(100);
+    expect(seen.dropped).toBeGreaterThan(200);
+    expect(seen.piles).toBeGreaterThan(200);
+    expect(seen.filledChests).toBeGreaterThan(20);
   });
 });

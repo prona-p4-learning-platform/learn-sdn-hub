@@ -17,13 +17,7 @@ import {
   placeableBuildings,
   refundOf,
 } from "../../src/rules/costs";
-import {
-  CRATE_KIND,
-  crateConfig,
-  crateItems,
-  isCrate,
-  takeFromCrate,
-} from "../../src/rules/crates";
+import { CRATE_KIND, isCrate, storedCrateItems } from "../../src/rules/crates";
 import { limitRefusal } from "../../src/rules/limits";
 import { mayChange, protectionRefusal } from "../../src/rules/protection";
 
@@ -137,19 +131,19 @@ describe("costs (#1, #4, #56, #230)", () => {
 });
 
 describe("dismantle crates (#89, #94)", () => {
-  it("keeps its items in its configuration", () => {
-    const crate = {
-      ...entity(CRATE_KIND),
-      config: crateConfig([
-        { item: "wood", count: 4 },
-        { item: "wood", count: 6 },
-      ]),
-    };
-    expect(isCrate(crate)).toBe(true);
-    expect(crateItems(crate)).toEqual([{ item: "wood", count: 10 }]);
+  it("are read from Task 4's configuration, where their items were", () => {
+    expect(isCrate(entity(CRATE_KIND))).toBe(true);
+    expect(
+      storedCrateItems({
+        items: [
+          { item: "wood", count: 4 },
+          { item: "wood", count: 6 },
+        ],
+      }),
+    ).toEqual([{ item: "wood", count: 10 }]);
   });
 
-  it("reads nothing from a configuration it does not know", () => {
+  it("read nothing from a configuration they do not know", () => {
     for (const items of [
       undefined,
       "wood",
@@ -159,22 +153,8 @@ describe("dismantle crates (#89, #94)", () => {
       [null],
     ]) {
       const config = items === undefined ? {} : { items };
-      expect(crateItems(entity(CRATE_KIND, 1, config as never))).toEqual([]);
+      expect(storedCrateItems(config as never)).toEqual([]);
     }
-  });
-
-  it("gives what fits and keeps the rest", () => {
-    const crate = {
-      ...entity(CRATE_KIND),
-      config: crateConfig([{ item: "stone", count: 30 }]),
-    };
-    const inventory = full();
-    expect(takeFromCrate(inventory, crate)).toEqual([
-      { item: "stone", count: 30 },
-    ]);
-    inventory.slots[39] = null;
-    expect(takeFromCrate(inventory, crate)).toEqual([]);
-    expect(countOf(inventory, "stone")).toBe(30);
   });
 });
 

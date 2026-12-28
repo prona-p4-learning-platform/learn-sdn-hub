@@ -124,6 +124,10 @@ export const BUILDING_IDS = [
   // runs (#167): no building of their own, but entities on the wire; their
   // cells come from their configuration (grid/runs.ts)
   "beltT1",
+  // Stage 3 Task 6: a ground pile of dropped items (#140), and a sapling
+  // and the tree it grows into (#41); neither is placed from the build menu
+  "groundPile",
+  "plantedTree",
 ] as const;
 
 export type BuildingId = (typeof BUILDING_IDS)[number];
@@ -319,6 +323,8 @@ export const BUILDING_SHAPES: Readonly<Record<BuildingId, BuildingShape>> =
     window: shape([4, 1, 4]),
     dismantleCrate: shape([1, 1, 1]),
     beltT1: shape([1, 1, 1]), // one metre of it
+    groundPile: shape([1, 1, 1]),
+    plantedTree: shape([1, 1, 4]), // the trunk's room, from planting on
   });
 
 export type ModelPoint = readonly [number, number, number];

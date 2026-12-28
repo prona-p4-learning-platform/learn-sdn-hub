@@ -21,7 +21,9 @@ import { MAX_GRID_COORDINATE } from "../grid/entities";
 import { MAX_RUN_CELLS, isRunKind } from "../grid/runs";
 import { HOTBAR_SLOTS, INVENTORY_SLOTS, SUIT_SLOT } from "../items/inventory";
 import { MAX_CRAFT_COUNT } from "../rules/crafting";
+import { type ContainerAccess, isContainerAccess } from "../rules/containers";
 import { isPickUpKind, parseTargetId } from "../rules/gathering";
+import { parsePlantedId } from "../rules/saplings";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import {
   MAX_MARKERS,
@@ -329,10 +331,14 @@ export const MAX_GIVE_COUNT = INVENTORY_SLOTS * MAX_STACK;
 // - select: the hotbar slot in hand; answered, no InventoryView
 // - give: platform admins, only with AUTOMATA_DEV_COMMANDS (#227); Result
 //   data { added }, inventory.full if nothing fits
-// Drop (G and dragging out, #140) joins with Task 6.
+// - drop (Task 6, #140): a stack, or count items of it, into a ground pile
+//   at the player's feet (rules/piles.ts); container.bound for engine parts
+//   (#141), container.noRoom, limit.* if it would start a pile beyond the
+//   building limits. Counts towards the 10 actions a second (#52).
 export type InventoryOp =
   | { op: "move"; from: number; to: number }
   | { op: "split"; from: number; to: number; count: number }
+  | { op: "drop"; slot: number; count?: number }
   | { op: "select"; slot: number }
   | { op: "give"; item: ItemId; count: number };
 
@@ -358,12 +364,22 @@ export type InventoryRequest = {
 // - remove (Task 4): an entity of the caller's team, or any as the world
 //   owner (protected otherwise), within the build reach; its cost goes
 //   back into the inventory, the rest into a dismantle crate (#89, #94).
-//   Result data { crateId } when a crate was left. On a crate: takes what
-//   fits, as Container{takeAll}. With metre, only that metre of a run,
-//   counted along its flow (Task 5, #238); build.notFound if it is gone.
+//   Result data { crateId } when a crate was left. On a crate or a ground
+//   pile: takes what fits, as Container{takeAll}. With metre, only that
+//   metre of a run, counted along its flow (Task 5, #238); build.notFound
+//   if it is gone. What a container holds goes with the refund (Task 6,
+//   #75); another player's private one is removed by the world owner and
+//   the team's owner and admins only, with its contents (#32):
+//   container.confirm with data { owner }, their display name, until the
+//   request has destroy. A sapling comes back as an item; a grown tree is
+//   felled (plant.grown).
+// - plant (Task 6, #41): a sapling from the inventory in the column (x, z)
+//   within the interaction reach (rules/planting.ts). Result data
+//   { entityId, voided } as place.
 // - configure (Task 4): settings of an entity, merged into its
 //   configuration; protected as remove; build.config for a setting the
-//   kind does not have (none has one before Task 6)
+//   kind does not have (none has one yet; a chest's access has its own
+//   request, Container{setAccess})
 // - devPlace, devRemove: platform admins, only with AUTOMATA_DEV_COMMANDS
 //   (#227): place without rules or cost (Result data { entityId }, or
 //   build.occupied) and remove any entity without refund (ok or
@@ -380,7 +396,8 @@ export interface PlaceFields {
 export type BuildOp =
   | ({ op: "place" } & PlaceFields)
   | ({ op: "drag" } & DragRequest)
-  | { op: "remove"; entityId: number; metre?: number }
+  | { op: "remove"; entityId: number; metre?: number; destroy?: true }
+  | { op: "plant"; x: number; z: number }
   | { op: "configure"; entityId: number; config: { [key: string]: JsonValue } }
   | ({ op: "devPlace" } & PlaceFields)
   | { op: "devRemove"; entityId: number };
@@ -390,13 +407,37 @@ export type BuildRequest = {
   requestId: number;
 } & BuildOp;
 
-// Container (Stage 3 Task 4 on; Task 6 adds the container window): one
-// request per subject with an op.
-// - takeAll: everything that fits from a dismantle crate of the caller's
-//   team within reach (rules/crates.ts); container.notFound,
-//   container.reach, protected, inventory.full if nothing fits; an empty
-//   crate is removed
-export type ContainerOp = { op: "takeAll"; entityId: number };
+// Container (Stage 3 Tasks 4 and 6): chests, ground piles and dismantle
+// crates within the interaction reach, with the rights of
+// rules/containers.ts; one request per subject with an op. All but close
+// count towards the 10 actions a second (#52). Refused with
+// container.notFound, container.reach, protected or container.private;
+// piles and crates that become empty are removed.
+// - open: ContainerView follows, now and after every change by anyone,
+//   until close, another open, or the server ends it (out of reach, the
+//   container gone or closed to the player). One at a time.
+// - close: always ok
+// - take, put: a stack, or count items of it, from a slot of the container
+//   or the inventory to a slot of the other, or wherever it fits without
+//   to; a whole stack swaps with another item. container.readOnly,
+//   container.takeOnly, container.bound (#141), container.full and the
+//   inventory's codes.
+// - takeAll: everything that fits; Result data { left }, the stacks that
+//   stay; inventory.full if nothing fits
+// - setAccess: team, private (to the caller, a member of its team) or
+//   public (#28, #133), a chest's only
+export type ContainerOp =
+  | { op: "open"; entityId: number }
+  | { op: "close" }
+  | {
+      op: "take" | "put";
+      entityId: number;
+      from: number;
+      to?: number;
+      count?: number;
+    }
+  | { op: "takeAll"; entityId: number }
+  | { op: "setAccess"; entityId: number; access: ContainerAccess };
 
 export type ContainerRequest = {
   type: "Container";
@@ -408,8 +449,8 @@ export type ContainerRequest = {
 // regions, u16 indices). The server answers ok or a reason code.
 // - pickUp: a loose stone or branch (#13), with E; the item goes into the
 //   inventory, inventory.full if it does not fit
-// - start: a tree, a rock or wall formation, or a solid deposit, while the
-//   button is held; GatherProgress follows until it stops. Starting on
+// - start: a tree, planted ones too (rules/saplings.ts plantedId), a rock
+//   or wall formation, or a solid deposit, while the button is held; GatherProgress follows until it stops. Starting on
 //   another target drops the progress (2026-12-10 refinement entry).
 // - stop: the button was released; always ok
 export type GatherOp =
@@ -587,6 +628,10 @@ function settingsChanges(value: unknown): WorldSettingsChanges | null {
 const isSlotIndex = (value: unknown): value is number =>
   isInteger(value, 0, SUIT_SLOT);
 
+// part of a stack, or left out for all of it
+const isStackCount = (value: unknown): value is number | undefined =>
+  value === undefined || isInteger(value, 1, MAX_STACK);
+
 function inventoryOp(value: Record<string, unknown>): InventoryOp | null {
   switch (value.op) {
     case "move":
@@ -598,6 +643,14 @@ function inventoryOp(value: Record<string, unknown>): InventoryOp | null {
         isSlotIndex(value.to) &&
         isInteger(value.count, 1, MAX_STACK)
         ? { op: "split", from: value.from, to: value.to, count: value.count }
+        : null;
+    case "drop":
+      return isSlotIndex(value.slot) && isStackCount(value.count)
+        ? {
+            op: "drop",
+            slot: value.slot,
+            ...(value.count === undefined ? {} : { count: value.count }),
+          }
         : null;
     case "select":
       return isInteger(value.slot, 0, HOTBAR_SLOTS - 1)
@@ -686,13 +739,23 @@ function buildOp(value: Record<string, unknown>): BuildOp | null {
       return fields === null ? null : { op: "drag", ...fields };
     }
     case "remove": {
-      const { entityId, metre } = value;
+      const { entityId, metre, destroy } = value;
       if (!isInteger(entityId, 1, U32_MAX)) return null;
+      if (destroy !== undefined) {
+        // of a whole container, never of a metre
+        return destroy === true && metre === undefined
+          ? { op: "remove", entityId, destroy }
+          : null;
+      }
       if (metre === undefined) return { op: "remove", entityId };
       return isInteger(metre, 0, MAX_RUN_CELLS - 1)
         ? { op: "remove", entityId, metre }
         : null;
     }
+    case "plant":
+      return isGridCoordinate(value.x) && isGridCoordinate(value.z)
+        ? { op: "plant", x: value.x, z: value.z }
+        : null;
     case "devRemove":
       return isInteger(value.entityId, 1, U32_MAX)
         ? { op: "devRemove", entityId: value.entityId }
@@ -708,10 +771,35 @@ function buildOp(value: Record<string, unknown>): BuildOp | null {
   }
 }
 
+// a slot of a container: a crate may have more than the inventory
+const isContainerSlot = (value: unknown): value is number =>
+  isInteger(value, 0, U16_MAX);
+
 function containerOp(value: Record<string, unknown>): ContainerOp | null {
-  return value.op === "takeAll" && isInteger(value.entityId, 1, U32_MAX)
-    ? { op: "takeAll", entityId: value.entityId }
-    : null;
+  const { op, entityId, from, to, count, access } = value;
+  if (op === "close") return { op };
+  if (!isInteger(entityId, 1, U32_MAX)) return null;
+  switch (op) {
+    case "open":
+    case "takeAll":
+      return { op, entityId };
+    case "take":
+    case "put": {
+      const [isFrom, isTo] =
+        op === "take"
+          ? [isContainerSlot, isSlotIndex]
+          : [isSlotIndex, isContainerSlot];
+      if (!isFrom(from) || !isStackCount(count)) return null;
+      const move = { op, entityId, from };
+      const part = count === undefined ? {} : { count };
+      if (to === undefined) return { ...move, ...part };
+      return isTo(to) ? { ...move, to, ...part } : null;
+    }
+    case "setAccess":
+      return isContainerAccess(access) ? { op, entityId, access } : null;
+    default:
+      return null;
+  }
 }
 
 // the longest target id: two i16 regions and a u16 index, with room
@@ -721,6 +809,7 @@ const MAX_TARGET_ID = 40;
 // (pickUp) or held (start)
 function gatherTarget(value: unknown, pickUp: boolean): string | null {
   if (typeof value !== "string" || value.length > MAX_TARGET_ID) return null;
+  if (!pickUp && parsePlantedId(value) !== null) return value;
   const parts = parseTargetId(value);
   if (
     parts === null ||

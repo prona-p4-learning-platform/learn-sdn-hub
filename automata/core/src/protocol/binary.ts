@@ -13,7 +13,13 @@ import { BUILDING_IDS } from "../catalog/shapes";
 import { OBJECT_KINDS, objectId, parseObjectId } from "../gen/objects";
 import { type Entity, entityProblem } from "../grid/entities";
 import { HOTBAR_SLOTS, SUIT_SLOT } from "../items/inventory";
+import {
+  CONTAINER_ACCESS,
+  type ContainerAccess,
+  isContainerAccess,
+} from "../rules/containers";
 import { DEPOSIT_TARGET, parseTargetId, targetId } from "../rules/gathering";
+import { parsePlantedId, plantedId } from "../rules/saplings";
 import { decodeUtf8, encodeUtf8 } from "../util/utf8";
 import { DAY_CYCLE_MS } from "../world/dayCycle";
 import { EXPLORED_TILE_BYTES, type ExploredTile } from "../world/explored";
@@ -226,7 +232,7 @@ export interface SubscribeRegions {
 // 64 KiB (splitRegionSnapshot). Part 0 replaces what the client knew of
 // the region, the others add to it; all parts follow each other. Harvested
 // objects are the generated objects of this generation region that no
-// longer stand (#20, #205). Task 6 adds piles and crates.
+// longer stand (#20, #205). Piles, crates and planted trees are entities.
 export interface RegionSnapshot {
   type: "RegionSnapshot";
   rx: number;
@@ -330,7 +336,8 @@ export function splitRegionSnapshot(
 // runs the bar from elapsedMs on. Felling a tree is one step of 6 s.
 export interface GatherProgress {
   type: "GatherProgress";
-  target: string; // an object or deposit id (rules/gathering.ts)
+  // an object, deposit or planted tree's id (rules/gathering.ts)
+  target: string;
   working: boolean;
   stepMs: number; // the current step: one item, or the whole felling
   elapsedMs: number; // into the step when sent
@@ -345,10 +352,58 @@ export interface ObjectHarvested {
   objectId: string;
 }
 
+// one slot of a container that holds something
+export interface ContainerSlot {
+  slot: number;
+  item: ItemId;
+  count: number;
+}
+
+// server → client, to a player with the container open (Container{open}),
+// then after every change until they close it or the server does: the
+// container is gone, out of reach, or no longer theirs to open. rights are
+// the player's own (rules/containers.ts). Only here do its items leave the
+// server; its entity's configuration goes to everyone.
+export interface ContainerView {
+  type: "ContainerView";
+  entityId: number;
+  open: boolean; // false: closed by the server, with no slots
+  take: boolean;
+  put: boolean;
+  configure: boolean;
+  access: ContainerAccess;
+  owner: string | null; // of a private container: their display name (#32)
+  size: number; // slots
+  slots: ContainerSlot[]; // in slot order
+}
+
+const CONTAINER_FLAGS = { open: 1, take: 2, put: 4, configure: 8 } as const;
+const CONTAINER_SLOT_BYTES = 2 + 2 + 2;
+
+function checkContainerView(view: ContainerView): void {
+  let last = -1;
+  for (const { slot, item, count } of view.slots) {
+    if (!Number.isInteger(slot) || slot <= last || slot >= view.size) {
+      throw new ProtocolError("ContainerView slots out of order or range");
+    }
+    last = slot;
+    if (!isItemId(item)) {
+      throw new ProtocolError("ContainerView has an unknown item");
+    }
+    if (!Number.isInteger(count) || count < 1 || count > stackSize(item)) {
+      throw new ProtocolError(`ContainerView: ${count} ${item} in one slot`);
+    }
+  }
+}
+
 const ENDLESS = 0xffff; // GatherProgress.remaining of a deposit
+// GatherProgress's target kind for a planted tree, whose entity id takes
+// the place of region and index
+const PLANTED_TARGET = DEPOSIT_TARGET + 1;
 const GATHER_PROGRESS_BYTES = 1 + 1 + 2 + 2 + 2 + 2 + 2 + 2 + 1;
 
 export type BinaryMessage =
+  | ContainerView
   | GatherProgress
   | ObjectHarvested
   | SubscribeRegions
@@ -762,8 +817,9 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
         .u32("entityId", message.entityId)
         .frame();
     case "GatherProgress": {
+      const planted = parsePlantedId(message.target);
       const parts = parseTargetId(message.target);
-      if (parts === null) {
+      if (parts === null && planted === null) {
         throw new ProtocolError("GatherProgress.target is no target");
       }
       if (!isReasonCode(message.code)) {
@@ -772,17 +828,67 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
       if (message.elapsedMs > message.stepMs) {
         throw new ProtocolError("GatherProgress.elapsedMs past the step");
       }
-      return new Writer("GatherProgress", GATHER_PROGRESS_BYTES)
-        .u8("flags", message.working ? 1 : 0)
-        .u8("kind", parts.kind)
-        .i16("rx", parts.rx)
-        .i16("rz", parts.rz)
-        .u16("index", parts.index)
+      const writer = new Writer("GatherProgress", GATHER_PROGRESS_BYTES).u8(
+        "flags",
+        message.working ? 1 : 0,
+      );
+      if (parts !== null) {
+        writer
+          .u8("kind", parts.kind)
+          .i16("rx", parts.rx)
+          .i16("rz", parts.rz)
+          .u16("index", parts.index);
+      } else {
+        writer
+          .u8("kind", PLANTED_TARGET)
+          .u32("entityId", planted ?? 0)
+          .u16("unused", 0);
+      }
+      return writer
         .u16("stepMs", message.stepMs)
         .u16("elapsedMs", message.elapsedMs)
         .u16("remaining", message.remaining ?? ENDLESS)
         .u8("code", REASON_CODES.indexOf(message.code))
         .frame();
+    }
+    case "ContainerView": {
+      checkContainerView(message);
+      if (!isContainerAccess(message.access)) {
+        throw new ProtocolError("ContainerView.access is unknown");
+      }
+      const owner =
+        message.owner === null
+          ? new Uint8Array(0)
+          : encodedString("ContainerView", "owner", message.owner, isName);
+      const { slots } = message;
+      let flags = 0;
+      for (const [name, bit] of Object.entries(CONTAINER_FLAGS)) {
+        if (message[name as keyof typeof CONTAINER_FLAGS]) flags |= bit;
+      }
+      const writer = new Writer(
+        "ContainerView",
+        4 +
+          1 +
+          1 +
+          1 +
+          owner.length +
+          2 +
+          2 +
+          slots.length * CONTAINER_SLOT_BYTES,
+      )
+        .u32("entityId", message.entityId)
+        .u8("flags", flags)
+        .u8("access", CONTAINER_ACCESS.indexOf(message.access))
+        .str8("owner", owner)
+        .u16("size", message.size)
+        .u16("slots.length", slots.length);
+      for (const { slot, item, count } of slots) {
+        writer
+          .u16("slot", slot)
+          .u16("item", ITEM_IDS.indexOf(item))
+          .u16("count", count);
+      }
+      return writer.frame();
     }
     case "ObjectHarvested": {
       const parts = parseObjectId(message.objectId);
@@ -1005,9 +1111,20 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
       const reader = new Reader(type, payload);
       const flags = reader.u8();
       const kind = reader.u8();
-      const rx = reader.i16();
-      const rz = reader.i16();
-      const index = reader.u16();
+      if (kind > PLANTED_TARGET) {
+        throw new ProtocolError(`GatherProgress: unknown target kind ${kind}`);
+      }
+      let target: string;
+      if (kind === PLANTED_TARGET) {
+        target = plantedId(reader.u32());
+        if (reader.u16() !== 0 || parsePlantedId(target) === null) {
+          throw new ProtocolError("GatherProgress.target is no target");
+        }
+      } else {
+        const rx = reader.i16();
+        const rz = reader.i16();
+        target = targetId({ kind, rx, rz, index: reader.u16() });
+      }
       const stepMs = reader.u16();
       const elapsedMs = reader.u16();
       const remaining = reader.u16();
@@ -1018,9 +1135,6 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
           `GatherProgress.flags has unknown bits: ${flags}`,
         );
       }
-      if (kind > DEPOSIT_TARGET) {
-        throw new ProtocolError(`GatherProgress: unknown target kind ${kind}`);
-      }
       if (code >= REASON_CODES.length) {
         throw new ProtocolError(`GatherProgress: unknown code ${code}`);
       }
@@ -1029,13 +1143,57 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
       }
       return {
         type,
-        target: targetId({ kind, rx, rz, index }),
+        target,
         working: flags === 1,
         stepMs,
         elapsedMs,
         remaining: remaining === ENDLESS ? null : remaining,
         code: REASON_CODES[code],
       };
+    }
+    case "ContainerView": {
+      const reader = new Reader(type, payload);
+      const entityId = reader.u32();
+      const flags = reader.u8();
+      const access = reader.u8();
+      const owner = reader.str8(
+        "owner",
+        (value) => value === "" || isName(value),
+      );
+      const size = reader.u16();
+      const count = reader.u16();
+      if (flags > 15) {
+        throw new ProtocolError(
+          `ContainerView.flags has unknown bits: ${flags}`,
+        );
+      }
+      if (access >= CONTAINER_ACCESS.length) {
+        throw new ProtocolError(`ContainerView: unknown access ${access}`);
+      }
+      const slots: ContainerSlot[] = [];
+      for (let i = 0; i < count; i++) {
+        const slot = reader.u16();
+        const index = reader.u16();
+        if (index >= ITEM_IDS.length) {
+          throw new ProtocolError(`ContainerView: unknown item ${index}`);
+        }
+        slots.push({ slot, item: ITEM_IDS[index], count: reader.u16() });
+      }
+      reader.end();
+      const message: ContainerView = {
+        type,
+        entityId,
+        open: (flags & CONTAINER_FLAGS.open) !== 0,
+        take: (flags & CONTAINER_FLAGS.take) !== 0,
+        put: (flags & CONTAINER_FLAGS.put) !== 0,
+        configure: (flags & CONTAINER_FLAGS.configure) !== 0,
+        access: CONTAINER_ACCESS[access],
+        owner: owner === "" ? null : owner,
+        size,
+        slots,
+      };
+      checkContainerView(message);
+      return message;
     }
     case "ObjectHarvested": {
       const reader = new Reader(type, payload);

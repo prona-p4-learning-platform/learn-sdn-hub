@@ -1729,6 +1729,39 @@ The first belt of the browser check, from an extractor on ground at 8.8 m to a f
 - **Port colours**, as the blockouts have them: blue in, red fuel, orange out, green both; what goes in has a brow, what comes out a lip, so colour is not the only sign. The shared collar models (#218) replace them in Task 11.
 - **Belts in the grass**: where a machine sinks into the ground, the belt's last metre at its port may be hidden, as #216 accepts for ports; foundations avoid it.
 
+## 2026-12-28 — Stage 3 Task 6, part 1: containers, ground piles and saplings
+
+Stage 3 Task 6 in core and on the server, with #240; the browser part follows.
+
+### Done
+
+- **Core**: rights and moves of containers (`rules/containers.ts`), where dropped items go (`rules/piles.ts`), growing and planting (`rules/saplings.ts`, `rules/planting.ts`); the entity kinds `groundPile` and `plantedTree`; `Container` with `open`, `close`, `take`, `put`, `takeAll` and `setAccess`, `Inventory{drop}`, `Build{plant}`, `Build{remove}` with `destroy`, and `ContainerView` (0x4E); a planted tree as a gathering target (`planted:<entityId>`); nine reason codes `container.*` and `plant.*`; the key action `drop` (G, #140).
+- **Server**: `world/Containers.ts` (contents, who has which container open); drops, planting, growing and felling in `WorldRuntime`; a chest's contents move with its removal (#75); a gathering step's surplus drops into a pile (#240).
+- **Frontend**: the texts of the new codes, piles, saplings and the key.
+
+### Checks
+
+- **Gates**: core 57 suites, 1 624 tests; server 23 suites, 520 tests, and 48 integration tests; frontend 285 Automata tests and the build; lint and type-check in all three.
+- The seeded property tests now fill chests, drop, put, take, plant and remove, on the server with two teams: every item is accounted for after each step.
+
+### Proposed, awaiting confirmation
+
+- **Everything is an entity**: ground piles, crates and planted saplings stay in `automata_entities` instead of `automata_world_objects`, where the plan and the spec had them (Task 4 left this to Task 6). They take cells, count towards the limits, reach the clients by region and are written with the batch, all of which entities already do.
+- **Contents stay on the server**: an entity's configuration goes to everyone near it, so it holds only a chest's access setting and up to six kinds of item a pile shows (_starting value_). What is inside goes as `ContainerView` to those who have the container open, after every change, until they close it, walk out of reach (5 m) or lose the right.
+- **A new chest is the team's.** Whoever of its team makes it private is its owner; only they change it back. The world owner may switch another team's chest between team and public, but not make it private, which would take it from the team.
+- **Platform admins look into any container**, the team's and crates too, and take, put and change nothing (#31 names private ones).
+- **After leaving the team** the owner of a private container takes from it but puts nothing in and cannot change its setting (#93: "to open and empty").
+- **Removing someone's private container** (#32) needs a second request that names it (`destroy`); the first is answered `container.confirm` with the owner's display name. A plain member of the team cannot remove it. The chest's own cost still comes back.
+- **Engine parts** (#141): a chest that holds some cannot be made public.
+- **A pile lies on the ground** in the cell under the player's feet, at the ground's height, not the grid's, and nobody collides with it. A drop falls at most 3 m; a cell taken by a building, or a pile with no room, passes it on to the nearest free cell within 3 m where a player can stand. If there is none, nothing is dropped (`container.noRoom`).
+- **Taking from piles and crates** with E takes what fits; X does the same, for the world owner too (#24), so nobody destroys items by removing a pile.
+- **Limits**: a pile counts for the player who started it, their team and the world; adding to a pile never counts. A sapling counts as a building too, also once it is a tree.
+- **#240 in detail**: what fits goes into the inventory, the rest into the pile, and the step counts for the tree or formation. Where no pile may start (no room, or the building limit), the step is lost and gathering stops with that reason.
+- **Saplings**: planted within 5 m, on ground above water that varies by at most 1 m, never on foundations or ramps; a sapling takes the 1 × 1 × 4 m of its trunk from the start, so it can always grow. One walks through it until it is a tree; it waits with growing while someone stands in it. Loose stones and branches under it are collected, as under buildings.
+- **A sapling is dug up** with X and comes back as an item; a grown tree is felled with the axe (`plant.grown`), by its team and the world owner. It yields what a generated tree does, its second sapling by its entity id.
+- **Crates** stay in the removed building's lowest corner cell, also under an extractor.
+- **Actions**: every container request but closing, and dropping, count towards the 10 a second (#52).
+
 ## Where things stand (2026-12-28, Stage 3 Task 5)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.

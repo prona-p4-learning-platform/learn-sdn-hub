@@ -2,13 +2,13 @@
 // (5 m, a starting value of the 2026-12-10 refinement entry), measured from
 // the eyes to the nearest point of the target. Generated objects and
 // deposits are reached as upright cylinders, entities as the box around
-// their colliders. The server checks reach with these functions and the
+// what they fill. The server checks reach with these functions and the
 // client aims at the same shapes, so both agree on what is in reach.
 // Positions and sizes are integers in 1/256 m.
 
 import type { Deposit } from "../gen/deposits";
 import { ObjectKind, type WorldObject } from "../gen/objects";
-import { type Entity, entityColliders } from "../grid/entities";
+import { type Entity, entityBounds } from "../grid/entities";
 import { ONE, floorDiv, isqrt } from "../math/fixed";
 import { CROUCH_HEIGHT, HEIGHT } from "../physics/movement";
 import { UNIT } from "../physics/world";
@@ -143,7 +143,7 @@ export function depositTarget(d: Deposit): ReachCylinder {
   };
 }
 
-// the box around every collider of an entity
+// the box around everything an entity fills
 export function entityBox(entity: Entity): ReachBox {
   const box: ReachBox = {
     minX: Infinity,
@@ -153,7 +153,7 @@ export function entityBox(entity: Entity): ReachBox {
     maxY: -Infinity,
     maxZ: -Infinity,
   };
-  for (const c of entityColliders(entity)) {
+  for (const c of entityBounds(entity)) {
     box.minX = min(box.minX, fromQ(c.minX));
     box.minY = min(box.minY, fromQ(c.minY));
     box.minZ = min(box.minZ, fromQ(c.minZ));

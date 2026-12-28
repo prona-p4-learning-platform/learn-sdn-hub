@@ -20,6 +20,8 @@ import { regionKey } from "../gen/regions";
 import { ONE } from "../math/fixed";
 import type { PhysicsWorld, WorldOverlay } from "../physics/world";
 import type { JsonValue } from "../protocol/control";
+import { isPile } from "../rules/containers";
+import { isGrownTree, isPlanted } from "../rules/saplings";
 import type { Box } from "../terrain/caves";
 import {
   GRID_MAX_Y,
@@ -49,6 +51,11 @@ import {
 
 export type EntityConfig = { [key: string]: JsonValue };
 
+// how far above its cell's bottom a ground pile or a planted tree stands,
+// 1/256 m: piles lie on the ground, not on the grid; under a sapling it may
+// vary by 1 m (Stage 3 Task 6)
+export const MAX_RISE = 511;
+
 export interface Entity {
   entityId: number; // u32 per world, from 1
   kind: BuildingId;
@@ -58,6 +65,8 @@ export interface Entity {
   teamId: number; // the team it was built for (#86)
   config: EntityConfig; // per kind: an extractor's deposit, a run's geometry
 }
+
+const UNITS_PER_METRE = 256; // as the wire's (physics/world.ts UNIT)
 
 // the farthest a cell may lie from the world's centre: far beyond any
 // world's radius, and inside regionKey's range
@@ -153,13 +162,46 @@ export function shapeBoxes(kind: BuildingId, height?: number): ModelBox[] {
   return [{ min: [x0, 0, z0], max: [x1, top, z1] }];
 }
 
-// the same for an entity: a run's boxes come from its configuration
+// the rise in a configuration, 1/256 m; 0 if it has none that counts
+export function riseOf({ rise }: EntityConfig): number {
+  return typeof rise === "number" &&
+    Number.isInteger(rise) &&
+    rise >= 0 &&
+    rise <= MAX_RISE
+    ? rise
+    : 0;
+}
+
+// a pile lies on the ground; a sapling is what one aims at, a tree its
+// trunk, to the top of its cells
+const PILE_BOX = { half: 0.4, height: 0.4 };
+const SAPLING_BOX = { half: 0.25, height: 0.9 };
+const TRUNK_HALF = 0.4; // as generated trees' (gen/colliders.ts)
+
+// the same for an entity: the boxes of runs, piles and planted trees come
+// from their configuration
 export function entityBoxes(
   entity: Pick<Entity, "kind" | "height" | "config">,
 ): ModelBox[] {
-  if (!isRunKind(entity.kind)) return shapeBoxes(entity.kind, entity.height);
-  const run = runShape(entity.config);
-  return run === null ? [] : runBoxes(run);
+  const { kind, height, config } = entity;
+  if (isRunKind(kind)) {
+    const run = runShape(config);
+    return run === null ? [] : runBoxes(run);
+  }
+  const standing = (half: number, top: (rise: number) => number) => {
+    const rise = riseOf(config) / UNITS_PER_METRE;
+    const min: ModelPoint = [-half, rise, -half];
+    return [{ min, max: [half, top(rise), half] as ModelPoint }];
+  };
+  if (isPile(entity)) {
+    return standing(PILE_BOX.half, (rise) => rise + PILE_BOX.height);
+  }
+  if (isPlanted(entity)) {
+    return isGrownTree(entity)
+      ? standing(TRUNK_HALF, () => height)
+      : standing(SAPLING_BOX.half, (rise) => rise + SAPLING_BOX.height);
+  }
+  return shapeBoxes(kind, height);
 }
 
 // an entity's model origin in world metres: the bottom centre of its
@@ -173,11 +215,24 @@ export function entityOrigin(
   return [cell.x + width / 2, cell.y, cell.z + depth / 2];
 }
 
-// the boxes that block bodies (#104): every Stage 3 piece; foundations,
-// ramps, stairs, belts and machine tops are walked on like flat colliders.
-// Wires (Stage 5) will have none. The steps of a sloped belt may end
-// between two units of Q16.16 and are rounded, the same on every machine.
+// do bodies pass through it? Piles lie at players' feet, and a sapling
+// does not block until it is a tree (Task 6)
+export function isPassable(entity: Pick<Entity, "kind" | "config">): boolean {
+  return isPile(entity) || (isPlanted(entity) && !isGrownTree(entity));
+}
+
+// the boxes that block bodies (#104): every Stage 3 piece but the passable
+// ones; foundations, ramps, stairs, belts and machine tops are walked on
+// like flat colliders. Wires (Stage 5) will have none.
 export function entityColliders(entity: Entity): BoxCollider[] {
+  return isPassable(entity) ? [] : entityBounds(entity);
+}
+
+// the boxes an entity fills, whether they block or not: what the crosshair
+// meets and the reach is measured to (rules/reach.ts). The steps of a
+// sloped belt may end between two units of Q16.16 and are rounded, the same
+// on every machine.
+export function entityBounds(entity: Entity): BoxCollider[] {
   const [ox, oy, oz] = entityOrigin(entity);
   const q = (metres: number) => Math.round(metres * ONE);
   return entityBoxes(entity).map(({ min, max }) => {

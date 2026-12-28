@@ -7,10 +7,15 @@ import {
   type PhysicsWorld,
   type RegionSnapshot,
   type Rotation,
+  type Slots,
   BUILDING_SHAPES,
+  containerType,
   entityProblem,
   entityRegion,
+  hasGrown,
   isBuildingId,
+  isGrownTree,
+  isPlanted,
   parseObjectId,
   regionCoords,
   regionKey,
@@ -18,6 +23,12 @@ import {
 } from "@learn-sdn-hub/automata-core";
 
 import type { EntityRecord, WorldObjectRecord } from "../store/Store";
+import {
+  type Contents,
+  contentsFromRecord,
+  contentsToRecord,
+  newContents,
+} from "./Containers";
 
 // A loaded world's entities on the server (Stage 3 Task 2): every placed
 // entity with who built it and when (#36), the generated objects that were
@@ -28,6 +39,10 @@ import type { EntityRecord, WorldObjectRecord } from "../store/Store";
 // a loaded world whether a player is near or not (spec section 13), so a
 // region could never unload while its world runs; regions are what
 // clients subscribe to and the store indexes (2026-12-18 Task 2 entry).
+// Ground piles, crates and planted saplings are entities as well (Task 6),
+// so they take cells, count towards the limits and reach the clients like
+// buildings. What a container holds is kept beside its entity, and a
+// sapling's planting time is when it was placed.
 
 export interface PlaceInput {
   kind: BuildingId;
@@ -37,6 +52,7 @@ export interface PlaceInput {
   teamId: number;
   builder: string; // platform user id (#36)
   config?: EntityConfig;
+  slots?: Slots; // a container's; empty if left out
 }
 
 interface Placed {
@@ -70,6 +86,12 @@ export class Entities {
   // #87): every entity counts, dismantle crates too
   private readonly byBuilder = new Map<string, number>();
   private readonly byTeam = new Map<number, number>();
+  private readonly contents = new Map<number, Contents>(); // Task 6
+  // saplings that have not grown yet and when they were planted, oldest
+  // first, since all take the same time (#41)
+  private readonly growing = new Map<number, number>();
+  // stacks in containers that this catalogue cannot read, left out
+  readonly droppedStacks: number;
 
   // loads the stored records; unreadable or overlapping ones are left out
   // (and left in the store, for a later catalogue), counted in skipped
@@ -83,6 +105,7 @@ export class Entities {
   ) {
     this.set.attach(physics);
     let skipped = 0;
+    let dropped = 0;
     for (const record of [...entities].sort(
       (a, b) => a.entityId - b.entityId,
     )) {
@@ -98,6 +121,24 @@ export class Entities {
         placedAt: record.placedAt,
       });
       this.count(record.builder, entity.teamId, 1);
+      if (containerType(entity.kind) !== null) {
+        const { dropped: unread, ...contents } = contentsFromRecord(
+          record,
+          entity.kind,
+        );
+        this.contents.set(entity.entityId, contents);
+        dropped += unread;
+      }
+    }
+    const saplings = [...this.set.values()]
+      .filter((entity) => isPlanted(entity) && !isGrownTree(entity))
+      .map(({ entityId }): [number, number] => [
+        entityId,
+        this.placed.get(entityId)?.placedAt.getTime() ?? 0,
+      ])
+      .sort((a, b) => a[1] - b[1]);
+    for (const [entityId, plantedAt] of saplings) {
+      this.growing.set(entityId, plantedAt);
     }
     for (const record of objects) {
       if (record.state === "harvested" && this.set.harvest(record.objectId)) {
@@ -117,6 +158,7 @@ export class Entities {
       }
     }
     this.skipped = skipped;
+    this.droppedStacks = dropped;
   }
 
   get(entityId: number): Entity | undefined {
@@ -153,6 +195,12 @@ export class Entities {
     this.nextId++;
     this.placed.set(entity.entityId, { builder: input.builder, placedAt: now });
     this.count(input.builder, entity.teamId, 1);
+    if (containerType(entity.kind) !== null) {
+      this.contents.set(entity.entityId, newContents(entity.kind, input.slots));
+    }
+    if (isPlanted(entity) && !isGrownTree(entity)) {
+      this.growing.set(entity.entityId, now.getTime());
+    }
     return entity;
   }
 
@@ -162,7 +210,25 @@ export class Entities {
     const builder = this.placed.get(entityId)?.builder;
     if (builder !== undefined) this.count(builder, entity.teamId, -1);
     this.placed.delete(entityId);
+    this.contents.delete(entityId);
+    this.growing.delete(entityId);
     return entity;
+  }
+
+  // what a container holds, to change in place; null for other entities
+  contentsOf(entityId: number): Contents | null {
+    return this.contents.get(entityId) ?? null;
+  }
+
+  // the saplings that are due to become trees, oldest first (#41)
+  dueSaplings(now: number): Entity[] {
+    const due: Entity[] = [];
+    for (const [entityId, plantedAt] of this.growing) {
+      if (!hasGrown(plantedAt, now)) break;
+      const entity = this.set.get(entityId);
+      if (entity !== undefined) due.push(entity);
+    }
+    return due;
   }
 
   // the old entity, or null if there is none or the new one does not fit
@@ -170,6 +236,7 @@ export class Entities {
     const old = this.set.get(entity.entityId);
     if (old === undefined || entityProblem(entity) !== null) return null;
     if (!this.set.replace(entity)) return null;
+    if (isGrownTree(entity)) this.growing.delete(entity.entityId);
     if (old.teamId !== entity.teamId) {
       this.byTeam.set(old.teamId, (this.byTeam.get(old.teamId) ?? 1) - 1);
       this.byTeam.set(entity.teamId, (this.byTeam.get(entity.teamId) ?? 0) + 1);
@@ -223,6 +290,7 @@ export class Entities {
   record(entityId: number): EntityRecord | null {
     const entity = this.set.get(entityId);
     const placed = this.placed.get(entityId);
+    const contents = this.contents.get(entityId);
     if (entity === undefined || placed === undefined) return null;
     return {
       worldId: this.worldId,
@@ -238,6 +306,7 @@ export class Entities {
       builder: placed.builder,
       config: structuredClone(entity.config),
       placedAt: placed.placedAt,
+      ...(contents === undefined ? {} : contentsToRecord(contents)),
     };
   }
 

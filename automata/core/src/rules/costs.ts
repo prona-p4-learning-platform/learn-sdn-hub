@@ -16,6 +16,7 @@ import {
   countOf,
   takeItems,
 } from "../items/inventory";
+import { isGrownTree, isPlanted } from "./saplings";
 
 // what players do not place yet, though it has a cost: the engine link
 // waits for Stage 4 (#64, #230)
@@ -72,8 +73,11 @@ export function dragCost(
   return mergeAmounts(pieces.flatMap(pieceCost));
 }
 
-// what removing it gives back: its whole cost (#4)
+// what removing it gives back: its whole cost (#4), or a sapling dug up
 export function refundOf(entity: Entity): ItemAmount[] {
+  if (isPlanted(entity)) {
+    return isGrownTree(entity) ? [] : [{ item: "sapling", count: 1 }];
+  }
   return pieceCost(entity);
 }
 

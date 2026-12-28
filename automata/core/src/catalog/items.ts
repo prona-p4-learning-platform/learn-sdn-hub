@@ -117,6 +117,12 @@ export function isSuit(item: ItemId): boolean {
   return ITEMS[item].kind === "suit";
 }
 
+// engine parts (and relics, from Stage 4 on) stay within a team: they are
+// never dropped or put into a public container (#141)
+export function isBound(item: ItemId): boolean {
+  return ITEMS[item].kind === "enginePart";
+}
+
 // an item and an amount of it, as recipes and costs use them
 export interface ItemAmount {
   readonly item: ItemId;

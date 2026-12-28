@@ -28,6 +28,7 @@ describe("user settings (#138, #211)", () => {
       "KeyQ",
       "KeyR",
       "KeyX",
+      "KeyG",
     ]);
     expect(new Set(keys).size).toBe(keys.length);
   });
@@ -36,6 +37,15 @@ describe("user settings (#138, #211)", () => {
     const keys = { ...DEFAULT_USER_SETTINGS.keys } as Record<string, string>;
     delete keys.inventory;
     expect(userSettings({ keys })?.keys.inventory).toBe("Tab");
+  });
+
+  it("drops with G, unless the player has G for something else (Task 6, #140, #241)", () => {
+    const keys = { ...DEFAULT_USER_SETTINGS.keys } as Record<string, string>;
+    delete keys.drop;
+    expect(userSettings({ keys })?.keys.drop).toBe("KeyG");
+    const settings = userSettings({ keys: { ...keys, map: "KeyG" } });
+    expect(settings?.keys.map).toBe("KeyG");
+    expect(settings?.keys.drop).toBe("KeyB");
   });
 
   it("keeps saved keys and gives a new action a free one if its default is taken (#241)", () => {

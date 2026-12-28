@@ -25,6 +25,8 @@ import { join } from "node:path";
 import {
   BELT_WIDTH,
   BUILDING_IDS,
+  PILE_KIND,
+  PLANT_KIND,
   BUILDING_SHAPES,
   type BuildingId,
   type BuildingShape,
@@ -457,10 +459,10 @@ function addBuilding(gltf: GlbWriter, id: BuildingId, at: V3): number {
   });
 }
 
-// belts have pieces of their own in the brief (#226), no building's box
-const BLOCKOUT_IDS = BUILDING_IDS.filter(
-  (id) => !(RUN_IDS as readonly string[]).includes(id),
-);
+// belts have pieces of their own in the brief (#226), no building's box;
+// piles show their items, and planted trees look like generated ones
+const NO_BLOCKOUT: readonly string[] = [...RUN_IDS, PILE_KIND, PLANT_KIND];
+const BLOCKOUT_IDS = BUILDING_IDS.filter((id) => !NO_BLOCKOUT.includes(id));
 
 function main(): void {
   const out = join(__dirname, "..", "blockouts");

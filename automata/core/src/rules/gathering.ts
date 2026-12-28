@@ -26,7 +26,9 @@ import {
 } from "../gen/objects";
 import { ONE } from "../math/fixed";
 import { hash3, unitQ } from "../math/hash";
+import type { Entity } from "../grid/entities";
 import type { ReasonCode } from "../protocol/codes";
+import { plantedId } from "./saplings";
 import { pickaxeLevelAt } from "./unlocks";
 
 export const FELL_MS = 6000; // catalogue section 2
@@ -87,12 +89,22 @@ export function isPickUpKind(kind: number): boolean {
   return kind === ObjectKind.stone || kind === ObjectKind.branch;
 }
 
+// a planted tree (rules/saplings.ts) is an entity, felled like a generated
+// one; its target id is plantedId's
 export type GatherTarget =
   | { kind: "object"; object: WorldObject }
-  | { kind: "deposit"; deposit: Deposit };
+  | { kind: "deposit"; deposit: Deposit }
+  | { kind: "planted"; entity: Entity };
 
 export function gatherTargetId(target: GatherTarget): string {
-  return target.kind === "object" ? target.object.id : target.deposit.id;
+  switch (target.kind) {
+    case "object":
+      return target.object.id;
+    case "deposit":
+      return target.deposit.id;
+    case "planted":
+      return plantedId(target.entity.entityId);
+  }
 }
 
 // --- picking up and felling ------------------------------------------------
@@ -110,9 +122,21 @@ const SAPLING_SALT = 0x5a91_1e9b;
 // trees (from the id's hash, the same on every server), 1 resin
 export function treeYields(id: string): ItemAmount[] {
   const parts = parseObjectId(id);
-  const second =
-    parts !== null &&
-    unitQ(hash3(SAPLING_SALT, parts.rx, parts.rz, parts.index)) < ONE / 2;
+  return fellingYields(
+    parts !== null && secondSapling(parts.rx, parts.rz, parts.index),
+  );
+}
+
+// a planted tree gives the same, its second sapling by its entity id
+export function plantedYields(entityId: number): ItemAmount[] {
+  return fellingYields(secondSapling(entityId, 0, 0));
+}
+
+function secondSapling(a: number, b: number, c: number): boolean {
+  return unitQ(hash3(SAPLING_SALT, a, b, c)) < ONE / 2;
+}
+
+function fellingYields(second: boolean): ItemAmount[] {
   return [
     { item: "wood", count: 6 },
     { item: "sapling", count: second ? 2 : 1 },
@@ -166,6 +190,14 @@ function minePlan(
   };
 }
 
+function fellPlan(
+  held: ItemId | null,
+  yields: ItemAmount[],
+): GatherPlan | GatherRefusal {
+  if (held === null || !isAxe(held)) return "gather.tool";
+  return { action: "fell", stepMs: FELL_MS, yields, total: 1 };
+}
+
 // the plan for holding the button on a target with an item in hand (null:
 // the bare hand) for a team of this tier, or why it does nothing
 export function gatherPlan(
@@ -178,16 +210,13 @@ export function gatherPlan(
     if (item === null || item === undefined) return "gather.notSolid";
     return minePlan(held, item, null, tier);
   }
+  if (target.kind === "planted") {
+    return fellPlan(held, plantedYields(target.entity.entityId));
+  }
   const o = target.object;
   switch (o.kind) {
     case ObjectKind.tree:
-      if (held === null || !isAxe(held)) return "gather.tool";
-      return {
-        action: "fell",
-        stepMs: FELL_MS,
-        yields: treeYields(o.id),
-        total: 1,
-      };
+      return fellPlan(held, treeYields(o.id));
     case ObjectKind.rock:
       return minePlan(held, "stone", ROCK_YIELD, tier);
     case ObjectKind.wall: {

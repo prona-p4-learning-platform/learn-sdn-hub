@@ -214,4 +214,75 @@ export function describeEntityReload(
     // the unreadable record stays in the store, for a later catalogue
     expect(await store.entitiesOfWorld(worldId)).toHaveLength(2);
   }, 30_000);
+
+  it("keeps chests, piles and growing saplings (Task 6)", async () => {
+    await store.insertWorld(world);
+    const planted = (entityId: number, x: number, minutesAgo: number) =>
+      store.putEntity({
+        worldId,
+        entityId,
+        region: regionKey(home.rx, home.rz),
+        kind: "plantedTree",
+        x: sx + x,
+        y: sy,
+        z: sz,
+        rotation: 0,
+        height: 4,
+        teamId: 1,
+        builder: "t",
+        config: { biome: 1, rise: 0 },
+        placedAt: new Date(Date.now() - minutesAgo * 60_000),
+      });
+    await planted(1, 5, 11);
+    await planted(2, 6, 2);
+
+    await enter();
+    const chest = { x: sx + 2, y: sy, z: sz, rotation: 0 as const };
+    const requests: Parameters<typeof encodeMessage>[0][] = [
+      { type: "Inventory", requestId: 1, op: "give", item: "wood", count: 30 },
+      {
+        type: "Build",
+        requestId: 2,
+        op: "devPlace",
+        kind: "woodenChest",
+        ...chest,
+      },
+      {
+        type: "Container",
+        requestId: 3,
+        op: "put",
+        entityId: 3,
+        from: 0,
+        to: 7,
+        count: 20,
+      },
+      { type: "Inventory", requestId: 4, op: "drop", slot: 0 },
+    ];
+    requests.forEach(frame);
+    const results = () =>
+      messages().flatMap((m) => (m.type === "Result" ? [m.code] : []));
+    await waitFor(() => results().length === requests.length);
+    expect(results()).toEqual(["ok", "ok", "ok", "ok"]);
+    const before = await snapshot();
+    expect(before.entities).toMatchObject([
+      { kind: "plantedTree", config: { biome: 1, grown: true } },
+      { kind: "plantedTree", config: { biome: 1 } },
+      { kind: "woodenChest", config: {} },
+      { kind: "groundPile", config: { items: ["wood"] } },
+    ]);
+    await unload();
+
+    await enter();
+    expect(await snapshot()).toEqual(before);
+    for (const entityId of [3, 4]) {
+      frame({ type: "Container", requestId: entityId, op: "open", entityId });
+    }
+    const views = () =>
+      messages().flatMap((m) => (m.type === "ContainerView" ? [m] : []));
+    await waitFor(() => views().length === 2);
+    expect(views().map(({ entityId, slots }) => [entityId, slots])).toEqual([
+      [3, [{ slot: 7, item: "wood", count: 20 }]],
+      [4, [{ slot: 0, item: "wood", count: 10 }]],
+    ]);
+  }, 30_000);
 }

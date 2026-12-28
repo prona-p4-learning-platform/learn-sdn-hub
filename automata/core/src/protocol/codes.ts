@@ -74,6 +74,15 @@ export const REASON_CODES = [
   "build.steep", // Build{drag}: a belt would rise more than 1 m per 2 m (#60)
   "build.short", // Build{drag}: less than a metre of belt between two anchors
   "build.long", // Build{drag}: longer than one drag may be (MAX_DRAG)
+  "container.private", // Container, Build{remove}: another player's private container (#28)
+  "container.readOnly", // Container: a platform admin looks, but takes and puts nothing (#31)
+  "container.takeOnly", // Container{put}: a dismantle crate only gives, and a private container after its owner left the team (#93)
+  "container.full", // Container{put}: nothing fits
+  "container.bound", // Container, Inventory{drop}: engine parts and relics stay in the team (#141)
+  "container.noRoom", // Inventory{drop}, Gather: no free spot for a pile near the player
+  "container.confirm", // Build{remove}: destroys what is in another player's private container; ask first (#32)
+  "plant.ground", // Build{plant}: saplings need natural ground above water (#41)
+  "plant.grown", // Build{remove}: a planted tree is felled, not dug up
 ] as const;
 
 export type ReasonCode = (typeof REASON_CODES)[number];

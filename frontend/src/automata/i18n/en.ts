@@ -119,6 +119,18 @@ const reasons: ReasonTexts = {
   "reason.build.steep": "Too steep: a belt rises at most 1 m every 2 m.",
   "reason.build.short": "There has to be at least 1 m of belt in between.",
   "reason.build.long": "One drag is at most 128 m long.",
+  "reason.container.private": "This container is private.",
+  "reason.container.readOnly": "You can only look into this container.",
+  "reason.container.takeOnly":
+    "You can only take items from this, not put any in.",
+  "reason.container.full": "There is no room left in it.",
+  "reason.container.bound":
+    "Engine parts stay in your team: they cannot be dropped or put where others can take them.",
+  "reason.container.noRoom": "There is no room on the ground here.",
+  "reason.container.confirm":
+    "This container is private. Removing it destroys what is in it.",
+  "reason.plant.ground": "Saplings need natural ground above water.",
+  "reason.plant.grown": "This tree has grown. Fell it with an axe.",
 };
 
 // the catalogue's items (#173), the tier 0-1 subset of Stage 3
@@ -154,8 +166,9 @@ const items: ItemTexts = {
 };
 
 // the buildings a player can place in Stage 3 (rules/costs.ts
-// placeableBuildings), belts and the dismantle crate; the rest of the catalogue
-// follows with Stage 4 (strings.test.ts checks the list)
+// placeableBuildings), belts, the dismantle crate, ground piles and planted
+// saplings; the rest of the catalogue follows with Stage 4 (strings.test.ts
+// checks the list)
 const buildings = {
   "building.furnace": "Furnace",
   "building.burnerExtractor": "Burner extractor",
@@ -175,6 +188,8 @@ const buildings = {
   "building.lantern": "Lantern",
   "building.dismantleCrate": "Dismantle crate",
   "building.beltT1": "Belt",
+  "building.groundPile": "Dropped items",
+  "building.plantedTree": "Sapling",
 } as const;
 
 const presets: PresetTexts = {
@@ -473,6 +488,7 @@ const ui = {
   "settings.action.interact": "Pick up and use",
   "settings.action.buildMenu": "Build menu",
   "settings.action.rotate": "Turn the building",
+  "settings.action.drop": "Drop items",
   "settings.action.remove": "Remove a building",
   "settings.rebind": "Change the key for {action}",
   "settings.pressKey": "Press a key for this action. Esc cancels.",

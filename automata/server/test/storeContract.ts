@@ -434,6 +434,23 @@ export function describeStoreContract(makeStore: () => Promise<Store>): void {
       expect(await store.entitiesOfWorld("w2")).toHaveLength(1);
     });
 
+    it("keeps what a container holds and whose it is (Task 6)", async () => {
+      const chest: EntityRecord = {
+        ...entityRecord("w1", 1),
+        kind: "woodenChest",
+        config: { access: "private" },
+        slots: [{ slot: 3, item: "wood", count: 40 }],
+        owner: { userId: "alice", name: "Zoë" },
+      };
+      await store.putEntity(chest);
+      expect(await store.entitiesOfWorld("w1")).toEqual([chest]);
+      // open to the team again: the owner is gone from the record
+      const { owner: _owner, ...rest } = chest;
+      const open = { ...rest, config: {}, slots: [] };
+      await store.putEntity(open);
+      expect(await store.entitiesOfWorld("w1")).toEqual([open]);
+    });
+
     it("keeps harvested objects by id, and removes them", async () => {
       const tree = objectRecord("w1", "tree:0:-1:3");
       const stone = objectRecord("w1", "stone:2:2:0");

@@ -16,7 +16,6 @@ import {
   type RegionCoords,
   type Rotation,
   bodyBlocked,
-  crateItems,
   createTerrain,
   dragCost,
   decodeMessage,
@@ -30,6 +29,7 @@ import {
   regionCoords,
   regionOfCell,
   runShape,
+  slotItems,
 } from "@learn-sdn-hub/automata-core";
 
 import type { PlayerRecord, StoredSlot } from "../../../src/store/Store";
@@ -135,6 +135,11 @@ function take(sessionId: number, entityId: number): number {
     entityId,
   });
   return requestId;
+}
+
+// what a container holds
+function held(entityId: number): { item: string; count: number }[] {
+  return slotItems(runtime.entities.contentsOf(entityId)?.slots ?? []);
 }
 
 function result(sessionId: number, requestId: number) {
@@ -385,7 +390,9 @@ describe("removing (#4, #89, #94)", () => {
       cell: entity.cell,
       teamId: 1, // the remover's team (#89)
     });
-    expect(crateItems(crate)).toEqual([{ item: "stoneBrick", count: 3 }]);
+    expect(held(crateId)).toEqual([{ item: "stoneBrick", count: 3 }]);
+    // its items stay on the server; only who opens it sees them
+    expect(crate.config).toEqual({});
     expect(
       messages(2, "EntityAdded").some((m) => m.entity.entityId === crateId),
     ).toBe(true);
@@ -682,7 +689,7 @@ describe("belts (#61, #167, #236-#239)", () => {
     const crate = runtime.entities.get(
       result(1, cut)?.data?.crateId as number,
     ) as Entity;
-    expect(crateItems(crate)).toEqual([{ item: "copperSheet", count: 1 }]);
+    expect(held(crate.entityId)).toEqual([{ item: "copperSheet", count: 1 }]);
     expect(crate.cell).toEqual({
       ...run.cell,
       x: run.cell.x + 4,
@@ -806,10 +813,7 @@ describe("random sequences keep items and occupancy", () => {
     const view = messages(sessionId, "InventoryView").at(-1) as InventoryView;
     for (const s of view.slots) add(s.item, s.count);
     for (const entity of runtime.entities.set.values()) {
-      const items =
-        entity.kind === "dismantleCrate"
-          ? crateItems(entity)
-          : refundOf(entity);
+      const items = [...refundOf(entity), ...held(entity.entityId)];
       for (const { item, count: n } of items) add(item, n);
     }
     return sum;

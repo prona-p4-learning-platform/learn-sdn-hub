@@ -1,4 +1,5 @@
 import {
+  type Actor,
   DEPOSIT_TARGET,
   type GatherPlan,
   type GatherTarget,
@@ -10,10 +11,15 @@ import {
   type Terrain,
   UNIT,
   addItems,
+  boxWithinReach,
   cloneInventory,
   depositTarget,
+  entityBox,
+  isGrownTree,
   objectTarget,
+  parsePlantedId,
   parseTargetId,
+  protectionRefusal,
   regionWithin,
   withinReach,
 } from "@learn-sdn-hub/automata-core";
@@ -37,17 +43,37 @@ export interface Gathering {
   stepStartedAt: number; // ms, when the current step began
 }
 
-export type FindCode = "gather.notFound" | "gather.reach";
+export type FindCode = "gather.notFound" | "gather.reach" | "protected";
 
-// the object or deposit an id names, if it still stands and the eyes
-// reach it. A region far from the player is refused before anything is
-// generated for it.
+// a planted tree (Task 6), once it has grown: its team's and the world
+// owner's to fell (#72, #83)
+function findPlanted(
+  entities: Entities,
+  entityId: number,
+  eye: Point,
+  actor: Actor,
+): GatherTarget | FindCode {
+  const entity = entities.get(entityId);
+  if (entity === undefined || !isGrownTree(entity)) return "gather.notFound";
+  const refused = protectionRefusal(actor, entity);
+  if (refused !== null) return refused;
+  return boxWithinReach(eye, entityBox(entity), SERVER_REACH)
+    ? { kind: "planted", entity }
+    : "gather.reach";
+}
+
+// the object, deposit or planted tree an id names, if it still stands and
+// the eyes reach it. A region far from the player is refused before
+// anything is generated for it.
 export function findTarget(
   terrain: Terrain,
   entities: Entities,
   id: string,
   eye: Point,
+  actor: Actor,
 ): GatherTarget | FindCode {
+  const planted = parsePlantedId(id);
+  if (planted !== null) return findPlanted(entities, planted, eye, actor);
   const parts = parseTargetId(id);
   if (parts === null) return "gather.notFound";
   // objects lie in their region, wall formations up to a region beyond
@@ -62,7 +88,7 @@ export function findTarget(
   ) {
     return "gather.reach";
   }
-  let target: GatherTarget | null = null;
+  let target: Exclude<GatherTarget, { kind: "planted" }> | null = null;
   if (parts.kind === DEPOSIT_TARGET) {
     const deposit = terrain
       .depositsIn(parts.rx, parts.rz)
@@ -102,5 +128,7 @@ export function remainingSteps(
   const { total } = gathering.plan;
   if (total === null) return null;
   if (entities.set.isHarvested(gathering.id)) return 0;
+  const planted = parsePlantedId(gathering.id);
+  if (planted !== null && entities.get(planted) === undefined) return 0;
   return Math.max(0, total - entities.minedOf(gathering.id));
 }

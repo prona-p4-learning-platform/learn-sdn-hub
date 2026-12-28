@@ -73,19 +73,28 @@ export function addItems(
   item: ItemId,
   count: number,
 ): number {
+  return addToSlots(inventory.slots, item, count);
+}
+
+// the same for any row of slots (containers, rules/containers.ts)
+export function addToSlots(
+  slots: (Stack | null)[],
+  item: ItemId,
+  count: number,
+): number {
   const max = stackSize(item);
   let rest = count;
-  for (const stack of inventory.slots) {
+  for (const stack of slots) {
     if (rest === 0) break;
     if (stack === null || stack.item !== item || stack.count >= max) continue;
     const moved = Math.min(rest, max - stack.count);
     stack.count += moved;
     rest -= moved;
   }
-  for (let slot = 0; slot < INVENTORY_SLOTS && rest > 0; slot++) {
-    if (inventory.slots[slot] !== null) continue;
+  for (let slot = 0; slot < slots.length && rest > 0; slot++) {
+    if (slots[slot] !== null) continue;
     const moved = Math.min(rest, max);
-    inventory.slots[slot] = { item, count: moved };
+    slots[slot] = { item, count: moved };
     rest -= moved;
   }
   return rest;

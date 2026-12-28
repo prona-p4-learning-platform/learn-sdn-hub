@@ -77,7 +77,8 @@ export const Tag = {
   EntityRemoved: 0x4b,
   EntityUpdated: 0x4c,
   GatherProgress: 0x4d,
-  // 0x4e ContainerView (Task 6) and 0x4f Health (Task 8) are planned
+  ContainerView: 0x4e,
+  // 0x4f Health (Task 8) is planned
   ObjectHarvested: 0x50,
 } as const;
 

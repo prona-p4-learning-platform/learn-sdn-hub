@@ -30,6 +30,7 @@ export const KEY_ACTIONS = [
   "buildMenu", // Task 4: the build menu (#113)
   "rotate", // Task 4: turns the ghost
   "remove", // Task 4: removes the building under the crosshair
+  "drop", // Task 6: drops the selected hotbar stack (#140)
 ] as const;
 
 export type KeyAction = (typeof KEY_ACTIONS)[number];
@@ -74,6 +75,7 @@ export const DEFAULT_USER_SETTINGS: Readonly<UserSettings> = Object.freeze({
     buildMenu: "KeyQ",
     rotate: "KeyR",
     remove: "KeyX",
+    drop: "KeyG",
   }),
   sprint: "hold",
   crouch: "hold",

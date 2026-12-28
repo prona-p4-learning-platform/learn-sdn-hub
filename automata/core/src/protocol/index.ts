@@ -87,6 +87,7 @@ const fromServer: ReadonlySet<MessageType> = new Set<MessageType>([
   "Unlocks",
   "GatherProgress",
   "ObjectHarvested",
+  "ContainerView",
 ]);
 
 export function isClientMessage(message: Message): boolean {

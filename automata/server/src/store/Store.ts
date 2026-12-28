@@ -9,7 +9,7 @@ import type {
   WorldSettings,
 } from "@learn-sdn-hub/automata-core";
 
-import type { PlayerRecord } from "./players";
+import type { PlayerRecord, StoredSlot } from "./players";
 
 export type { PlayerRecord, StoredSlot, StoredStack } from "./players";
 
@@ -116,8 +116,8 @@ export interface TeamProgressRecord {
   obtained: string[];
 }
 
-// a placed entity (automata_entities, #36, #167; Stage 3 Task 2), keyed by
-// world and entity id, indexed by region; kind and shape are checked when
+// a placed entity (automata_entities, #36, #167; Stage 3 Task 2), a ground
+// pile, crate or planted sapling too (Task 6), keyed by world and entity id, indexed by region; kind and shape are checked when
 // read, so a later catalogue can still read what an older one wrote
 export interface EntityRecord {
   worldId: string;
@@ -132,13 +132,19 @@ export interface EntityRecord {
   teamId: number; // the team it was built for (#86)
   builder: string; // platform user id (#36, #179); never leaves the server
   config: EntityConfig;
-  placedAt: Date;
+  placedAt: Date; // also when a sapling was planted (#41)
+  // what a container holds (Task 6): the slots that hold something; missing
+  // in other entities, and in crates written by Task 4
+  slots?: StoredSlot[];
+  // whose private container it is (#28), with their display name (#32)
+  owner?: { userId: string; name: string };
 }
 
 // a change to a generated object (automata_world_objects; Stage 3 Task 2):
 // keyed by world and object id, indexed by region. Harvested objects stay
 // gone (#20); a rock or wall formation mined in part keeps how many items
-// it gave (Task 3). Task 6 adds saplings, piles and crates.
+// it gave (Task 3). Planted saplings, piles and crates are entities
+// (EntityRecord, Task 6).
 export interface WorldObjectRecord {
   worldId: string;
   objectId: string; // gen/objects.ts: <kind>:<rx>:<rz>:<i>
