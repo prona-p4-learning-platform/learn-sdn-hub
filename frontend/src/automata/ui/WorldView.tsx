@@ -21,15 +21,26 @@
 // button places, R turns and the right button stops building; X removes
 // the building under the crosshair and E empties a dismantle crate. Task 5
 // adds belts: two clicks in the build mode (#236), the wheel for heights
-// (#237), and X on a belt for a metre or, held, the whole stretch. The
-// renderer lives behind the canvas ref and is never created in tests
+// (#237), and X on a belt for a metre or, held, the whole stretch. Task 6
+// adds the container window: E opens a chest, and a pile or crate once not
+// all of it fits; G drops the stack in hand, the right button plants a
+// sapling in hand, and removing someone's private chest asks first (#32).
+// The renderer lives behind the canvas ref and is never created in tests
 // (jsdom has no WebGPU).
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { Box, Paper, Typography } from "@mui/material";
 
 import {
   type BuildingId,
+  type ContainerOp,
   type Entity,
   type GatherOp,
   MOVE_FLAGS,
@@ -75,7 +86,8 @@ import {
   type HotbarChange,
 } from "../input/FirstPersonControls";
 import { Interaction, aimAt } from "../input/interaction";
-import type { AnswerCode, GameConnection } from "../net/GameConnection";
+import { Planting } from "../input/planting";
+import type { AnswerCode, GameConnection, Reply } from "../net/GameConnection";
 import { PlayerMovement, moveInput } from "../world/movement";
 import {
   type Presence,
@@ -85,25 +97,33 @@ import {
 } from "../world/presence";
 import { t } from "../i18n/t";
 import type { LobbyClient } from "../net/lobby";
+import type { ContainerState } from "../world/container";
 import type { EntityState } from "../world/entities";
 import type { GatherState } from "../world/gathering";
 import type { InventoryState } from "../world/inventory";
 import type { MapState } from "../world/mapState";
 import type { UnlockState } from "../world/unlocks";
 import BuildMenu from "./BuildMenu";
+import ConfirmDialog from "./ConfirmDialog";
+import ContainerWindow from "./ContainerWindow";
 import type { GiveHandler } from "./GiveDialog";
 import Hud from "./Hud";
-import InventoryWindow, { type MoveRequest } from "./InventoryWindow";
+import InventoryWindow from "./InventoryWindow";
 import MapOverlay from "./MapOverlay";
 import Minimap, { MINIMAP_PIXELS } from "./Minimap";
 import { type DeviceSettings, keyName, qualityOf } from "../settings/settings";
 import NoWebGpu from "./NoWebGpu";
+import type { MoveRequest } from "./useSlotMoves";
 import WorldMenu from "./WorldMenu";
 
 const MOVE_INTERVAL_MS = 50; // 20 Hz
 const LOADED_AROUND = 24; // metres around the player before play starts
 const STREAM_EVERY_FRAMES = 4;
 const AIM_EVERY_FRAMES = 2;
+
+function codeOf(reply: Reply): AnswerCode {
+  return reply.type === "WorldList" ? "protocol.malformed" : reply.code;
+}
 
 // numbers for the review comment (development builds only)
 export interface WorldStats {
@@ -202,6 +222,14 @@ interface WorldDebug {
     first?: "x" | "z",
   ) => Promise<unknown>;
   take: (entityId: number) => Promise<unknown>;
+  // Task 6: the open container's view, container requests (open through
+  // openContainer, so the window shows), dropping a slot, and planting
+  container: () => unknown;
+  openContainer: (entityId: number) => void;
+  containerOp: (op: ContainerOp) => Promise<unknown>;
+  drop: (slot: number, count?: number) => Promise<unknown>;
+  plantTarget: () => unknown;
+  plant: (x: number, z: number) => Promise<unknown>;
 }
 
 interface WorldViewProps {
@@ -214,6 +242,7 @@ interface WorldViewProps {
   entities: EntityState; // fed by the session since Welcome
   unlocks: UnlockState; // fed by the session since Welcome
   gathering: GatherState; // fed by the session since Welcome
+  container: ContainerState; // fed by the session since Welcome
   isPlatformAdmin: boolean;
   settings: UserSettings;
   device: DeviceSettings;
@@ -241,6 +270,7 @@ export default function WorldView({
   entities,
   unlocks,
   gathering,
+  container,
   isPlatformAdmin,
   settings,
   device,
@@ -282,12 +312,33 @@ export default function WorldView({
     return () => observer.disconnect();
   }, []);
 
+  // the container window shows while the server's view of one is open
+  useSyncExternalStore(
+    useCallback((listener) => container.subscribe(listener), [container]),
+    () => container.version,
+  );
+  const containerId = container.view?.entityId ?? null;
+  const containerOpen = containerId !== null;
+  // someone's private container the player asked to remove (#32)
+  const [confirmRemove, setConfirmRemove] = useState<{
+    entityId: number;
+    owner: string;
+  } | null>(null);
+
+  // closes the container without taking the mouse
+  const leaveContainer = useCallback(() => {
+    if (container.close()) {
+      void connection.request({ type: "Container", op: "close" });
+    }
+  }, [connection, container]);
+
   const openMap = useCallback(() => {
     if (document.pointerLockElement) document.exitPointerLock();
+    leaveContainer();
     setInventoryOpen(false);
     setBuildMenuOpen(false);
     setMapOpen(true);
-  }, []);
+  }, [leaveContainer]);
 
   // whether a workbench of the team is within reach, from the predicted
   // pose; set while the renderer runs
@@ -296,18 +347,89 @@ export default function WorldView({
 
   const openInventory = useCallback(() => {
     if (document.pointerLockElement) document.exitPointerLock();
+    leaveContainer();
     setMapOpen(false);
     setBuildMenuOpen(false);
     setAtWorkbench(workbenchCheck.current?.() ?? false);
     setInventoryOpen(true);
-  }, []);
+  }, [leaveContainer]);
 
   const openBuildMenu = useCallback(() => {
     if (document.pointerLockElement) document.exitPointerLock();
+    leaveContainer();
     setMapOpen(false);
     setInventoryOpen(false);
     setBuildMenuOpen(true);
-  }, []);
+  }, [leaveContainer]);
+
+  // Container requests (Task 6); the server sends the next view
+  const containerRequest = useCallback(
+    async (op: ContainerOp): Promise<AnswerCode> =>
+      codeOf(await connection.request({ type: "Container", ...op })),
+    [connection],
+  );
+  const openContainer = useCallback(
+    (entityId: number) => {
+      container.expect(entityId);
+      void containerRequest({ op: "open", entityId }).then((code) => {
+        if (code === "ok") return;
+        container.refused(entityId);
+        gathering.refuse(code, performance.now());
+      });
+    },
+    [container, containerRequest, gathering],
+  );
+  // E on a pile or crate takes what fits; the window shows what stays, or
+  // what a platform admin may only look at
+  const takeAll = useCallback(
+    async (entityId: number): Promise<void> => {
+      const reply = await connection.request({
+        type: "Container",
+        op: "takeAll",
+        entityId,
+      });
+      const code = codeOf(reply);
+      const left = reply.type === "Result" ? reply.data?.left : undefined;
+      const some = typeof left === "number" && left > 0;
+      if (some || code === "inventory.full" || code === "container.readOnly") {
+        openContainer(entityId);
+      } else if (code !== "ok") gathering.refuse(code, performance.now());
+    },
+    [connection, gathering, openContainer],
+  );
+  // X, or its confirmation for someone's private container (#32)
+  const removeEntity = useCallback(
+    async (entityId: number, metre?: number, destroy = false) => {
+      const reply = await connection.request({
+        type: "Build",
+        op: "remove",
+        entityId,
+        ...(metre === undefined ? {} : { metre }),
+        ...(destroy ? { destroy } : {}),
+      });
+      const code = codeOf(reply);
+      if (code === "container.confirm" && reply.type === "Result") {
+        if (document.pointerLockElement) document.exitPointerLock();
+        const owner = reply.data?.owner;
+        setConfirmRemove({
+          entityId,
+          owner: typeof owner === "string" ? owner : "",
+        });
+      } else if (code !== "ok") gathering.refuse(code, performance.now());
+    },
+    [connection, gathering],
+  );
+
+  // with a sapling in hand the right button plants it (#41)
+  const planting = useMemo(
+    () =>
+      new Planting(
+        async (op) =>
+          codeOf(await connection.request({ type: "Build", ...op })),
+        (code) => gathering.refuse(code, performance.now()),
+      ),
+    [connection, gathering],
+  );
 
   // the build mode (Task 4): the server answers a place request
   const build = useMemo(
@@ -335,42 +457,22 @@ export default function WorldView({
           if (bench.teamId === welcome.teamId) openInventory();
         },
         {
-          // E on a dismantle crate, X on a building (Task 4), or on a metre
-          // of a belt (Task 5)
-          take: (crate) => {
-            void connection
-              .request({
-                type: "Container",
-                op: "takeAll",
-                entityId: crate.entityId,
-              })
-              .then((reply) => {
-                const code =
-                  reply.type === "WorldList"
-                    ? "protocol.malformed"
-                    : reply.code;
-                if (code !== "ok") gathering.refuse(code, performance.now());
-              });
-          },
-          remove: (entity, metre) => {
-            void connection
-              .request({
-                type: "Build",
-                op: "remove",
-                entityId: entity.entityId,
-                ...(metre === undefined ? {} : { metre }),
-              })
-              .then((reply) => {
-                const code =
-                  reply.type === "WorldList"
-                    ? "protocol.malformed"
-                    : reply.code;
-                if (code !== "ok") gathering.refuse(code, performance.now());
-              });
-          },
+          // E on a chest (Task 6), and on a pile or a dismantle crate, X on
+          // a building (Task 4), or on a metre of a belt (Task 5)
+          open: (chest) => openContainer(chest.entityId),
+          take: ({ entityId }) => void takeAll(entityId),
+          remove: ({ entityId }, metre) => void removeEntity(entityId, metre),
         },
       ),
-    [connection, gathering, welcome, openInventory],
+    [
+      connection,
+      gathering,
+      welcome,
+      openInventory,
+      openContainer,
+      takeAll,
+      removeEntity,
+    ],
   );
 
   const craftItems = useCallback(
@@ -396,6 +498,28 @@ export default function WorldView({
     setBuildMenuOpen(false);
     controlsRef.current?.capture();
   }, []);
+  const closeContainer = useCallback(() => {
+    leaveContainer();
+    controlsRef.current?.capture();
+  }, [leaveContainer]);
+  const closeConfirm = useCallback(() => {
+    setConfirmRemove(null);
+    controlsRef.current?.capture();
+  }, []);
+
+  // an opened container frees the mouse and closes the other windows; when
+  // the server closes it (empty, removed), the game goes on
+  useEffect(() => {
+    if (!containerOpen) return;
+    if (document.pointerLockElement) document.exitPointerLock();
+    setMapOpen(false);
+    setInventoryOpen(false);
+    setBuildMenuOpen(false);
+  }, [containerOpen]);
+  useEffect(
+    () => container.onEnded(() => controlsRef.current?.capture()),
+    [container],
+  );
   const chooseBuilding = useCallback(
     (kind: BuildingId | null) => {
       build.select(kind);
@@ -404,23 +528,27 @@ export default function WorldView({
     [build, closeBuildMenu],
   );
 
-  // capturing the mouse again closes the inventory window and the build
-  // menu
+  // capturing the mouse again closes the inventory and container windows
+  // and the build menu
   useEffect(() => {
     if (locked) {
       setInventoryOpen(false);
       setBuildMenuOpen(false);
+      leaveContainer();
     }
-  }, [locked]);
+  }, [locked, leaveContainer]);
 
   // the map key (M by default) opens and closes the map, the inventory key
-  // (Tab) the inventory window, Esc closes either; not while typing or
-  // while the settings are open
+  // (Tab) the inventory window, Esc closes either; the inventory key, the
+  // interact key (E) and Esc close a container; not while typing or while
+  // the settings are open
   const mapKey = settings.keys.map;
   const inventoryKey = settings.keys.inventory;
   const buildKey = settings.keys.buildMenu;
+  const interactKey = settings.keys.interact;
+  const asking = confirmRemove !== null;
   useEffect(() => {
-    if (paused) return;
+    if (paused || asking) return;
     const keyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest("input, textarea, [contenteditable]")) return;
@@ -431,8 +559,15 @@ export default function WorldView({
         // Tab would move the focus
         event.preventDefault();
         if (event.repeat) return;
-        if (inventoryOpen) closeInventory();
+        if (containerOpen) closeContainer();
+        else if (inventoryOpen) closeInventory();
         else openInventory();
+      } else if (
+        containerOpen &&
+        !event.repeat &&
+        (sameKey(event.code, interactKey) || event.code === "Escape")
+      ) {
+        closeContainer();
       } else if (sameKey(event.code, buildKey) && !event.repeat) {
         if (buildMenuOpen) closeBuildMenu();
         else openBuildMenu();
@@ -451,16 +586,20 @@ export default function WorldView({
     mapOpen,
     inventoryOpen,
     buildMenuOpen,
+    containerOpen,
     openMap,
     openInventory,
     openBuildMenu,
     closeMap,
     closeInventory,
     closeBuildMenu,
+    closeContainer,
     mapKey,
     inventoryKey,
     buildKey,
+    interactKey,
     paused,
+    asking,
   ]);
 
   // Inventory requests (Stage 3 Task 1); the server sends the next view
@@ -626,6 +765,19 @@ export default function WorldView({
           slot: inventory.selected,
         });
       };
+      const saplingInHand = () =>
+        inventory.stackAt(inventory.selected)?.item === "sapling";
+      // G drops the whole stack in hand (#140)
+      const dropSelected = () => {
+        const slot = inventory.selected;
+        if (inventory.stackAt(slot) === null) return;
+        void connection
+          .request({ type: "Inventory", op: "drop", slot })
+          .then((reply) => {
+            const code = codeOf(reply);
+            if (code !== "ok") gathering.refuse(code, performance.now());
+          });
+      };
       const controls = new FirstPersonControls(
         canvas,
         setLocked,
@@ -648,7 +800,11 @@ export default function WorldView({
               ),
             );
           } else if (action === "rotate") build.rotate();
-          else if (action === "cancel") build.cancel();
+          else if (action === "drop") dropSelected();
+          else if (action === "cancel" && build.kind !== null) build.cancel();
+          else if (action === "cancel") {
+            if (saplingInHand()) planting.plant();
+          }
           // in the build mode the left button places instead of gathering
           else if (action === "press" && build.kind !== null) build.place();
           else if (action === "press") interaction.press();
@@ -867,6 +1023,19 @@ export default function WorldView({
               op: "takeAll",
               entityId,
             }),
+          container: () => container.view,
+          openContainer,
+          containerOp: (op) => connection.request({ type: "Container", ...op }),
+          drop: (slot, count) =>
+            connection.request({
+              type: "Inventory",
+              op: "drop",
+              slot,
+              ...(count === undefined ? {} : { count }),
+            }),
+          plantTarget: () => planting.target,
+          plant: (x, z) =>
+            connection.request({ type: "Build", op: "plant", x, z }),
         };
         void pool.ready.then((selfTest) => (stats.selfTest = selfTest));
       }
@@ -919,6 +1088,18 @@ export default function WorldView({
               chunks.loadedRegions(),
               entities.set,
             ),
+          );
+          const { state } = movement;
+          planting.update(
+            build.kind === null && saplingInHand()
+              ? {
+                  eye: [camera.x, camera.y, camera.z],
+                  dir: forward(controls.yaw, controls.pitch),
+                  body: eyeOf(state.x, state.y, state.z, state.crouched),
+                  world: terrain,
+                  entities: entities.set,
+                }
+              : null,
           );
           // the ghost, against the bodies of every player in sight
           if (build.kind === null) build.update(null);
@@ -1023,6 +1204,7 @@ export default function WorldView({
         interaction.removeCancel();
         interaction.update(null);
         build.update(null);
+        planting.update(null);
         entities.set.detach(movement.physics);
         controlsRef.current = null;
         controls.dispose();
@@ -1053,6 +1235,9 @@ export default function WorldView({
     gathering,
     interaction,
     build,
+    planting,
+    container,
+    openContainer,
     isPlatformAdmin,
     entryDevice,
   ]);
@@ -1063,6 +1248,11 @@ export default function WorldView({
       keyName(code),
     ]),
   );
+
+  // a window over the world, which hides the HUD and the world menu
+  const windowOpen = mapOpen || inventoryOpen || buildMenuOpen || containerOpen;
+  const openEntity =
+    containerId === null ? undefined : entities.set.get(containerId);
 
   return (
     <Box sx={{ position: "absolute", inset: 0, overflow: "hidden" }}>
@@ -1098,49 +1288,41 @@ export default function WorldView({
           <Typography>{t("world.loadingTerrain")}</Typography>
         </Paper>
       )}
-      {!loading &&
-        !gpuError &&
-        !mapOpen &&
-        !inventoryOpen &&
-        !buildMenuOpen && (
-          <Hud
-            inventory={inventory}
-            gathering={gathering}
-            interaction={interaction}
-            unlocks={unlocks}
-            build={build}
-            teamId={welcome.teamId}
-            interactKey={keyName(settings.keys.interact)}
-            rotateKey={keyName(settings.keys.rotate)}
-            removeKey={keyName(settings.keys.remove)}
-          />
-        )}
-      {!locked &&
-        !loading &&
-        !gpuError &&
-        !mapOpen &&
-        !inventoryOpen &&
-        !buildMenuOpen && (
-          <Paper
-            sx={{
-              position: "absolute",
-              left: "50%",
-              // above the hotbar
-              bottom: 92,
-              transform: "translateX(-50%)",
-              px: 2,
-              py: 1,
-              pointerEvents: "none",
-            }}
-          >
-            <Typography>
-              {t(
-                isPlatformAdmin ? "world.clickToPlayFly" : "world.clickToPlay",
-                keys,
-              )}
-            </Typography>
-          </Paper>
-        )}
+      {!loading && !gpuError && !windowOpen && (
+        <Hud
+          inventory={inventory}
+          gathering={gathering}
+          interaction={interaction}
+          unlocks={unlocks}
+          build={build}
+          planting={planting}
+          teamId={welcome.teamId}
+          interactKey={keyName(settings.keys.interact)}
+          rotateKey={keyName(settings.keys.rotate)}
+          removeKey={keyName(settings.keys.remove)}
+        />
+      )}
+      {!locked && !loading && !gpuError && !windowOpen && (
+        <Paper
+          sx={{
+            position: "absolute",
+            left: "50%",
+            // above the hotbar
+            bottom: 92,
+            transform: "translateX(-50%)",
+            px: 2,
+            py: 1,
+            pointerEvents: "none",
+          }}
+        >
+          <Typography>
+            {t(
+              isPlatformAdmin ? "world.clickToPlayFly" : "world.clickToPlay",
+              keys,
+            )}
+          </Typography>
+        </Paper>
+      )}
       {/* mounted throughout, so its dialogs survive capturing the mouse;
           shown while the mouse is free (#195), when it reads the caller's
           role again (#201) */}
@@ -1156,10 +1338,7 @@ export default function WorldView({
             settings.minimap && settings.minimapCorner === "top-right"
               ? MINIMAP_PIXELS + 24
               : 12,
-          display:
-            locked || mapOpen || inventoryOpen || buildMenuOpen
-              ? "none"
-              : "block",
+          display: locked || windowOpen ? "none" : "block",
         }}
       >
         <WorldMenu
@@ -1188,6 +1367,31 @@ export default function WorldView({
           unlocks={unlocks}
           atWorkbench={atWorkbench}
           onCraft={craftItems}
+        />
+      )}
+      {openEntity !== undefined && !gpuError && (
+        <ContainerWindow
+          key={openEntity.entityId}
+          container={container}
+          inventory={inventory}
+          kind={openEntity.kind}
+          ownTeam={openEntity.teamId === welcome.teamId}
+          closeKey={keyName(inventoryKey)}
+          onContainer={containerRequest}
+          onInventory={moveItems}
+          onClose={closeContainer}
+        />
+      )}
+      {confirmRemove !== null && (
+        <ConfirmDialog
+          open
+          text={t("world.container.confirmRemove", {
+            owner: confirmRemove.owner,
+          })}
+          onConfirm={() =>
+            void removeEntity(confirmRemove.entityId, undefined, true)
+          }
+          onClose={closeConfirm}
         />
       )}
       {buildMenuOpen && !gpuError && (

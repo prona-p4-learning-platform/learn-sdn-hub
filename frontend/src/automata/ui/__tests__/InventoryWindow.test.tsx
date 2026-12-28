@@ -5,7 +5,8 @@ import { codeText, t } from "../../i18n/t";
 import type { AnswerCode } from "../../net/GameConnection";
 import { InventoryState } from "../../world/inventory";
 import { UnlockState } from "../../world/unlocks";
-import InventoryWindow, { type MoveRequest } from "../InventoryWindow";
+import InventoryWindow from "../InventoryWindow";
+import type { MoveRequest } from "../useSlotMoves";
 
 // the inventory window (Stage 3 Task 1): 40 slots and the suit slot;
 // dragging (or clicking one slot, then another) asks the server to move a
@@ -104,6 +105,26 @@ describe("InventoryWindow", () => {
     fireEvent.click(slot(7));
     fireEvent.click(slot(8));
     expect(move).not.toHaveBeenCalled();
+  });
+
+  it("drops a stack dragged out of the window, with Shift half of it (#140)", () => {
+    const { move, onClose, slot } = renderWindow();
+    const outside = screen.getByTestId("outside");
+    fireEvent.dragStart(slot(0), { dataTransfer: dataTransfer() });
+    fireEvent.drop(outside, { dataTransfer: dataTransfer() });
+    fireEvent.dragStart(slot(0), { dataTransfer: dataTransfer() });
+    fireEvent.drop(outside, { dataTransfer: dataTransfer(), shiftKey: true });
+    fireEvent.click(slot(1));
+    fireEvent.click(outside);
+    expect(move.mock.calls).toEqual([
+      [{ op: "drop", slot: 0 }],
+      [{ op: "drop", slot: 0, count: 20 }],
+      [{ op: "drop", slot: 1 }],
+    ]);
+    // with nothing picked, a click outside closes the window
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(outside);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("says why the server refused a move", async () => {

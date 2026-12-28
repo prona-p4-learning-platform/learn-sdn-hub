@@ -237,7 +237,7 @@ describe("Interaction", () => {
         () => Promise.resolve("ok"),
         () => {},
         () => {},
-        { take: () => {}, remove },
+        { open: () => {}, take: () => {}, remove },
       );
       return { interaction, remove };
     }
@@ -279,6 +279,52 @@ describe("Interaction", () => {
     });
   });
 
+  it("opens chests, takes from piles and fells planted trees (Task 6)", () => {
+    const open = vi.fn();
+    const take = vi.fn();
+    const send = vi.fn(() => Promise.resolve("ok" as const));
+    const interaction = new Interaction(
+      send,
+      () => {},
+      () => {},
+      { open, take, remove: () => {} },
+    );
+    const aim = (
+      kind: Entity["kind"],
+      config: Entity["config"] = {},
+    ): AimTarget & { kind: "entity" } => ({
+      kind: "entity",
+      entity: {
+        entityId: 7,
+        kind,
+        cell: { x: 0, y: 0, z: 0 },
+        rotation: 0,
+        height: 1,
+        teamId: 1,
+        config,
+      },
+      distance: 2,
+    });
+    const chest = aim("woodenChest");
+    interaction.update(chest);
+    interaction.interact();
+    expect(open).toHaveBeenCalledWith(chest.entity);
+    const pile = aim("groundPile", { rise: 0, items: ["wood"] });
+    interaction.update(pile);
+    interaction.interact();
+    expect(take).toHaveBeenCalledWith(pile.entity);
+    expect(open).toHaveBeenCalledTimes(1);
+
+    // a sapling is no target for the button until it has grown under it
+    interaction.press();
+    interaction.update(aim("plantedTree", { biome: 0, rise: 0 }));
+    expect(send).not.toHaveBeenCalled();
+    const { version } = interaction;
+    interaction.update(aim("plantedTree", { biome: 0, rise: 0, grown: true }));
+    expect(interaction.version).toBe(version + 1);
+    expect(send.mock.calls).toEqual([[{ op: "start", target: "planted:7" }]]);
+  });
+
   it("takes from a crate with E and removes the building under the crosshair (Task 4)", () => {
     const take = vi.fn();
     const remove = vi.fn();
@@ -286,7 +332,7 @@ describe("Interaction", () => {
       () => Promise.resolve("ok"),
       () => {},
       () => {},
-      { take, remove },
+      { open: () => {}, take, remove },
     );
     const entity = (entityId: number, kind: Entity["kind"]): Entity => ({
       entityId,

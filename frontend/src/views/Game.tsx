@@ -20,6 +20,7 @@ import NoWebGpu from "../automata/ui/NoWebGpu";
 import SettingsDialog from "../automata/ui/SettingsDialog";
 import WorldView from "../automata/ui/WorldView";
 import { useSettings } from "../automata/settings/useSettings";
+import type { ContainerState } from "../automata/world/container";
 import type { EntityState } from "../automata/world/entities";
 import type { GatherState } from "../automata/world/gathering";
 import type { InventoryState } from "../automata/world/inventory";
@@ -54,7 +55,8 @@ function Game(): JSX.Element {
     session.inventory !== null &&
     session.entities !== null &&
     session.unlocks !== null &&
-    session.gathering !== null;
+    session.gathering !== null &&
+    session.container !== null;
 
   return (
     <Box
@@ -75,6 +77,7 @@ function Game(): JSX.Element {
           entities={session.entities as EntityState}
           unlocks={session.unlocks as UnlockState}
           gathering={session.gathering as GatherState}
+          container={session.container as ContainerState}
           isPlatformAdmin={isPlatformAdmin}
           settings={settings.synced}
           device={settings.device}

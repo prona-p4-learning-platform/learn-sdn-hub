@@ -56,7 +56,9 @@ everyone sees only display names.
 | Stop building, give up a belt's start  | right click              |
 | Remove a building                      | X                        |
 | Remove 1 m of a belt, a whole stretch  | tap X, hold X            |
-| Take the items from a dismantle crate  | E                        |
+| Open a chest, empty a pile or crate    | E                        |
+| Drop the stack in hand                 | G                        |
+| Plant the sapling in hand              | right click              |
 | Release the mouse, show the world menu | Esc                      |
 
 These are the default keys; the settings change them (see below). Inside a
@@ -100,8 +102,35 @@ What does not fit into your inventory is left in a dismantle crate where the
 building stood; E on the crate takes as much as fits, and the empty crate
 disappears. Only your team and the world's owner may remove your buildings or
 take from your crates. A world has limits on how many buildings each player,
-each team and the whole world may have; the owner sets them in the world
-settings.
+each team and the whole world may have, ground piles and planted saplings
+included; the owner sets them in the world settings.
+
+## Chests, piles and saplings
+
+**Chests.** E opens a chest, with your inventory beside it. Drag stacks across,
+or click a stack and then a slot; a double-click moves a stack across, and
+holding Shift moves half of it. A new chest is open to your team. Below its
+slots you set who can open it:
+
+- **Team:** everyone in your team.
+- **Private:** only you, not even the team's or the world's owner. They can
+  still remove the chest, which destroys what is in it; the game asks them
+  first.
+- **Public:** everyone in the world, to take and to put in. Engine parts, such
+  as wired frames, do not go into public chests.
+
+If you remove a chest yourself, you get what is in it back.
+
+**Dropping.** G drops the stack in your hand, and dragging a stack out of the
+inventory window drops it too. It lies in a pile at your feet, for everyone to
+take: E takes what fits, and a window shows what is left. What you gather with a
+full inventory also drops into a pile, and gathering stops. Engine parts cannot
+be dropped.
+
+**Saplings.** Felled trees give saplings. Hold one, aim at natural ground within
+5 m and right-click to plant it. It grows into a tree in 10 minutes, even while
+nobody is in the world. X digs a sapling up again; the grown tree is felled with
+an axe, by your team or the world's owner only.
 
 ## Map
 

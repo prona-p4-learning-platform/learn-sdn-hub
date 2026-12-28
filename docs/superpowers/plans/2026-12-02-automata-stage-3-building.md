@@ -150,11 +150,11 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 
 - [x] **Step 1:** Failing core tests: access per setting and role; pile splitting at 40 stacks; crates vanish when empty; engine parts refused for piles and public containers; saplings refused on foundations, grown exactly at 10 minutes.
 - [x] **Step 2:** Failing server tests: two players share through a public chest and a pile; a private chest refuses the team owner and the world owner but lets a platform admin look without taking (#31); removing a private chest destroys its contents (#32); a sapling planted before unloading has grown after reloading 10 minutes later (#20, #41); a gathering step that does not fit drops into a pile at the player's feet and stops gathering (#240); item conservation property test extended to containers and piles.
-- [ ] **Step 3:** Failing frontend tests: the container window moves stacks both ways and shows the access setting only to the owning team; G drops the selected hotbar stack.
-- [ ] **Step 4:** Implement.
-- [ ] **Step 5:** Browser check, two users: a public chest and a pile shared; a private chest refused; plant a sapling first, and fell the grown tree 10 minutes later (growth runs on the server's clock; the client's day offset does not touch it).
-- [ ] **Step 6:** Record the container, pile and sapling details in the decision log.
-- [ ] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): containers, ground piles, crates and saplings`
+- [x] **Step 3:** Failing frontend tests: the container window moves stacks both ways and shows the access setting only to the owning team; G drops the selected hotbar stack.
+- [x] **Step 4:** Implement.
+- [x] **Step 5:** Browser check, two users: a public chest and a pile shared; a private chest refused; plant a sapling first, and fell the grown tree 10 minutes later (growth runs on the server's clock; the client's day offset does not touch it). *(2026-12-28, Task 6 part 2 entry: done, with a platform admin as a third player.)*
+- [x] **Step 6:** Record the container, pile and sapling details in the decision log.
+- [x] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): containers, ground piles, crates and saplings` *(two commits, as for Tasks 4 and 5: core and server, then the browser part)*
 
 ### Task 7: Teams
 

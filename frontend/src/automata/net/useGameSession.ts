@@ -2,14 +2,16 @@
 // and phase for React, the lobby client, and the presence model, the map
 // state (Task 7a), the inventory (Stage 3 Task 1) and the entities around
 // the player (Task 2), the team's unlocks and the gathering progress (Task
-// 3) fed from the first Welcome on (so nothing is missed before the world
-// view mounts, and a remounted view keeps them).
+// 3) and the open container (Task 6) fed from the first Welcome on (so
+// nothing is missed before the world view mounts, and a remounted view
+// keeps them).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReasonCode, Welcome } from "@learn-sdn-hub/automata-core";
 
 import createWebSocket from "../../api/WebSocket";
 import { useAuthStore } from "../../stores/authStore";
+import { ContainerState } from "../world/container";
 import { EntityState } from "../world/entities";
 import { GatherState } from "../world/gathering";
 import { InventoryState } from "../world/inventory";
@@ -40,6 +42,7 @@ export interface GameSession {
   entities: EntityState | null; // the entities around the player, this stay
   unlocks: UnlockState | null; // the team's unlocks, this stay
   gathering: GatherState | null; // holding the button on a target, this stay
+  container: ContainerState | null; // the container open, this stay
   state: ConnectionState;
   phase: Phase;
   worldId: string | null; // the world of the last Welcome, while in it
@@ -81,6 +84,8 @@ export function useGameSession(assignment: string): GameSession {
   const unlocksRef = useRef<UnlockState | null>(null);
   const [gathering, setGathering] = useState<GatherState | null>(null);
   const gatheringRef = useRef<GatherState | null>(null);
+  const [container, setContainer] = useState<ContainerState | null>(null);
+  const containerRef = useRef<ContainerState | null>(null);
   const [notice, setNotice] = useState<AnswerCode | null>(null);
   const [displayNameRequired, setDisplayNameRequired] = useState(false);
   const enterAfterName = useRef<string | null>(null);
@@ -102,6 +107,8 @@ export function useGameSession(assignment: string): GameSession {
           setUnlocks(null);
           gatheringRef.current = null;
           setGathering(null);
+          containerRef.current = null;
+          setContainer(null);
           setWorldId(null);
           setWelcome(null);
         }
@@ -137,6 +144,10 @@ export function useGameSession(assignment: string): GameSession {
           gatheringRef.current?.receive(message, performance.now());
           return;
         }
+        if (message.type === "ContainerView") {
+          containerRef.current?.receive(message);
+          return;
+        }
         presence.receive(message, performance.now());
         if (message.type === "Welcome") {
           // the map starts over with each stay, like the welcome
@@ -157,6 +168,8 @@ export function useGameSession(assignment: string): GameSession {
           setUnlocks(unlocksRef.current);
           gatheringRef.current = new GatherState();
           setGathering(gatheringRef.current);
+          containerRef.current = new ContainerState();
+          setContainer(containerRef.current);
           setWorldId(message.worldId);
           setWelcome(message);
         }
@@ -211,6 +224,7 @@ export function useGameSession(assignment: string): GameSession {
     entities,
     unlocks,
     gathering,
+    container,
     state,
     phase,
     worldId,

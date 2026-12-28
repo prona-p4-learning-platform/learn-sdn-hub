@@ -11,7 +11,9 @@
 // dismantle crate, which takes its items, and the remove key (X), which
 // removes the building under the crosshair; the server decides whether the
 // player may (protection, #24). On a belt (Task 5, #238) a tap removes the
-// metre under the crosshair and holding the key the whole stretch.
+// metre under the crosshair and holding the key the whole stretch. Task 6
+// adds E on chests, which opens them, and on ground piles, which takes
+// their items as from a crate; a planted tree is felled like any other.
 
 import {
   type Deposit,
@@ -26,13 +28,15 @@ import {
   type ReachCylinder,
   UNIT,
   type WorldObject,
+  containerType,
   depositTarget,
   entityBox,
   entityColliders,
-  isCrate,
+  isGrownTree,
   isPickUpKind,
   isRunKind,
   objectTarget,
+  plantedId,
   regionKey,
   regionWithin,
   regionsWithin,
@@ -223,12 +227,16 @@ export function aimAt(
   return building.distance < found.distance ? building : found;
 }
 
-// the id the held button gathers on: trees, formations and deposits
+// the id the held button gathers on: trees, planted ones too, formations
+// and deposits
 export function heldTargetId(aim: AimTarget | null): string | null {
   if (aim === null) return null;
   if (aim.kind === "deposit") return aim.deposit.id;
   if (aim.kind === "object" && !isPickUpKind(aim.object.kind)) {
     return aim.object.id;
+  }
+  if (aim.kind === "entity" && isGrownTree(aim.entity)) {
+    return plantedId(aim.entity.entityId);
   }
   return null;
 }
@@ -257,12 +265,14 @@ export class Interaction {
     private readonly onRefused: (code: AnswerCode) => void,
     // E on a workbench (the caller checks the team)
     private readonly onWorkbench: (entity: Entity) => void,
-    // E on a crate, and the remove key on any building (Task 4)
+    // E on a crate, and the remove key on any building (Task 4); E on a
+    // pile takes too, and on a chest opens it (Task 6)
     private readonly onEntity: {
+      open: (entity: Entity) => void;
       take: (entity: Entity) => void;
       // with a metre, only that metre of a belt (Task 5)
       remove: (entity: Entity, metre?: number) => void;
-    } = { take: () => {}, remove: () => {} },
+    } = { open: () => {}, take: () => {}, remove: () => {} },
   ) {}
 
   get aim(): AimTarget | null {
@@ -271,7 +281,11 @@ export class Interaction {
 
   // the aim of this frame
   update(aim: AimTarget | null): void {
-    const changed = aimId(aim) !== aimId(this.current);
+    // an entity that changed (a sapling grown, a pile's items) is a new one
+    const changed =
+      aimId(aim) !== aimId(this.current) ||
+      (aim?.kind === "entity" ? aim.entity : null) !==
+        (this.current?.kind === "entity" ? this.current.entity : null);
     this.current = aim;
     if (changed) {
       this.version++;
@@ -280,7 +294,8 @@ export class Interaction {
     if (this.holding) this.follow();
   }
 
-  // E: pick up a stone or branch, open a workbench
+  // E: pick up a stone or branch, open a workbench or a chest, take from a
+  // pile or crate
   interact(): void {
     const aim = this.current;
     if (aim === null) return;
@@ -288,8 +303,10 @@ export class Interaction {
       this.request({ op: "pickUp", target: aim.object.id });
     } else if (aim.kind === "entity" && aim.entity.kind === "workbench") {
       this.onWorkbench(aim.entity);
-    } else if (aim.kind === "entity" && isCrate(aim.entity)) {
-      this.onEntity.take(aim.entity);
+    } else if (aim.kind === "entity") {
+      const type = containerType(aim.entity.kind);
+      if (type === "chest") this.onEntity.open(aim.entity);
+      else if (type !== null) this.onEntity.take(aim.entity);
     }
   }
 

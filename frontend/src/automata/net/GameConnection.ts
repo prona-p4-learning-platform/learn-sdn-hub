@@ -16,6 +16,7 @@
 
 import {
   AUTOMATA_PROTOCOL_VERSION,
+  type ContainerView,
   type ControlMessage,
   type EntityAdded,
   type EntityRemoved,
@@ -103,7 +104,8 @@ export type WorldMessage =
   | EntityUpdated
   | Unlocks
   | GatherProgress
-  | ObjectHarvested;
+  | ObjectHarvested
+  | ContainerView;
 
 export type ConnectionState =
   | { status: "connecting" }
@@ -432,6 +434,7 @@ export class GameConnection {
       case "Unlocks":
       case "GatherProgress":
       case "ObjectHarvested":
+      case "ContainerView":
         if (this.phaseValue === "world") this.worldListeners.emit(message);
         return;
       default:

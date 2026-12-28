@@ -1762,7 +1762,39 @@ Stage 3 Task 6 in core and on the server, with #240; the browser part follows.
 - **Crates** stay in the removed building's lowest corner cell, also under an extractor.
 - **Actions**: every container request but closing, and dropping, count towards the 10 a second (#52).
 
-## Where things stand (2026-12-28, Stage 3 Task 5)
+## 2026-12-28 — Stage 3 Task 6, part 2: containers, dropping and planting in the browser
+
+The browser part of Stage 3 Task 6; Task 6 is finished.
+
+### Done
+
+- **Container window** (`ui/ContainerWindow.tsx`, `world/container.ts`): the container's slots beside the inventory's, stacks moving both ways, "Take all", and the access setting for those who may change it. The slots and their moves are shared with the inventory window (`ui/ItemSlot.tsx`, `ui/InventorySlots.tsx`, `ui/useSlotMoves.ts`).
+- **Dropping** (#140): G for the stack in hand, and dragging a stack out of the inventory or container window.
+- **Planting** (`input/planting.ts`, `ui/PlantHint.tsx`): with a sapling in hand, the hint under the crosshair says whether the ground takes it, by the verdict the server runs.
+- **Removing someone's private container** asks first and names its owner (#32).
+- **Models**: a ground pile is a small cube per kind of item it shows, a sapling the tree's placeholder at 15 % of its size.
+- The lab sheet's controls and a part on chests, piles and saplings.
+
+### Checks
+
+- **Gates**: core 57 suites, 1 624 tests; server 23 suites, 520 tests, and 48 integration tests; frontend 314 Automata tests and the build; backend 13 suites, 124 tests; lint and type-check in all four (7 lint warnings in frontend files this task does not touch).
+- **Browser check** (headless Chromium, software WebGPU; the world's owner, a second player and a platform admin, each in their own team): the admin dropped five stacks with G into one pile, its engine parts were refused, and the owner took the pile with E. The owner filled a chest by dragging, half a stack with Shift, and made it public; the second player opened it, took a stack with a double-click and put half back, and the owner's window showed each change. Made private, it closed in the second player's window and refused them; the admin could look, with the owner's name, and take nothing. The second player's own private chest refused the world owner, whose X asked first, kept the chest on Cancel, and on Confirm gave back its 8 wood and destroyed its contents. Mining a rock with room for two stones left the third in a pile and stopped (#240); E on that pile with a full inventory opened its window.
+- **Saplings**, in the same check: one was planted with the right button, and the second player could walk through it but not dig it up. It grew while nobody was in the world. Its trunk then blocked the second player, X answered that it has to be felled, and the axe gave the owner 6 wood, 2 saplings and 1 resin after 6 s. A second one, watched by both players, became a tree 10 minutes after planting, with the hint under the crosshair changing along.
+- No console errors in any of the three browsers.
+- **Changed after the browser check**, with a test: a chest that refuses late no longer closes another one opened meanwhile.
+- **Not checked**: frame rates with many piles (Task 11), and a platform admin in a team's chest or a crate, which server tests cover.
+
+### Proposed, awaiting confirmation
+
+- **E on a pile or crate** takes everything that fits at once; the window opens only when something stays.
+- **Closing**: the inventory key, E, Esc or a click outside closes the window. It also closes when the container is emptied away, removed or no longer the player's to open, and the game goes on.
+- **Moving**: a double-click moves a stack to the other side, wherever it fits. Stacks do not move from slot to slot inside a container, nor from it straight onto the ground.
+- **Dropping by clicking**: with a stack picked, a click outside the window drops it, as dragging does; Shift drops half.
+- **G drops the whole stack** in hand, also in the build mode.
+- **The right mouse button plants** a sapling in hand; in the build mode it still stops building.
+- **Hints**: a chest shows whether it is private or public to those who may try it; to other teams a private or team chest is just "Another team's".
+
+## Where things stand (2026-12-28, Stage 3 Task 6)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.
 
@@ -1788,7 +1820,8 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 3: gathering, harvested state, crafting and unlocks (2026-12-18 entry): reach, gathering, crafting and unlock rules in core, `Gather`, `Craft`, `Unlocks`, `GatherProgress` and `ObjectHarvested` on the wire, held progress and partly mined formations on the server, the crosshair, aiming, progress bar and crafting list in the browser; browser check passed with two users. Its proposals are confirmed (2026-12-28), but for gathering with a full inventory (#240, built in Task 6).
    - Task 4: placement, costs, protection and limits in core and on the server, and the build mode, ghost and build menu in the browser (2026-12-18 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-18); the build keys are asked again at the end of the stage.
    - Task 5: supports, runs and drags in core and on the server, and dragging, heights and cutting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals wait in those entries for confirmation.
-   Next: Task 6 (containers, ground piles, crates and saplings).
+   - Task 6: chests with access settings, ground piles, crates and saplings in core and on the server, with #240, and the container window, dropping and planting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals wait in those entries for confirmation, above all piles and saplings being entities.
+   Next: Task 7 (teams).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
 6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
 

@@ -3,22 +3,29 @@
 // rules for the item in hand and the team's tier, or why it would do
 // nothing (the server decides again). Buildings (Task 4) show their name
 // and, for the own team's, the remove key, which takes a metre of a belt or
-// the whole stretch when held (Task 5); a dismantle crate shows E.
+// the whole stretch when held (Task 5); a dismantle crate shows E. A chest
+// says whether it is private or public, a ground pile what lies in it, and
+// a planted sapling becomes a tree to fell (Task 6).
 
 import { useSyncExternalStore } from "react";
 import { Typography } from "@mui/material";
 import {
   DEPOSIT_ITEMS,
   DEPOSIT_KINDS,
+  type Entity,
   type ItemId,
   ObjectKind,
+  containerAccess,
+  containerType,
   gatherPlan,
-  isCrate,
+  isGrownTree,
+  isPlanted,
   isRunKind,
 } from "@learn-sdn-hub/automata-core";
 
 import { buildingName, codeText, itemName, t } from "../i18n/t";
 import type { AimTarget, Interaction } from "../input/interaction";
+import { pileItems } from "../world/container";
 import type { InventoryState } from "../world/inventory";
 import type { UnlockState } from "../world/unlocks";
 import { useInventory } from "./useInventory";
@@ -34,6 +41,19 @@ const FLUID_NAMES = {
   naturalGas: "world.aim.naturalGas",
   geothermalVent: "world.aim.geothermalVent",
 } as const;
+
+const OPEN_TEXT = {
+  team: "world.aim.open",
+  private: "world.aim.openPrivate",
+  public: "world.aim.openPublic",
+} as const;
+
+function entityName(entity: Entity): string {
+  if (isGrownTree(entity)) return t("world.aim.tree");
+  const name = buildingName(entity.kind);
+  const items = pileItems(entity.config).map(itemName).join(", ");
+  return items === "" ? name : t("world.aim.holding", { name, items });
+}
 
 // the hint for an aim, with the item in hand at the team's tier
 function hintFor(
@@ -89,20 +109,36 @@ function hintFor(
     }
     case "entity": {
       const entity = aim.entity;
-      const name = buildingName(entity.kind);
-      if (entity.teamId !== teamId) {
+      const name = entityName(entity);
+      const container = containerType(entity.kind);
+      const access = containerAccess(entity);
+      const own = entity.teamId === teamId;
+      if (!own && access !== "public") {
         return { name, action: t("world.aim.otherTeam") };
       }
-      if (isCrate(entity)) {
+      if (container === "pile" || container === "crate") {
         return { name, action: t("world.aim.take", { key: interactKey }) };
       }
-      const actions = [
-        t(isRunKind(entity.kind) ? "world.aim.cut" : "world.aim.remove", {
-          key: removeKey,
-        }),
-      ];
+      if (isGrownTree(entity)) {
+        return {
+          name,
+          action: action(gatherPlan({ kind: "planted", entity }, held, tier)),
+        };
+      }
+      const actions: string[] = [];
       if (entity.kind === "workbench") {
-        actions.unshift(t("world.aim.craft", { key: interactKey }));
+        actions.push(t("world.aim.craft", { key: interactKey }));
+      }
+      if (container === "chest") {
+        actions.push(t(OPEN_TEXT[access], { key: interactKey }));
+      }
+      if (own) {
+        const remove = isRunKind(entity.kind)
+          ? "world.aim.cut"
+          : isPlanted(entity)
+            ? "world.aim.digUp"
+            : "world.aim.remove";
+        actions.push(t(remove, { key: removeKey }));
       }
       return { name, action: actions.join(" · ") };
     }

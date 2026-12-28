@@ -4,9 +4,11 @@
 // rotation shows (building pieces have no front). Belts (Task 5) are dark,
 // with an arrow per metre in the direction of flow; each length, rise and
 // cut has its own model. Every port has a collar (#218) until the shared
-// models (Task 11), so one sees where belts go in and out. Vertices are laid
-// out as placeholders.ts does, so the entity layer draws them with the
-// objects' shader.
+// models (Task 11), so one sees where belts go in and out. A ground pile
+// (Task 6) is a cube per kind of item it shows, in the item's colour, and a
+// planted sapling the generated trees' model, small until it has grown.
+// Vertices are laid out as placeholders.ts does, so the entity layer draws
+// them with the objects' shader.
 
 import {
   BUILDING_IDS,
@@ -14,18 +16,26 @@ import {
   type BuildingId,
   type Entity,
   type EntityConfig,
+  type ItemId,
+  LEAF_COLOURS,
   type ModelBox,
   type PortSpec,
   entityBoxes,
   entityOrigin,
   faceNormal,
+  isGrownTree,
+  isPile,
+  isPlanted,
   isRunKind,
   portAnchor,
+  riseOf,
   runBoxes,
   runShape,
+  treeBiome,
 } from "@learn-sdn-hub/automata-core";
 
-import { Builder, type Vec3 } from "./placeholders";
+import { pileItems } from "../world/container";
+import { Builder, type Vec3, placeholders } from "./placeholders";
 
 const GROUPS: { from: BuildingId; colour: Vec3 }[] = [
   { from: "furnace", colour: [0.85, 0.5, 0.2] }, // production machines
@@ -46,6 +56,41 @@ const PORT_IN: Vec3 = [0.15, 0.4, 0.95];
 const PORT_OUT: Vec3 = [1, 0.5, 0.05];
 const PORT_BOTH: Vec3 = [0.2, 0.75, 0.3];
 const PORT_FUEL: Vec3 = [0.9, 0.15, 0.1];
+// the cubes of a pile: their size, metres, where they lie in its cell, and
+// their colours until the items have icons (#174); parts look like metal
+const CUBE = 0.26;
+const PILE_SPOTS: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0.26, 0.1],
+  [-0.24, 0.17],
+  [0.06, -0.26],
+  [-0.22, -0.2],
+  [0.05, 0.27],
+];
+const ITEM_COLOURS: Partial<Record<ItemId, Vec3>> = {
+  wood: [0.5, 0.35, 0.2],
+  resin: [0.9, 0.6, 0.15],
+  sapling: [0.3, 0.65, 0.25],
+  stone: [0.55, 0.55, 0.53],
+  copperOre: [0.75, 0.42, 0.25],
+  coal: [0.12, 0.12, 0.13],
+  charcoal: [0.2, 0.18, 0.17],
+  salve: [0.85, 0.3, 0.4],
+  copperIngot: [0.85, 0.5, 0.3],
+  copperWire: [0.85, 0.5, 0.3],
+  copperSheet: [0.85, 0.5, 0.3],
+  stoneBrick: [0.65, 0.4, 0.33],
+  woodenBeam: [0.62, 0.45, 0.26],
+  ironOre: [0.55, 0.33, 0.28],
+  limestone: [0.82, 0.8, 0.7],
+  sulfur: [0.9, 0.85, 0.2],
+  sand: [0.88, 0.78, 0.52],
+  ice: [0.7, 0.88, 0.95],
+  rimeglass: [0.6, 0.8, 0.9],
+};
+const OTHER_ITEM: Vec3 = [0.6, 0.63, 0.68];
+// a sapling beside its tree, which is 7 m high
+const SAPLING_SCALE = 0.15;
 // a support's foot reaches this far down, so stacked ones show no gap
 // above the head of the one below, and none on sloping ground
 const FOOT = 0.5;
@@ -169,7 +214,14 @@ export function entityModel(
   height: number,
   config: EntityConfig = {},
 ): Float32Array {
+  if (isPlanted({ kind })) return placeholders().tree;
   const builder = new Builder();
+  if (isPile({ kind })) {
+    const half = CUBE / 2;
+    return builder
+      .box([-half, 0, -half], [half, CUBE, half], [1, 1, 1], 1)
+      .build();
+  }
   const colour = entityColour(kind);
   for (const { min, max } of modelBoxes(kind, height, config)) {
     builder.box([min[0], min[1], min[2]], [max[0], max[1], max[2]], colour);
@@ -219,9 +271,50 @@ export interface ModelInstances {
   data: number[];
 }
 
+// one drawing of an entity's model: where its origin is from the entity's,
+// its yaw, the colour of its tinted parts and its scale
+interface Part {
+  offset: readonly [number, number, number];
+  yaw: number;
+  colour: Vec3;
+  scale: number;
+}
+
+function partsOf(entity: Entity): Part[] {
+  const { entityId, config } = entity;
+  const rise = riseOf(config) / 256;
+  if (isPile(entity)) {
+    const colours = pileItems(config).map(
+      (item) => ITEM_COLOURS[item] ?? OTHER_ITEM,
+    );
+    return (colours.length > 0 ? colours : [OTHER_ITEM])
+      .slice(0, PILE_SPOTS.length)
+      .map((colour, i) => ({
+        offset: [PILE_SPOTS[i][0], rise, PILE_SPOTS[i][1]],
+        yaw: i * 1.1,
+        colour,
+        scale: 1,
+      }));
+  }
+  if (isPlanted(entity)) {
+    const [r, g, b] = LEAF_COLOURS[treeBiome(config)];
+    return [
+      {
+        offset: [0, rise, 0],
+        yaw: (entityId * 2.4) % (2 * Math.PI), // no two alike in a row
+        colour: [r / 255, g / 255, b / 255],
+        scale: isGrownTree(entity) ? 1 : SAPLING_SCALE,
+      },
+    ];
+  }
+  const yaw = (entity.rotation * Math.PI) / 2;
+  return [{ offset: [0, 0, 0], yaw, colour: [1, 1, 1], scale: 1 }];
+}
+
 // the instances to draw, per model: the model's origin relative to the
 // anchor (metres), its yaw (a rotation turns clockwise seen from above,
-// as the shader's compass yaw does), white (no tint), scale 1, upright
+// as the shader's compass yaw does), its tint (white for buildings), its
+// scale, upright; one per entity, for a pile one per kind of item
 export function entityInstances(
   entities: Iterable<Entity>,
   anchorX: number,
@@ -237,20 +330,20 @@ export function entityInstances(
       out.set(key, model);
     }
     const [x, y, z] = entityOrigin(entity);
-    model.data.push(
-      x - anchorX,
-      y,
-      z - anchorZ,
-      (entity.rotation * Math.PI) / 2,
-      1,
-      1,
-      1,
-      1,
-      0,
-      0,
-      0,
-      0,
-    );
+    for (const { offset, yaw, colour, scale } of partsOf(entity)) {
+      model.data.push(
+        x + offset[0] - anchorX,
+        y + offset[1],
+        z + offset[2] - anchorZ,
+        yaw,
+        ...colour,
+        scale,
+        0,
+        0,
+        0,
+        0,
+      );
+    }
   }
   return out;
 }

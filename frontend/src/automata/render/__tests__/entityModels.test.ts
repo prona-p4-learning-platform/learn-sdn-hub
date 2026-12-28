@@ -75,6 +75,37 @@ describe("entity instances", () => {
     expect(furnace.slice(4)).toEqual([1, 1, 1, 1, 0, 0, 0, 0]);
   });
 
+  it("draws a cube per kind of item in a pile, on the ground (Task 6)", () => {
+    const pile = (items: string[]): Entity => ({
+      ...entity(1, "groundPile", 0, 0, 1),
+      config: { rise: 128, items },
+    });
+    const data = (items: string[]) =>
+      entityInstances([pile(items)], 0, 0).get("groundPile")?.data ?? [];
+    const cubes = data(["wood", "coal", "stoneAxe"]);
+    expect(cubes).toHaveLength(3 * ENTITY_INSTANCE_FLOATS);
+    const colours = new Set<string>();
+    for (let i = 0; i < cubes.length; i += ENTITY_INSTANCE_FLOATS) {
+      const [x, y, z] = cubes.slice(i, i + 3);
+      expect(y).toBe(4.5); // half a metre above the cell's bottom
+      expect(Math.max(Math.abs(x - 0.5), Math.abs(z + 9.5))).toBeLessThan(0.4);
+      colours.add(cubes.slice(i + 4, i + 7).join());
+    }
+    expect(colours.size).toBe(3);
+    expect(data([])).toHaveLength(ENTITY_INSTANCE_FLOATS); // never nothing
+  });
+
+  it("draws a planted sapling small and its tree full size (Task 6)", () => {
+    const scale = (config: Entity["config"]) =>
+      entityInstances(
+        [{ ...entity(1, "plantedTree", 0, 0, 4), config }],
+        0,
+        0,
+      ).get("plantedTree")?.data[7];
+    expect(scale({ biome: 1, rise: 0 })).toBeLessThan(0.3);
+    expect(scale({ biome: 1, rise: 0, grown: true })).toBe(1);
+  });
+
   it("has a model for every building, of whole triangles", () => {
     for (const kind of BUILDING_IDS) {
       const model = entityModel(kind, kind === "woodenSupport" ? 4 : 2, {

@@ -1,7 +1,8 @@
 // The heads-up display while playing (GDD section 15): the hotbar at the
 // bottom centre (Stage 3 Task 1), and at the centre the crosshair with
 // what it points at and the gathering progress (Task 3), or in the build
-// mode the building chosen and why the ghost may not stand there (Task 4).
+// mode the building chosen and why the ghost may not stand there (Task 4);
+// with a sapling in hand, whether the ground takes it (Task 6).
 // The health bar (Task 8) joins it.
 
 import { useSyncExternalStore } from "react";
@@ -9,6 +10,7 @@ import { Box } from "@mui/material";
 
 import type { BuildMode } from "../build/BuildMode";
 import type { Interaction } from "../input/interaction";
+import type { Planting } from "../input/planting";
 import type { GatherState } from "../world/gathering";
 import type { InventoryState } from "../world/inventory";
 import type { UnlockState } from "../world/unlocks";
@@ -16,6 +18,7 @@ import AimHint from "./AimHint";
 import BuildHint from "./BuildHint";
 import GatherProgress from "./GatherProgress";
 import Hotbar from "./Hotbar";
+import PlantHint from "./PlantHint";
 
 interface HudProps {
   inventory: InventoryState;
@@ -23,6 +26,7 @@ interface HudProps {
   interaction: Interaction;
   unlocks: UnlockState;
   build: BuildMode;
+  planting: Planting;
   teamId: number;
   // the bound keys' names
   interactKey: string;
@@ -36,6 +40,7 @@ export default function Hud({
   interaction,
   unlocks,
   build,
+  planting,
   teamId,
   interactKey,
   rotateKey,
@@ -71,14 +76,17 @@ export default function Hud({
           }}
         />
         {build.kind === null ? (
-          <AimHint
-            interaction={interaction}
-            inventory={inventory}
-            unlocks={unlocks}
-            teamId={teamId}
-            interactKey={interactKey}
-            removeKey={removeKey}
-          />
+          <>
+            <AimHint
+              interaction={interaction}
+              inventory={inventory}
+              unlocks={unlocks}
+              teamId={teamId}
+              interactKey={interactKey}
+              removeKey={removeKey}
+            />
+            <PlantHint planting={planting} interaction={interaction} />
+          </>
         ) : (
           <BuildHint build={build} rotateKey={rotateKey} />
         )}

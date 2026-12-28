@@ -312,6 +312,27 @@ describe("FirstPersonControls", () => {
     expect(actions.slice(5)).toEqual(["removeUp", "remove", "removeCancel"]);
   });
 
+  it("passes the drop key on, once per press (Task 6)", () => {
+    const actions: ControlAction[] = [];
+    const canvas = document.createElement("canvas");
+    Object.defineProperty(document, "pointerLockElement", {
+      configurable: true,
+      get: () => canvas,
+    });
+    controls = new FirstPersonControls(
+      canvas,
+      () => {},
+      false,
+      () => {},
+      (action) => actions.push(action),
+    );
+    hold("KeyG");
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "KeyG", repeat: true }),
+    );
+    expect(actions).toEqual(["drop"]);
+  });
+
   it("ignores hotbar keys and the wheel while the mouse is free", () => {
     const changes: HotbarChange[] = [];
     const canvas = document.createElement("canvas");

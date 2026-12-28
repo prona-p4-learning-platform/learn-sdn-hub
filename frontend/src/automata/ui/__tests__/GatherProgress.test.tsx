@@ -1,6 +1,11 @@
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { ObjectKind, ONE } from "@learn-sdn-hub/automata-core";
+import {
+  type BuildingId,
+  type Entity,
+  ObjectKind,
+  ONE,
+} from "@learn-sdn-hub/automata-core";
 
 import { codeText, t } from "../../i18n/t";
 import { type AimTarget, Interaction } from "../../input/interaction";
@@ -77,7 +82,7 @@ describe("AimHint", () => {
     distance: 2,
   };
 
-  function hint(held: "stoneAxe" | null) {
+  function hint(held: "stoneAxe" | null, aim: AimTarget = tree) {
     const interaction = new Interaction(
       () => Promise.resolve("ok"),
       () => {},
@@ -99,13 +104,77 @@ describe("AimHint", () => {
         removeKey="X"
       />,
     );
-    act(() => interaction.update(tree));
+    act(() => interaction.update(aim));
   }
 
   it("names the target and what holding the button does", () => {
     hint("stoneAxe");
     expect(screen.getByText(t("world.aim.tree"))).toBeTruthy();
     expect(screen.getByText(t("world.aim.chop"))).toBeTruthy();
+  });
+
+  // an entity of team 1, whose player looks at it, or of team 2
+  const entity = (
+    kind: BuildingId,
+    config: Entity["config"] = {},
+    teamId = 1,
+  ): AimTarget => ({
+    kind: "entity",
+    entity: {
+      entityId: 3,
+      kind,
+      cell: { x: 0, y: 0, z: 0 },
+      rotation: 0,
+      height: 1,
+      teamId,
+      config,
+    },
+    distance: 2,
+  });
+
+  it.each<[string, AimTarget, string]>([
+    [
+      "an own chest",
+      entity("woodenChest"),
+      `${t("world.aim.open", { key: "E" })} · ${t("world.aim.remove", { key: "X" })}`,
+    ],
+    [
+      "another team's chest",
+      entity("woodenChest", {}, 2),
+      t("world.aim.otherTeam"),
+    ],
+    [
+      "another team's public chest",
+      entity("woodenChest", { access: "public" }, 2),
+      t("world.aim.openPublic", { key: "E" }),
+    ],
+    [
+      "anyone's pile",
+      entity("groundPile", { rise: 0, items: ["wood", "coal"] }, 2),
+      t("world.aim.take", { key: "E" }),
+    ],
+    [
+      "an own sapling",
+      entity("plantedTree", { biome: 0, rise: 0 }),
+      t("world.aim.digUp", { key: "X" }),
+    ],
+    [
+      "an own tree",
+      entity("plantedTree", { biome: 0, rise: 0, grown: true }),
+      t("world.aim.chop"),
+    ],
+  ])("says what to do with %s (Task 6)", (_, aim, action) => {
+    hint("stoneAxe", aim);
+    expect(screen.getByText(action)).toBeTruthy();
+  });
+
+  it("names what lies in a pile", () => {
+    hint(null, entity("groundPile", { rise: 0, items: ["wood", "coal"] }));
+    const items = `${t("item.wood")}, ${t("item.coal")}`;
+    const name = t("building.groundPile");
+    expect(
+      screen.getByText(t("world.aim.holding", { name, items })),
+    ).toBeTruthy();
   });
 
   it("says which tool is missing", () => {
