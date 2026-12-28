@@ -1680,7 +1680,9 @@ Stage 3 Task 5 in core and on the server, with #236–#239; the browser part fol
 - The seeded property tests now drag and cut belts as well: items are conserved and the occupancy stays the one rebuilt from the entities.
 - **Found by the walking test**: a belt's surface at exactly the 0.5 m step height (#216) stops a body, so bodies walk 1/256 m below it, on belts and on support heads.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 - **A run's cells**: a run takes the cells strictly between its anchors' cells, so 1–15 m of belt for anchors up to 16 m apart; the support's top cell and the port's cell stay the building's own and cost no belt. A slope takes every cell its belt and the items on it pass through.
 - **A run as an entity**: the kind `beltT1`, appended to `BUILDING_IDS`; its rotation is the direction of flow, its cell the lowest corner of the whole run, and its configuration `{ length, rise }`, with `{ from, to }` once it was cut, so a cut slope keeps its exact incline.
@@ -1720,7 +1722,9 @@ The first belt of the browser check, from an extractor on ground at 8.8 m to a f
 - **Found by it**, besides the plan above: arrows floated up to 0.125 m above sloped belts; they lie on the steps now.
 - **Not checked**: frame rates with many belts, as the software renderer says nothing about them (Task 11).
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below.
 
 - **Aiming**: at a machine, a belt takes the item port nearest to the point aimed at; at a belt, its nearer end; at a support, its head; anywhere else a new support.
 - **Wheel**: up raises, 1 m a notch; supports 1–8 m, vertical belts 1–16 m, a belt's free ends up to 16 m (_starting value_) above the lowest level. The height stays for the next piece of the same kind and starts at 1 m for another.
@@ -1744,7 +1748,9 @@ Stage 3 Task 6 in core and on the server, with #240; the browser part follows.
 - **Gates**: core 57 suites, 1 624 tests; server 23 suites, 520 tests, and 48 integration tests; frontend 285 Automata tests and the build; lint and type-check in all three.
 - The seeded property tests now fill chests, drop, put, take, plant and remove, on the server with two teams: every item is accounted for after each step.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below. Asked separately and kept: piles and saplings as entities, a new chest being the team's with only its owner undoing private, and saplings and planted trees counting towards the limits.
 
 - **Everything is an entity**: ground piles, crates and planted saplings stay in `automata_entities` instead of `automata_world_objects`, where the plan and the spec had them (Task 4 left this to Task 6). They take cells, count towards the limits, reach the clients by region and are written with the batch, all of which entities already do.
 - **Contents stay on the server**: an entity's configuration goes to everyone near it, so it holds only a chest's access setting and up to six kinds of item a pile shows (_starting value_). What is inside goes as `ContainerView` to those who have the container open, after every change, until they close it, walk out of reach (5 m) or lose the right.
@@ -1784,7 +1790,9 @@ The browser part of Stage 3 Task 6; Task 6 is finished.
 - **Changed after the browser check**, with a test: a chest that refuses late no longer closes another one opened meanwhile.
 - **Not checked**: frame rates with many piles (Task 11), and a platform admin in a team's chest or a crate, which server tests cover.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-28)
+
+All as written below. Asked separately and kept: E takes everything that fits.
 
 - **E on a pile or crate** takes everything that fits at once; the window opens only when something stays.
 - **Closing**: the inventory key, E, Esc or a click outside closes the window. It also closes when the container is emptied away, removed or no longer the player's to open, and the game goes on.
@@ -1819,8 +1827,8 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 2: entities, region replication and the entity layer (2026-12-18 entry): the grid, occupancy and building colliders in core, harvested objects, region subscriptions with paced snapshots, presence by region, the development Build ops, and the client's entity store and placeholder layer; browser check passed with two users. Its proposals are confirmed (2026-12-28), loading a world's entities with the world among them.
    - Task 3: gathering, harvested state, crafting and unlocks (2026-12-18 entry): reach, gathering, crafting and unlock rules in core, `Gather`, `Craft`, `Unlocks`, `GatherProgress` and `ObjectHarvested` on the wire, held progress and partly mined formations on the server, the crosshair, aiming, progress bar and crafting list in the browser; browser check passed with two users. Its proposals are confirmed (2026-12-28), but for gathering with a full inventory (#240, built in Task 6).
    - Task 4: placement, costs, protection and limits in core and on the server, and the build mode, ghost and build menu in the browser (2026-12-18 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-18); the build keys are asked again at the end of the stage.
-   - Task 5: supports, runs and drags in core and on the server, and dragging, heights and cutting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals wait in those entries for confirmation.
-   - Task 6: chests with access settings, ground piles, crates and saplings in core and on the server, with #240, and the container window, dropping and planting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals wait in those entries for confirmation, above all piles and saplings being entities.
+   - Task 5: supports, runs and drags in core and on the server, and dragging, heights and cutting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-28).
+   - Task 6: chests with access settings, ground piles, crates and saplings in core and on the server, with #240, and the container window, dropping and planting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals are confirmed (2026-12-28).
    Next: Task 7 (teams).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
 6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
