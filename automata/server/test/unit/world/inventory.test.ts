@@ -2,7 +2,9 @@ import {
   type InventoryOp,
   type InventoryView,
   type Message,
+  createTerrain,
   decodeMessage,
+  regionsWithin,
 } from "@learn-sdn-hub/automata-core";
 
 import type {
@@ -27,6 +29,7 @@ interface Sent {
 }
 
 const alice = { userId: "alice", displayName: "Alice", platformAdmin: false };
+const bob = { userId: "bob", displayName: "Bob", platformAdmin: false };
 const teacher = { userId: "t", displayName: "Teacher", platformAdmin: true };
 const world = worldRecord("w1", "alice");
 const NOW = CREATED_AT.getTime() + 60 * 60_000;
@@ -278,6 +281,42 @@ describe("the inventory", () => {
     expect(answer(1, id)?.code).toBe("ok");
     expect(messages(1, "InventoryView")).toHaveLength(views);
     expect(runtime.leave(1)?.hotbar).toBe(6);
+  });
+
+  it("shows the others what a player has in hand (#256)", () => {
+    runtime.join(1, alice, null);
+    const { spawn } = createTerrain(world.settings, world.generatorVersion);
+    runtime.subscribe(1, {
+      type: "SubscribeRegions",
+      regions: regionsWithin(spawn.x / 256, spawn.z / 256, 64).map(
+        ([rx, rz]) => ({ rx, rz }),
+      ),
+    });
+    runtime.join(
+      2,
+      bob,
+      stored({
+        userId: "bob",
+        ...spawn,
+        hotbar: 1,
+        inventory: [
+          { slot: 0, item: "stoneAxe", count: 1 },
+          { slot: 1, item: "wood", count: 3 },
+        ],
+      }),
+    );
+    const held = () => {
+      runtime.step();
+      runtime.step();
+      return messages(1, "PlayerStates")
+        .at(-1)
+        ?.entries.map((e) => e.held);
+    };
+    expect(held()).toEqual(["wood"]);
+    request(2, { op: "select", slot: 0 });
+    expect(held()).toEqual(["stoneAxe"]);
+    request(2, { op: "select", slot: 5 });
+    expect(held()).toEqual([null]);
   });
 
   it("ignores requests of sessions that are not in the world", () => {

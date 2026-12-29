@@ -11,7 +11,7 @@
 // east, z south (north is -z); a position is the player's feet in 1/256 m;
 // yaw is the compass heading, 0 north, a quarter turn (16 384) east.
 
-import type { PlayerState } from "@learn-sdn-hub/automata-core";
+import type { ItemId, PlayerState } from "@learn-sdn-hub/automata-core";
 
 import type { WorldMessage } from "../net/GameConnection";
 
@@ -31,11 +31,13 @@ export interface RemotePlayer extends PlayerPose {
   playerId: number;
   displayName: string;
   flags: number; // Move flags: crouched, flying (the latest state's)
+  held: ItemId | null; // the item in hand (the latest state's)
 }
 
 interface TimedPose extends PlayerPose {
   time: number; // ms, the receiver's clock
   flags: number;
+  held: ItemId | null;
 }
 
 interface Tracked {
@@ -69,6 +71,7 @@ function poseOf(state: PlayerState, time: number): TimedPose {
     yaw: yawFromWire(state.yaw),
     time,
     flags: state.flags,
+    held: state.held,
   };
 }
 
@@ -184,11 +187,13 @@ export class Presence {
     const time = now - INTERPOLATION_DELAY_MS;
     const result: RemotePlayer[] = [];
     for (const player of this.players.values()) {
-      if (player.poses.length === 0) continue;
+      const latest = player.poses[player.poses.length - 1];
+      if (latest === undefined) continue;
       result.push({
         playerId: player.playerId,
         displayName: player.displayName,
-        flags: player.poses[player.poses.length - 1].flags,
+        flags: latest.flags,
+        held: latest.held,
         ...interpolate(player.poses, time),
       });
     }

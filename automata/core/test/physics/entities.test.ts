@@ -11,9 +11,11 @@ import { ONE } from "../../src/math/fixed";
 import { checkMove, startCheck } from "../../src/physics/check";
 import {
   type Body,
+  HEIGHT,
   type MoveInput,
   NO_INPUT,
   bodyAt,
+  bodyBlocked,
   stepBody,
 } from "../../src/physics/movement";
 import { PhysicsWorld } from "../../src/physics/world";
@@ -226,31 +228,120 @@ describe("buildings collide (#104)", () => {
     }
   });
 
-  // it lets go of the keys in the air, so it comes down anywhere around the
-  // edge; then it must be able to walk away
-  it("let a body that comes down beside an edge slip off it", () => {
-    const world = withEntities(entity(1, "foundation", 0, 0, 0));
-    const ways = [
-      south,
-      east,
-      { ...NO_INPUT, wishZ: -ONE },
-      { ...NO_INPUT, wishX: -ONE },
-    ];
-    for (let start = 0; start < 12; start++) {
-      for (const run of [200, 300, 400]) {
-        const from = bodyAt(2 * M, 0, -2 * M - start * 23);
-        const up = play(world, from, { ...south, jump: true }, 50);
-        const over = play(world, up.body, south, run);
-        const down = play(world, over.body, NO_INPUT, 1000);
-        expect(down.refused).toEqual([]);
-        const { body } = down;
-        const walked = ways.map((input) => {
-          const left = play(world, body, input, 500).body;
-          return Math.abs(left.x - body.x) + Math.abs(left.z - body.z);
-        });
-        expect(Math.max(...walked)).toBeGreaterThan(M);
+  describe("slim pieces (#254)", () => {
+    const north: MoveInput = { ...NO_INPUT, wishZ: -ONE };
+
+    it("a railing blocks at its front edge only, from both sides (#255)", () => {
+      // a strip from z 0 to 1, its front towards +z
+      const world = withEntities(entity(1, "railing", 0, 0, 0));
+      const inside = play(world, bodyAt(2 * M, 0, -2 * M), south, 2000);
+      // over the strip, up to the rail at z 0.75
+      expect(inside.body.z).toBeGreaterThan(0.35 * M);
+      expect(inside.body.z).toBeLessThan(0.75 * M - 0.29 * M);
+      expect(inside.refused).toEqual([]);
+      const outside = play(world, bodyAt(2 * M, 0, 3 * M), north, 2000);
+      expect(outside.body.z).toBeGreaterThan(1.29 * M);
+      expect(outside.body.z).toBeLessThan(1.45 * M);
+      expect(outside.refused).toEqual([]);
+    });
+
+    it("none slips between the points that sample a body", () => {
+      // the server samples a narrower body than the client: whatever the
+      // client takes for free, the server has to take as well
+      for (const kind of ["railing", "lantern"] as const) {
+        const world = withEntities(entity(1, kind, 0, 0, 0));
+        for (let x = -M / 2; x <= 1.5 * M; x += 7) {
+          for (let z = -M / 2; z <= 1.5 * M; z += 3) {
+            if (bodyBlocked(world, x, 0, z, HEIGHT)) continue;
+            expect(
+              bodyBlocked(world, x, 0, z, HEIGHT, undefined, 0.2 * M),
+            ).toBe(false);
+          }
+        }
       }
-    }
+    });
+
+    it("a lantern leaves room beside its post", () => {
+      const world = withEntities(entity(1, "lantern", 0, 0, 0));
+      const past = play(world, bodyAt(1.01 * M, 0, -2 * M), south, 1500);
+      expect(past.body.z).toBeGreaterThan(3 * M);
+      const into = play(world, bodyAt(0.5 * M, 0, -2 * M), south, 1500);
+      expect(into.body.z).toBeLessThan(0.1 * M);
+      expect([...past.refused, ...into.refused]).toEqual([]);
+    });
+
+    it("a roof is stood on at the top of its cells, with room under it", () => {
+      const world = withEntities(entity(1, "roof", 0, 4, 0));
+      const on = play(world, bodyAt(2 * M, 6 * M, 2 * M), NO_INPUT, 2000);
+      expect(on.body.y).toBe(5 * M);
+      expect(on.refused).toEqual([]);
+      const solid = (x: number, y: number, z: number) =>
+        world.inCollider(x * M, y * M, z * M);
+      expect(solid(2, 4.7, 2)).toBe(false); // between the beams
+      expect(solid(2, 4.8, 2)).toBe(true);
+      expect(solid(0.1, 4.1, 2)).toBe(true);
+    });
+
+    it("keep every coordinate exact in Q16.16", () => {
+      for (const kind of ["railing", "lantern", "roof"] as const) {
+        for (const { min, max } of shapeBoxes(kind)) {
+          for (const v of [...min, ...max]) {
+            expect(Number.isInteger(v * 16)).toBe(true);
+          }
+        }
+      }
+    });
+  });
+
+  describe("a body that comes down beside an edge", () => {
+    // jumps south from z -3 and lets go of the keys in the air, so it comes
+    // down anywhere around the edge; then it must be able to walk away
+    const caught = (world: PhysicsWorld, x: number): number => {
+      let stuck = 0;
+      for (let start = 0; start < 12; start++) {
+        for (const run of [200, 300, 400]) {
+          const from = bodyAt(x, 0, -2 * M - start * 23);
+          const up = play(world, from, { ...south, jump: true }, 50);
+          const over = play(world, up.body, south, run);
+          const down = play(world, over.body, NO_INPUT, 1000);
+          expect(down.refused).toEqual([]);
+          const { body } = down;
+          const away = [south, north, east, { ...NO_INPUT, wishX: -ONE }].some(
+            (input) => {
+              const left = play(world, body, input, 500).body;
+              return Math.abs(left.x - body.x) + Math.abs(left.z - body.z) > M;
+            },
+          );
+          if (!away) stuck++;
+        }
+      }
+      return stuck;
+    };
+    const north: MoveInput = { ...NO_INPUT, wishZ: -ONE };
+
+    it.each(["foundation", "railing"] as const)("slips off a %s", (kind) => {
+      expect(caught(withEntities(entity(1, kind, 0, 0, 0)), 2 * M)).toBe(0);
+    });
+
+    it("slips off a lantern", () => {
+      const world = withEntities(entity(1, "lantern", 0, 0, 0));
+      expect(caught(world, 0.5 * M)).toBe(0);
+    });
+
+    it("stands on the edge over a gap narrower than itself", () => {
+      // 0.31 m between the lantern's post and the wall behind it
+      const world = withEntities(
+        entity(1, "lantern", 0, 0, 0),
+        entity(2, "wall", -2, 0, 1, 0, 4),
+      );
+      const gap = Math.round(0.85 * M);
+      for (const input of [NO_INPUT, south]) {
+        const run = play(world, bodyAt(M / 2, 2 * M, gap), input, 3000);
+        expect(run.body.y).toBe(M);
+        expect(run.body.grounded).toBe(true);
+        expect(run.refused).toEqual([]);
+      }
+    });
   });
 
   it("refresh the physics' collider cache as they come and go", () => {

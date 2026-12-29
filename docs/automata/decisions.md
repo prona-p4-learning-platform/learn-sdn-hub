@@ -2015,6 +2015,45 @@ The browser part of Stage 3 Task 9; Task 9 is finished.
 - **Mute** works at once, without asking first, since it can be lifted the same way.
 - **A refused message** stays in the line, so it can be sent again.
 
+## 2026-12-29 — Stage 3 Task 10, part 1: slim pieces and held items in core and on the server
+
+The rules and the protocol behind Stage 3 Task 10; the browser part follows. The plan had this task in the browser only; #254 and #256 need core and the server.
+
+### Decided (by the author)
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 254 | What slim pieces block | Railings, roofs and lanterns block players and catch the crosshair only where one sees them; they still occupy their full cells. Every other piece keeps its full box (#104). | `shapeBoxes` in core gives their boxes to the prediction, the server's movement check and the reach alike. The physics stay our own; whether an engine is worth it is open question 107. |
+| 255 | Where a railing stands | On the front edge of its 4 × 1 m strip; R turns it to the side wanted. | On a foundation it is flush with the edge, and the metre behind it stays free to walk on. |
+| 256 | Held items (#225) | Others see what a player has in hand, not only the player. | `PlayerStates` carries the item in one byte per player. Decided now, while protocol 3 is open until the end of Stage 3. |
+| 257 | What a slot shows (#112) | The icon and the count; the name shows on hover, and above the hotbar for the item in hand. The crafting list and the build menu show the icon beside the name. | Screen readers still get every name. |
+| 258 | Lanterns and railings on natural ground (#58) | They stand on the ground's height, as ground piles and saplings do, instead of sinking to the next whole metre; they occupy the same cells. | Built right after Task 10. |
+| 259 | Building in caves | Comes with Stage 5, when extractors have to stand on the cave deposits of tier 3 and up. | Until then players use lanterns above ground only; noted in the Stage 5 plan. |
+
+### Open question
+
+107. **A physics engine.** Would an engine such as Jolt be worth it for things that move by themselves: tumbling crates, falling trees, vehicles? v1 has none; only players move, in our own integer physics (about 1 100 lines in `automata/core/src/physics`), which the browser and the server share. An engine would be a WebAssembly dependency on both sides (spec section 24 has none), would need the streamed terrain as collision shapes, and the movement tuned in Stage 2 would have to be redone and tested again. Moving things only for show could also live in the browser alone. Asked again at the end of Stage 3, together with traversal gear (open question 93).
+
+### Done
+
+- **Core**: `shapeBoxes` for railings, lanterns and roofs; `held` in `PlayerState`, one byte, 0 for an empty hand, else the item's index in `ITEM_IDS` plus 1.
+- **Server**: each player's `PlayerStates` entry has the item in the selected slot.
+- **Frontend**: the presence keeps the item with the latest state.
+
+### Found on the way
+
+- **Players could get trapped beside an edge.** A body lands only on what lies under its middle. One that came down just beside an edge had its side inside the block, where the prediction and the server refused every move, so only Return to spawn helped. In a simulation 97 of 6 400 jumps ended like that at a foundation, and 463 at a slim railing. Fixed in its own commit before this one: the body is moved out sideways, or stands on the edge over a gap narrower than itself. No jump ends like that now, and the server refuses none of the moves.
+
+### Checks
+
+- **Gates**: core 65 suites, 1 887 tests; server 26 suites, 624 tests, and 53 integration tests; lint and type-check in both; the frontend's type-check and tests.
+
+### Confirmed by the author (2026-12-29)
+
+- **The roof** is a flat deck on beams along its four edges. Its top is level with its cells, so what stands on it does not float; the room below gains 0.75 m.
+- **The railing** is 1 m high and 0.25 m thick, the lantern's post 0.375 m wide. Movement samples a body at points up to 0.21 m apart, so nothing upright may be thinner than 0.25 m.
+- **Beside an edge** a player is moved out by at most 0.3 m, the body's radius.
+
 ## Where things stand (2026-12-29, Stage 3 Task 9)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.

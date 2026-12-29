@@ -2025,7 +2025,8 @@ export class WorldRuntime {
   // one tick: due returns to the spawn, health, records changed for 30 s,
   // the batch once due, waiting region snapshots, and PlayerStates every
   // second tick. Each session's PlayerStates lists the other players
-  // standing in the regions it subscribed to (Task 2).
+  // standing in the regions it subscribed to (Task 2), with what each
+  // holds (Task 10).
   step(): void {
     this.ticks = (this.ticks + 1) >>> 0; // u32 on the wire
     const now = this.now();
@@ -2081,6 +2082,7 @@ export class WorldRuntime {
           y: motion.y,
           z: motion.z,
           yaw: motion.yaw,
+          held: this.heldItem(player),
         },
       });
     }

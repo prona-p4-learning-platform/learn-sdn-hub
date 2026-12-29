@@ -364,6 +364,7 @@ describe("worlds", () => {
       flags: 0,
       ...step,
       yaw: 0,
+      held: null,
     });
   });
 

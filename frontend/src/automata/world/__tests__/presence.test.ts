@@ -1,4 +1,7 @@
-import { AUTOMATA_PROTOCOL_VERSION } from "@learn-sdn-hub/automata-core";
+import {
+  AUTOMATA_PROTOCOL_VERSION,
+  type ItemId,
+} from "@learn-sdn-hub/automata-core";
 import { describe, expect, it } from "vitest";
 
 import type { WorldMessage } from "../../net/GameConnection";
@@ -37,19 +40,28 @@ const welcome: Extract<WorldMessage, { type: "Welcome" }> = {
 };
 
 function states(
-  ...entries: { playerId: number; x: number; yaw?: number; flags?: number }[]
+  ...entries: {
+    playerId: number;
+    x: number;
+    yaw?: number;
+    flags?: number;
+    held?: ItemId;
+  }[]
 ): WorldMessage {
   return {
     type: "PlayerStates",
     tick: 0,
-    entries: entries.map(({ playerId, x, yaw = 0, flags = 0 }) => ({
-      playerId,
-      flags,
-      x: toWireMetres(x),
-      y: 0,
-      z: 0,
-      yaw,
-    })),
+    entries: entries.map(
+      ({ playerId, x, yaw = 0, flags = 0, held = null }) => ({
+        playerId,
+        flags,
+        x: toWireMetres(x),
+        y: 0,
+        z: 0,
+        yaw,
+        held,
+      }),
+    ),
   };
 }
 
@@ -65,17 +77,29 @@ describe("Presence", () => {
     presence.receive(joined(2, "Ada"), 0);
     presence.receive(states({ playerId: 1, x: 5 }, { playerId: 2, x: 3 }), 0);
     expect(presence.sample(1000)).toEqual([
-      { playerId: 2, displayName: "Ada", flags: 0, x: 3, y: 0, z: 0, yaw: 0 },
+      {
+        playerId: 2,
+        displayName: "Ada",
+        flags: 0,
+        held: null,
+        x: 3,
+        y: 0,
+        z: 0,
+        yaw: 0,
+      },
     ]);
   });
 
-  it("gives the latest state's flags, so crouching shows at once (#208)", () => {
+  it("gives the latest state's flags and item in hand at once (#208, #256)", () => {
     const presence = new Presence();
     presence.receive(welcome, 0);
     presence.receive(joined(2, "Ada"), 0);
     presence.receive(states({ playerId: 2, x: 0 }), 0);
-    presence.receive(states({ playerId: 2, x: 1, flags: 1 }), 100);
-    expect(presence.sample(0)[0].flags).toBe(1);
+    presence.receive(
+      states({ playerId: 2, x: 1, flags: 1, held: "stoneAxe" }),
+      100,
+    );
+    expect(presence.sample(0)[0]).toMatchObject({ flags: 1, held: "stoneAxe" });
   });
 
   it("interpolates between the states around now minus the delay", () => {

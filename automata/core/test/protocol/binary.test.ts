@@ -81,9 +81,25 @@ const examples: BinaryMessage[] = [
     type: "PlayerStates",
     tick: 0xffff_ffff,
     entries: [
-      { playerId: 1, flags: 0, x: 256, y: -512, z: 1_024, yaw: 16_384 },
-      { playerId: 2, flags: 1, x: -1, y: 0, z: 1, yaw: 65_535 },
-      { playerId: 0xffff_ffff, flags: 0, x: 0, y: 0, z: 0, yaw: 0 },
+      {
+        playerId: 1,
+        flags: 0,
+        x: 256,
+        y: -512,
+        z: 1_024,
+        yaw: 16_384,
+        held: "stoneAxe",
+      },
+      { playerId: 2, flags: 1, x: -1, y: 0, z: 1, yaw: 65_535, held: null },
+      {
+        playerId: 0xffff_ffff,
+        flags: 0,
+        x: 0,
+        y: 0,
+        z: 0,
+        yaw: 0,
+        held: ITEM_IDS[ITEM_IDS.length - 1],
+      },
     ],
   },
   { type: "PlayerJoined", playerId: 3, displayName: "Jürgen Müßig" },
@@ -195,7 +211,9 @@ describe("binary messages", () => {
     const encoded = encodeMessage({
       type: "PlayerStates",
       tick: 1,
-      entries: [{ playerId: 1, flags: 0, x: 0, y: 0, z: 0, yaw: 0 }],
+      entries: [
+        { playerId: 1, flags: 0, x: 0, y: 0, z: 0, yaw: 0, held: null },
+      ],
     });
     new DataView(encoded.buffer).setUint16(5, 2, true);
 
@@ -218,10 +236,32 @@ describe("binary messages", () => {
     const states = encodeMessage({
       type: "PlayerStates",
       tick: 1,
-      entries: [{ playerId: 1, flags: 0, x: 0, y: 0, z: 0, yaw: 0 }],
+      entries: [
+        { playerId: 1, flags: 0, x: 0, y: 0, z: 0, yaw: 0, held: null },
+      ],
     });
     states[11] = 0x80; // tag, tick, count, playerId, then flags
     expect(() => decodeMessage(states)).toThrow(ProtocolError);
+  });
+
+  it("sends the item in hand in one byte and rejects an unknown one", () => {
+    const states = (held: ItemId | null) =>
+      encodeMessage({
+        type: "PlayerStates",
+        tick: 1,
+        entries: [{ playerId: 1, flags: 0, x: 0, y: 0, z: 0, yaw: 0, held }],
+      });
+    expect(states(null).at(-1)).toBe(0);
+    expect(states(ITEM_IDS[0]).at(-1)).toBe(1);
+    expect(states("salve")).toHaveLength(states(null).length);
+
+    const unknown = states(null);
+    unknown[unknown.length - 1] = ITEM_IDS.length + 1;
+    expect(() => decodeMessage(unknown)).toThrow(ProtocolError);
+    // Object.prototype's names are no items
+    expect(() => states("constructor" as ItemId)).toThrow(ProtocolError);
+    // every item, and none, fits the byte
+    expect(ITEM_IDS.length).toBeLessThan(256);
   });
 
   it("checks display names on decode: length, emptiness and UTF-8", () => {

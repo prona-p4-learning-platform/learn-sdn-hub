@@ -246,7 +246,7 @@ describe("ticks", () => {
         message: {
           type: "PlayerStates",
           tick: 2,
-          entries: [{ playerId: 2, flags: 0, ...spawn }],
+          entries: [{ playerId: 2, flags: 0, ...spawn, held: null }],
         },
       },
       {
@@ -254,7 +254,7 @@ describe("ticks", () => {
         message: {
           type: "PlayerStates",
           tick: 2,
-          entries: [{ playerId: 1, flags: 0, ...spawn }],
+          entries: [{ playerId: 1, flags: 0, ...spawn, held: null }],
         },
       },
     ]);
@@ -318,6 +318,7 @@ describe("the movement check (spec section 11)", () => {
       flags: 1,
       ...step,
       yaw: 16384,
+      held: null,
     });
   });
 

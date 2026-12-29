@@ -59,7 +59,7 @@ function welcome(worldId: string, playerId = 7): Message {
 const states: Message = {
   type: "PlayerStates",
   tick: 2,
-  entries: [{ playerId: 3, flags: 0, x: 256, y: 0, z: 0, yaw: 0 }],
+  entries: [{ playerId: 3, flags: 0, x: 256, y: 0, z: 0, yaw: 0, held: null }],
 };
 
 beforeEach(() => {

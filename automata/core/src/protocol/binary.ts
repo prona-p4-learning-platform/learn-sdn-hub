@@ -103,6 +103,9 @@ export interface PlayerState {
   y: number;
   z: number;
   yaw: number;
+  // the item in hand, which others see (Stage 3 Task 10); on the wire one
+  // byte: 0 for none, else the item's index in ITEM_IDS plus 1
+  held: ItemId | null;
 }
 
 // server → client, 10 Hz
@@ -478,7 +481,22 @@ export type BinaryMessage =
   | PlayerLeft
   | PositionCorrection;
 
-const PLAYER_STATE_BYTES = 4 + 1 + 4 + 4 + 4 + 2;
+const PLAYER_STATE_BYTES = 4 + 1 + 4 + 4 + 4 + 2 + 1;
+
+function heldToWire(item: ItemId | null): number {
+  if (item === null) return 0;
+  if (!isItemId(item)) {
+    throw new ProtocolError("PlayerStates has an unknown item in hand");
+  }
+  return ITEM_IDS.indexOf(item) + 1;
+}
+
+function heldFromWire(value: number): ItemId | null {
+  if (value > ITEM_IDS.length) {
+    throw new ProtocolError(`PlayerStates: unknown item in hand ${value}`);
+  }
+  return value === 0 ? null : ITEM_IDS[value - 1];
+}
 
 function checkFlags(type: BinaryMessage["type"], flags: number): void {
   if ((flags & ~ALL_MOVE_FLAGS) !== 0) {
@@ -785,7 +803,8 @@ export function encodeBinary(message: BinaryMessage): Uint8Array {
           .i32("x", entry.x)
           .i32("y", entry.y)
           .i32("z", entry.z)
-          .u16("yaw", entry.yaw);
+          .u16("yaw", entry.yaw)
+          .u8("held", heldToWire(entry.held));
       }
       return writer.frame();
     }
@@ -1066,6 +1085,7 @@ export function decodeBinary(tag: number, payload: Uint8Array): BinaryMessage {
           y: reader.i32(),
           z: reader.i32(),
           yaw: reader.u16(),
+          held: heldFromWire(reader.u8()),
         });
       }
       reader.end();

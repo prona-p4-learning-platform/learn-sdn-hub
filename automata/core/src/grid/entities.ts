@@ -142,10 +142,36 @@ export interface ModelBox {
 const RAMP_STEPS = 8; // 1 m over 4 m: 0.125 m high, 0.5 m deep
 const STAIR_STEPS = 32; // 4 m over 4 m: 0.125 m high and deep
 
+// slim pieces (Stage 3 Task 10, #254): they occupy their cells but block,
+// and are aimed at, only where one sees them, in sixteenths of a metre,
+// exact in Q16.16. Movement samples a body at points up to 0.21 m apart
+// (physics/movement.ts bodyBlocked), so nothing upright here is thinner
+// than 0.25 m: a thinner one could stand between two of them.
+// a railing stands on the front edge of its strip (#255)
+const RAILING_DEPTH = 0.25;
+const LANTERN_HALF = 0.1875;
+// a roof is a deck on beams along its four edges, its top level with its
+// cells', so what stands on it does not float
+const ROOF_DECK = 0.25;
+const ROOF_BEAM = 0.25;
+
+function roofBoxes(x1: number, height: number, z1: number): ModelBox[] {
+  const under = height - ROOF_DECK;
+  const inner = z1 - ROOF_BEAM;
+  return [
+    { min: [-x1, under, -z1], max: [x1, height, z1] },
+    { min: [-x1, 0, -z1], max: [x1, under, -inner] },
+    { min: [-x1, 0, inner], max: [x1, under, z1] },
+    { min: [-x1, 0, -inner], max: [-x1 + ROOF_BEAM, under, inner] },
+    { min: [x1 - ROOF_BEAM, 0, -inner], max: [x1, under, inner] },
+  ];
+}
+
 // what a piece is made of, in model space: its footprint's box, or for
 // ramps and stairs steps rising towards the front (+z), so bodies walk up
-// them; a support ends where its belt runs, 0.5 m below its top (#216).
-// The entity layer draws the same boxes until the models (Task 10)
+// them; a support ends where its belt runs, 0.5 m below its top (#216);
+// railings, lanterns and roofs are slimmer than their cells (#254). What
+// is drawn stays within these boxes (the frontend's render/entityModels.ts)
 export function shapeBoxes(kind: BuildingId, height?: number): ModelBox[] {
   const shape = BUILDING_SHAPES[kind];
   const [width, depth] = shape.size;
@@ -159,6 +185,14 @@ export function shapeBoxes(kind: BuildingId, height?: number): ModelBox[] {
       max: [x1, (h * (i + 1)) / steps, z0 + (depth * (i + 1)) / steps],
     }));
   }
+  if (kind === "railing") {
+    return [{ min: [x0, 0, z1 - RAILING_DEPTH], max: [x1, h, z1] }];
+  }
+  if (kind === "lantern") {
+    const half = LANTERN_HALF;
+    return [{ min: [-half, 0, -half], max: [half, h, half] }];
+  }
+  if (kind === "roof") return roofBoxes(x1, h, z1);
   const top = shape.carriesRun ? h - 1 + RUN_TOP : h;
   return [{ min: [x0, 0, z0], max: [x1, top, z1] }];
 }

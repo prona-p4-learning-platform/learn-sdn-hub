@@ -75,18 +75,18 @@ describe("aimAt", () => {
 
   it("takes the nearest: a building in front of a stone", () => {
     const entities = new EntitySet();
-    const lantern: Entity = {
+    const chest: Entity = {
       entityId: 4,
-      kind: "lantern",
+      kind: "woodenChest",
       cell: { x: -1, y: 0, z: -2 },
       rotation: 0,
       height: 1,
       teamId: 1,
       config: {},
     };
-    entities.add(lantern);
+    entities.add(chest);
     expect(aimAt(eye, atStone, [region([stone])], entities)).toEqual(
-      expect.objectContaining({ kind: "entity", entity: lantern }),
+      expect.objectContaining({ kind: "entity", entity: chest }),
     );
   });
 
