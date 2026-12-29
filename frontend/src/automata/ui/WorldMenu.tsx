@@ -7,7 +7,8 @@
 // has no button of its own inside a world, so none shows while playing.
 // The world server answers lobby requests during a stay; a kick, ban or
 // deletion from here sends the affected sessions to the menu (#187).
-// The player's team (Stage 3 Task 7, TeamDialog) is here for everyone.
+// The player's team (Stage 3 Task 7, TeamDialog) and who is in the world
+// (Task 9, PlayersDialog) are here for everyone.
 // Platform admins on a server with AUTOMATA_DEV_COMMANDS give themselves
 // items from here (#227, GiveDialog).
 
@@ -29,9 +30,11 @@ import { codeText, t } from "../i18n/t";
 import GiveDialog, { type GiveHandler } from "./GiveDialog";
 import InvitesDialog from "./InvitesDialog";
 import MembersDialog from "./MembersDialog";
+import PlayersDialog from "./PlayersDialog";
 import TeamDialog from "./TeamDialog";
 import type { TeamHandler } from "./TeamInvite";
 import WorldSettingsDialog from "./WorldSettingsDialog";
+import { useTeam } from "./useTeam";
 import { type WorldAction, worldActions } from "./roles";
 
 interface WorldMenuProps {
@@ -53,8 +56,9 @@ interface WorldMenuProps {
   devCommands: boolean;
   onGive: GiveHandler;
   team: TeamState;
-  presence: Presence; // who can be invited
+  presence: Presence; // who is in the world
   onTeam: TeamHandler;
+  onGoTo: (playerId: number) => Promise<AnswerCode>; // platform admins (#228)
 }
 
 export const RETURN_WAIT_MS = 10_000; // the server's (#210)
@@ -79,10 +83,13 @@ export default function WorldMenu({
   team,
   presence,
   onTeam,
+  onGoTo,
 }: WorldMenuProps): JSX.Element {
+  useTeam(team);
   const [details, setDetails] = useState<WorldDetails | null>(null);
   const [giveOpen, setGiveOpen] = useState(false);
   const [teamOpen, setTeamOpen] = useState(false);
+  const [playersOpen, setPlayersOpen] = useState(false);
   const [open, setOpen] = useState<InWorldAction | null>(null);
   // the countdown while waiting to return: when it ends, and now
   const [returnAt, setReturnAt] = useState<number | null>(null);
@@ -167,6 +174,13 @@ export default function WorldMenu({
           onClick={() => setTeamOpen(true)}
         >
           {t("team.open")}
+        </Button>
+        <Button
+          variant="contained"
+          color="inherit"
+          onClick={() => setPlayersOpen(true)}
+        >
+          {t("players.open")}
         </Button>
         <Button variant="contained" color="inherit" onClick={onOpenSettings}>
           {t("world.settings")}
@@ -255,6 +269,14 @@ export default function WorldMenu({
         presence={presence}
         onTeam={onTeam}
         onClose={() => setTeamOpen(false)}
+      />
+      <PlayersDialog
+        open={playersOpen}
+        presence={presence}
+        you={team.you?.name ?? null}
+        isPlatformAdmin={isPlatformAdmin}
+        onGoTo={onGoTo}
+        onClose={() => setPlayersOpen(false)}
       />
       {giveOpen && (
         <GiveDialog open onClose={() => setGiveOpen(false)} onGive={onGive} />

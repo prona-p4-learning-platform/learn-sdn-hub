@@ -31,6 +31,10 @@
 // zone, the right button using a healing item in hand (input/healing.ts),
 // and the death screen, while which nothing but looking around works, until
 // the server puts the player back at the spawn (#246).
+// Task 9 adds the chat at the bottom left (ChatPanel.tsx, #253), which frees
+// the mouse while a line is typed; V pings what the crosshair points at
+// (input/pinging.ts, #252), and the map's form the spot clicked; platform
+// admins go to a player from the world menu (#228).
 // The renderer lives behind the canvas ref and is never created in tests
 // (jsdom has no WebGPU).
 
@@ -46,10 +50,12 @@ import { Box, Paper, Typography } from "@mui/material";
 
 import {
   type BuildingId,
+  type ChatChannel,
   type ContainerOp,
   type Entity,
   type GatherOp,
   MOVE_FLAGS,
+  ONE,
   type ItemId,
   type RecipeId,
   type Rotation,
@@ -87,7 +93,7 @@ import {
   configureCanvas,
   requestGpuDevice,
 } from "../render/gpu";
-import { NameLabels } from "../render/labels";
+import { NameLabels, PingLabels } from "../render/labels";
 import { PresenceLayer } from "../render/layers/PresenceLayer";
 import { Renderer } from "../render/Renderer";
 import {
@@ -96,6 +102,7 @@ import {
 } from "../input/FirstPersonControls";
 import { Healing } from "../input/healing";
 import { Interaction, aimAt } from "../input/interaction";
+import { pingPoint } from "../input/pinging";
 import { Planting } from "../input/planting";
 import type { AnswerCode, GameConnection, Reply } from "../net/GameConnection";
 import { PlayerMovement, moveInput } from "../world/movement";
@@ -107,15 +114,18 @@ import {
 } from "../world/presence";
 import { t } from "../i18n/t";
 import type { LobbyClient } from "../net/lobby";
+import type { ChatState } from "../world/chat";
 import type { ContainerState } from "../world/container";
 import type { EntityState } from "../world/entities";
 import type { GatherState } from "../world/gathering";
 import type { HealthState } from "../world/health";
 import type { InventoryState } from "../world/inventory";
 import type { MapState } from "../world/mapState";
+import type { PingState } from "../world/pings";
 import type { TeamState } from "../world/team";
 import type { UnlockState } from "../world/unlocks";
 import BuildMenu from "./BuildMenu";
+import ChatPanel from "./ChatPanel";
 import ConfirmDialog from "./ConfirmDialog";
 import ContainerWindow from "./ContainerWindow";
 import DeathScreen from "./DeathScreen";
@@ -255,6 +265,15 @@ interface WorldDebug {
   health: () => unknown;
   useItem: () => Promise<unknown>;
   deathCrates: () => unknown;
+  // Task 9: the chat's lines, the pings that show, and what sends them; the
+  // other players by id, and going to one (platform admins)
+  chat: () => unknown;
+  say: (channel: ChatChannel, text: string) => Promise<unknown>;
+  pings: () => unknown;
+  ping: (x: number, y: number, z: number) => Promise<unknown>;
+  pingTarget: () => unknown;
+  players: () => { playerId: number; displayName: string }[];
+  goTo: (playerId: number) => Promise<unknown>;
 }
 
 interface WorldViewProps {
@@ -270,6 +289,8 @@ interface WorldViewProps {
   container: ContainerState; // fed by the session since Welcome
   team: TeamState; // fed by the session since Welcome
   health: HealthState; // fed by the session since Welcome
+  chat: ChatState; // fed by the session since Welcome
+  pings: PingState; // fed by the session since Welcome
   isPlatformAdmin: boolean;
   settings: UserSettings;
   device: DeviceSettings;
@@ -300,6 +321,8 @@ export default function WorldView({
   container,
   team,
   health,
+  chat,
+  pings,
   isPlatformAdmin,
   settings,
   device,
@@ -321,6 +344,7 @@ export default function WorldView({
   const [mapOpen, setMapOpen] = useState(false);
   const [inventoryOpen, setInventoryOpen] = useState(false);
   const [buildMenuOpen, setBuildMenuOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   // the world menu's height while it shows (0 while hidden), which a
   // top-left minimap moves below
   const menuRef = useRef<HTMLDivElement>(null);
@@ -368,7 +392,17 @@ export default function WorldView({
     leaveContainer();
     setInventoryOpen(false);
     setBuildMenuOpen(false);
+    setChatOpen(false);
     setMapOpen(true);
+  }, [leaveContainer]);
+
+  const openChat = useCallback(() => {
+    if (document.pointerLockElement) document.exitPointerLock();
+    leaveContainer();
+    setMapOpen(false);
+    setInventoryOpen(false);
+    setBuildMenuOpen(false);
+    setChatOpen(true);
   }, [leaveContainer]);
 
   // whether a workbench of the team is within reach, from the predicted
@@ -382,6 +416,7 @@ export default function WorldView({
     leaveContainer();
     setMapOpen(false);
     setBuildMenuOpen(false);
+    setChatOpen(false);
     setAtWorkbench(workbenchCheck.current?.() ?? false);
     setInventoryOpen(true);
   }, [leaveContainer, health]);
@@ -392,6 +427,7 @@ export default function WorldView({
     leaveContainer();
     setMapOpen(false);
     setInventoryOpen(false);
+    setChatOpen(false);
     setBuildMenuOpen(true);
   }, [leaveContainer, health]);
 
@@ -546,6 +582,10 @@ export default function WorldView({
     leaveContainer();
     controlsRef.current?.capture();
   }, [leaveContainer]);
+  const closeChat = useCallback(() => {
+    setChatOpen(false);
+    controlsRef.current?.capture();
+  }, []);
   const closeConfirm = useCallback(() => {
     setConfirmRemove(null);
     controlsRef.current?.capture();
@@ -559,6 +599,7 @@ export default function WorldView({
     setMapOpen(false);
     setInventoryOpen(false);
     setBuildMenuOpen(false);
+    setChatOpen(false);
   }, [containerOpen]);
   useEffect(
     () => container.onEnded(() => controlsRef.current?.capture()),
@@ -572,12 +613,13 @@ export default function WorldView({
     [build, closeBuildMenu],
   );
 
-  // capturing the mouse again closes the inventory and container windows
-  // and the build menu
+  // capturing the mouse again closes the inventory and container windows,
+  // the build menu and the chat
   useEffect(() => {
     if (locked) {
       setInventoryOpen(false);
       setBuildMenuOpen(false);
+      setChatOpen(false);
       leaveContainer();
     }
   }, [locked, leaveContainer]);
@@ -699,6 +741,43 @@ export default function WorldView({
     [connection],
   );
 
+  // the chat and pings (Task 9); the server sends the lines and pings back
+  const say = useCallback(
+    async (channel: ChatChannel, text: string): Promise<AnswerCode> =>
+      codeOf(
+        await connection.request({ type: "Chat", op: "say", channel, text }),
+      ),
+    [connection],
+  );
+  const pingAt = useCallback(
+    async (at: { x: number; y: number; z: number }): Promise<AnswerCode> =>
+      codeOf(
+        await connection.request({
+          type: "Chat",
+          op: "ping",
+          x: Math.round(at.x * 256),
+          y: Math.round(at.y * 256),
+          z: Math.round(at.z * 256),
+        }),
+      ),
+    [connection],
+  );
+  // a spot of the map: on the ground, or on the water; set while the
+  // renderer runs
+  const surfaceAt = useRef<((x: number, z: number) => number) | null>(null);
+  const pingOnMap = useCallback(
+    (x: number, z: number) =>
+      pingAt({ x, y: Math.max(0, surfaceAt.current?.(x, z) ?? 0), z }),
+    [pingAt],
+  );
+  const goTo = useCallback(
+    async (playerId: number): Promise<AnswerCode> =>
+      codeOf(
+        await connection.request({ type: "Player", op: "goTo", playerId }),
+      ),
+    [connection],
+  );
+
   const addMarker = useCallback(
     async (x: number, z: number, label: string): Promise<AnswerCode> => {
       const reply = await connection.request({
@@ -817,6 +896,7 @@ export default function WorldView({
         new GhostLayer(device, gpu.format, camera, frameUniforms, build),
       );
       const labels = new NameLabels(labelLayer);
+      const pingLabels = new PingLabels(labelLayer);
       // 1-8 and the wheel pick the hotbar slot in hand; the server keeps it.
       // Rolled up, the wheel raises what the build mode places instead, if
       // that has a height (#237).
@@ -846,6 +926,21 @@ export default function WorldView({
             if (code !== "ok") gathering.refuse(code, performance.now());
           });
       };
+      // V: what the crosshair points at, up to the view distance (#252)
+      const pingTarget = () =>
+        pingPoint(
+          [camera.x, camera.y, camera.z],
+          forward(controls.yaw, controls.pitch),
+          movement.physics,
+          viewDistance,
+        );
+      const ping = () => {
+        const at = pingTarget();
+        if (at === null) return;
+        void pingAt(at).then((code) => {
+          if (code !== "ok") gathering.refuse(code, performance.now());
+        });
+      };
       const controls = new FirstPersonControls(
         canvas,
         setLocked,
@@ -854,8 +949,10 @@ export default function WorldView({
         (action) => {
           // a button or key coming up still counts
           const ends = action === "release" || action === "removeCancel";
-          if (health.dead && !ends) return;
-          if (action === "interact") interaction.interact();
+          if (action === "ping")
+            ping(); // the dead do too
+          else if (health.dead && !ends) return;
+          else if (action === "interact") interaction.interact();
           // buildings within the build reach, as the server allows (no
           // regions: entities only)
           else if (action === "removeUp") interaction.removeUp();
@@ -905,6 +1002,8 @@ export default function WorldView({
           eyeOf(body.x, body.y, body.z, body.crouched),
         );
       };
+      surfaceAt.current = (x, z) =>
+        terrain.surfaceHeightQ(Math.floor(x), Math.floor(z)) / ONE;
       const welcomedAt = performance.now();
       const stats: WorldStats = {
         fps: 0,
@@ -1116,6 +1215,13 @@ export default function WorldView({
           health: () => health.view,
           useItem: () => connection.request({ type: "Player", op: "useItem" }),
           deathCrates: () => map.crates,
+          chat: () => chat.lines,
+          say,
+          pings: () => pings.at(performance.now()),
+          ping: (x, y, z) => pingAt({ x, y, z }),
+          pingTarget,
+          players: () => presence.names(),
+          goTo,
         };
         void pool.ready.then((selfTest) => (stats.selfTest = selfTest));
       }
@@ -1244,6 +1350,7 @@ export default function WorldView({
         const others = presence.sample(performance.now());
         players.update(others);
         labels.update(others, camera);
+        pingLabels.update(pings.at(performance.now()), camera);
 
         fpsFrames++;
         const now = performance.now();
@@ -1285,6 +1392,7 @@ export default function WorldView({
       dispose = () => {
         offWorld();
         workbenchCheck.current = null;
+        surfaceAt.current = null;
         interaction.release();
         interaction.removeCancel();
         interaction.update(null);
@@ -1294,6 +1402,7 @@ export default function WorldView({
         controlsRef.current = null;
         controls.dispose();
         labels.destroy();
+        pingLabels.destroy();
         renderer.destroy();
         chunks.destroy();
         mapTiles.destroy();
@@ -1325,6 +1434,11 @@ export default function WorldView({
     container,
     team,
     health,
+    chat,
+    pings,
+    say,
+    pingAt,
+    goTo,
     openContainer,
     isPlatformAdmin,
     entryDevice,
@@ -1339,6 +1453,8 @@ export default function WorldView({
 
   // a window over the world, which hides the HUD and the world menu
   const windowOpen = mapOpen || inventoryOpen || buildMenuOpen || containerOpen;
+  // the chat leaves the HUD, but not the world menu
+  const covered = windowOpen || chatOpen;
   const openEntity =
     containerId === null ? undefined : entities.set.get(containerId);
 
@@ -1355,6 +1471,7 @@ export default function WorldView({
       {!gpuError && !loading && (
         <Minimap
           state={map}
+          pings={pings}
           tiles={tiles}
           shown={settings.minimap && !mapOpen}
           corner={settings.minimapCorner}
@@ -1394,7 +1511,7 @@ export default function WorldView({
         />
       )}
       {!loading && !gpuError && <DeathScreen health={health} />}
-      {!locked && !loading && !gpuError && !windowOpen && !dead && (
+      {!locked && !loading && !gpuError && !covered && !dead && (
         <Paper
           sx={{
             position: "absolute",
@@ -1430,14 +1547,14 @@ export default function WorldView({
             settings.minimap && settings.minimapCorner === "top-right"
               ? MINIMAP_PIXELS + 24
               : 12,
-          display: locked || windowOpen ? "none" : "block",
+          display: locked || covered ? "none" : "block",
         }}
       >
         <WorldMenu
           lobby={lobby}
           worldId={worldId}
           isPlatformAdmin={isPlatformAdmin}
-          shown={!locked}
+          shown={!locked && !chatOpen}
           onLeave={onLeave}
           onReturnToSpawn={returnToSpawn}
           onOpenMap={openMap}
@@ -1451,6 +1568,7 @@ export default function WorldView({
           team={team}
           presence={presence}
           onTeam={teamRequest}
+          onGoTo={goTo}
         />
       </Box>
       {!gpuError && !loading && (
@@ -1459,7 +1577,7 @@ export default function WorldView({
             position: "absolute",
             left: "50%",
             // below the world menu while it shows
-            top: locked || windowOpen ? 12 : menuHeight + 24,
+            top: locked || covered ? 12 : menuHeight + 24,
             transform: "translateX(-50%)",
             width: "max-content",
             maxWidth: "calc(100% - 24px)",
@@ -1528,7 +1646,26 @@ export default function WorldView({
           onClose={closeMap}
           onAddMarker={addMarker}
           onRemoveMarker={removeMarker}
+          pings={pings}
+          onPing={pingOnMap}
           mapKey={keyName(mapKey)}
+        />
+      )}
+      {!loading && !gpuError && (
+        <ChatPanel
+          chat={chat}
+          team={team}
+          open={chatOpen}
+          chatKey={settings.keys.chat}
+          enabled={!paused && !asking}
+          bottom={
+            settings.minimap && settings.minimapCorner === "bottom-left"
+              ? MINIMAP_PIXELS + 24
+              : 12
+          }
+          onOpen={openChat}
+          onSay={say}
+          onClose={closeChat}
         />
       )}
       {gpuError && (

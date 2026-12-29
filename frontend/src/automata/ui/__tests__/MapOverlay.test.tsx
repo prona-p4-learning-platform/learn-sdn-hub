@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { codeText, t } from "../../i18n/t";
 import type { AnswerCode } from "../../net/GameConnection";
 import { MapState } from "../../world/mapState";
+import { PingState } from "../../world/pings";
 import MapOverlay from "../MapOverlay";
 
 // the map overlay (Task 7a); jsdom draws nothing, so these check the
@@ -23,6 +24,7 @@ function renderMap(
   state = new MapState({ x: 100, z: -50, yaw: 0 }),
   onAddMarker = vi.fn((): Promise<AnswerCode> => Promise.resolve("ok")),
   onRemoveMarker = vi.fn((): Promise<AnswerCode> => Promise.resolve("ok")),
+  onPing = vi.fn((): Promise<AnswerCode> => Promise.resolve("ok")),
 ) {
   const onClose = vi.fn();
   render(
@@ -32,9 +34,11 @@ function renderMap(
       onClose={onClose}
       onAddMarker={onAddMarker}
       onRemoveMarker={onRemoveMarker}
+      pings={new PingState(() => null)}
+      onPing={onPing}
     />,
   );
-  return { state, onAddMarker, onRemoveMarker, onClose };
+  return { state, onAddMarker, onRemoveMarker, onPing, onClose };
 }
 
 // a click on the map's canvas, which has no size in jsdom: its centre
@@ -100,6 +104,35 @@ describe("MapOverlay (Task 7a)", () => {
     expect(onAddMarker).toHaveBeenCalledWith(100, -50, "Ore");
     await waitFor(() =>
       expect(screen.queryByLabelText(t("world.map.markerLabel"))).toBeNull(),
+    );
+  });
+
+  it("pings the spot clicked instead, whatever the label (#252)", async () => {
+    const { onPing, onAddMarker } = renderMap();
+    clickMap();
+    fireEvent.change(screen.getByLabelText(t("world.map.markerLabel")), {
+      target: { value: " no name" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: t("world.map.ping") }));
+    expect(onPing).toHaveBeenCalledWith(100, -50);
+    await waitFor(() =>
+      expect(screen.queryByLabelText(t("world.map.markerLabel"))).toBeNull(),
+    );
+    expect(onAddMarker).not.toHaveBeenCalled();
+  });
+
+  it("shows why a ping was refused", async () => {
+    renderMap(
+      undefined,
+      undefined,
+      undefined,
+      vi.fn((): Promise<AnswerCode> => Promise.resolve("chat.muted")),
+    );
+    clickMap();
+    fireEvent.click(screen.getByRole("button", { name: t("world.map.ping") }));
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      codeText("chat.muted"),
     );
   });
 

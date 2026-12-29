@@ -29,6 +29,8 @@ describe("user settings (#138, #211)", () => {
       "KeyR",
       "KeyX",
       "KeyG",
+      "KeyT",
+      "KeyV",
     ]);
     expect(new Set(keys).size).toBe(keys.length);
   });
@@ -46,6 +48,23 @@ describe("user settings (#138, #211)", () => {
     const settings = userSettings({ keys: { ...keys, map: "KeyG" } });
     expect(settings?.keys.map).toBe("KeyG");
     expect(settings?.keys.drop).toBe("KeyB");
+  });
+
+  it("chats with T and pings with V, unless they are taken (Task 9, #113, #252)", () => {
+    const keys = { ...DEFAULT_USER_SETTINGS.keys } as Record<string, string>;
+    delete keys.chat;
+    delete keys.ping;
+    expect(userSettings({ keys })?.keys).toMatchObject({
+      chat: "KeyT",
+      ping: "KeyV",
+    });
+    // someone whose dropping moved to B, and the map to V
+    const saved = { ...keys, drop: "KeyB", map: "KeyV" };
+    expect(userSettings({ keys: saved })?.keys).toMatchObject({
+      map: "KeyV",
+      chat: "KeyT",
+      ping: "KeyN",
+    });
   });
 
   it("keeps saved keys and gives a new action a free one if its default is taken (#241)", () => {

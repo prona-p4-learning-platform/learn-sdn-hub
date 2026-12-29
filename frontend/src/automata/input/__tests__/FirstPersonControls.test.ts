@@ -312,7 +312,7 @@ describe("FirstPersonControls", () => {
     expect(actions.slice(5)).toEqual(["removeUp", "remove", "removeCancel"]);
   });
 
-  it("passes the drop key on, once per press (Task 6)", () => {
+  it("passes the drop and the ping key on, once per press (Tasks 6 and 9)", () => {
     const actions: ControlAction[] = [];
     const canvas = document.createElement("canvas");
     Object.defineProperty(document, "pointerLockElement", {
@@ -330,7 +330,11 @@ describe("FirstPersonControls", () => {
     window.dispatchEvent(
       new KeyboardEvent("keydown", { code: "KeyG", repeat: true }),
     );
-    expect(actions).toEqual(["drop"]);
+    hold("KeyV");
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "KeyV", repeat: true }),
+    );
+    expect(actions).toEqual(["drop", "ping"]);
   });
 
   it("ignores hotbar keys and the wheel while the mouse is free", () => {

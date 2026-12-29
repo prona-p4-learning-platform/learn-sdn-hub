@@ -20,12 +20,14 @@ import NoWebGpu from "../automata/ui/NoWebGpu";
 import SettingsDialog from "../automata/ui/SettingsDialog";
 import WorldView from "../automata/ui/WorldView";
 import { useSettings } from "../automata/settings/useSettings";
+import type { ChatState } from "../automata/world/chat";
 import type { ContainerState } from "../automata/world/container";
 import type { EntityState } from "../automata/world/entities";
 import type { GatherState } from "../automata/world/gathering";
 import type { HealthState } from "../automata/world/health";
 import type { InventoryState } from "../automata/world/inventory";
 import type { MapState } from "../automata/world/mapState";
+import type { PingState } from "../automata/world/pings";
 import type { TeamState } from "../automata/world/team";
 import type { UnlockState } from "../automata/world/unlocks";
 import { useAuthStore } from "../stores/authStore";
@@ -60,7 +62,9 @@ function Game(): JSX.Element {
     session.gathering !== null &&
     session.container !== null &&
     session.team !== null &&
-    session.health !== null;
+    session.health !== null &&
+    session.chat !== null &&
+    session.pings !== null;
 
   return (
     <Box
@@ -84,6 +88,8 @@ function Game(): JSX.Element {
           container={session.container as ContainerState}
           team={session.team as TeamState}
           health={session.health as HealthState}
+          chat={session.chat as ChatState}
+          pings={session.pings as PingState}
           isPlatformAdmin={isPlatformAdmin}
           settings={settings.synced}
           device={settings.device}

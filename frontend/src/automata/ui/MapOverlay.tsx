@@ -2,8 +2,9 @@
 // player, north up. Drag to move it, scroll to zoom; a click places a
 // marker with an optional label, and the list removes them. Each player
 // sees only their own markers, at most 100 per world, and their own death
-// crates, listed until they are empty (Stage 3 Task 8, #146). The world view opens
-// and closes it (M, Esc) and frees the mouse while it is open.
+// crates, listed until they are empty (Stage 3 Task 8, #146). The form of a
+// new marker can ping the spot for the team instead (Task 9, #252). The world
+// view opens and closes the map (M, Esc) and frees the mouse while it is open.
 
 import {
   type FormEvent,
@@ -42,6 +43,7 @@ import {
   toWorld,
 } from "../render/map/MapCanvas";
 import type { MapState } from "../world/mapState";
+import type { PingState } from "../world/pings";
 import { mapContent, useMapPainting } from "./useMapPainting";
 
 const MIN_MPP = 0.5; // metres per screen pixel, zoomed in
@@ -58,6 +60,8 @@ interface MapOverlayProps {
   // x and z in metres; resolve with the server's answer
   onAddMarker: (x: number, z: number, label: string) => Promise<AnswerCode>;
   onRemoveMarker: (markerId: number) => Promise<AnswerCode>;
+  pings: PingState;
+  onPing: (x: number, z: number) => Promise<AnswerCode>;
   mapKey?: string; // the bound key's name (Task 7b)
 }
 
@@ -72,6 +76,8 @@ export default function MapOverlay({
   onClose,
   onAddMarker,
   onRemoveMarker,
+  pings,
+  onPing,
   mapKey = "M",
 }: MapOverlayProps): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -111,7 +117,10 @@ export default function MapOverlay({
     },
     [state],
   );
-  const content = useCallback(() => mapContent(state, tiles), [state, tiles]);
+  const content = useCallback(
+    () => mapContent(state, tiles, pings),
+    [state, tiles, pings],
+  );
   useMapPainting(canvasRef, true, view, content);
 
   const currentView = (): MapView => {
@@ -177,15 +186,18 @@ export default function MapOverlay({
   };
 
   const labelValid = isMarkerLabel(label);
-  const add = (event: FormEvent) => {
-    event.preventDefault();
-    if (!placing || !labelValid || busy) return;
+  const send = (answer: Promise<AnswerCode>) => {
     setBusy(true);
-    void onAddMarker(placing.x, placing.z, label).then((code) => {
+    void answer.then((code) => {
       setBusy(false);
       if (code === "ok") setPlacing(null);
       else setNote(code);
     });
+  };
+  const add = (event: FormEvent) => {
+    event.preventDefault();
+    if (!placing || !labelValid || busy) return;
+    send(onAddMarker(placing.x, placing.z, label));
   };
   const remove = (marker: MapMarker) => {
     setNote(null);
@@ -291,6 +303,13 @@ export default function MapOverlay({
                 disabled={!labelValid || busy}
               >
                 {t("world.map.addMarker")}
+              </Button>
+              <Button
+                variant="outlined"
+                disabled={busy}
+                onClick={() => send(onPing(placing.x, placing.z))}
+              >
+                {t("world.map.ping")}
               </Button>
               <Button onClick={() => setPlacing(null)}>
                 {t("world.map.cancel")}

@@ -135,6 +135,8 @@ describe("Presence", () => {
       { playerId: 3, displayName: "Zoë" },
     ]);
     expect(changes).toBe(2); // not with their moves
+    expect(presence.nameOf(3)).toBe("Zoë");
+    expect(presence.nameOf(1)).toBeNull(); // the player's own
     presence.receive({ type: "PlayerLeft", playerId: 2 }, 0);
     expect(presence.names()).toHaveLength(1);
     expect(changes).toBe(3);

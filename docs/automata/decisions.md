@@ -1969,7 +1969,7 @@ Stage 3 Task 9 in core and on the server; the browser part follows.
 - **Gates**: core 65 suites, 1 876 tests; server 26 suites, 623 tests, and 53 integration tests; lint and type-check in both; the frontend's type-check.
 - A server test puts a platform admin beside a player on a cave floor of the test world; the moves after it are accepted.
 
-### Proposed, awaiting confirmation
+### Confirmed by the author (2026-12-29)
 
 - **A message** is one line of at most 200 code points. Line breaks become spaces; control characters, and those that turn the writing direction around, are removed.
 - **The last 100** count both channels together, so a busy team pushes out older world messages. A message belongs to the team its sender was in; whoever joins a team reads its earlier messages the next time they enter the world.
@@ -1980,7 +1980,42 @@ Stage 3 Task 9 in core and on the server; the browser part follows.
 - **Going to a player** ends on the nearest free spot 1 to 3 m from them, in the same room or cave, or in their own place where nothing beside them is free, since players do not collide. It is refused while they are high in the air. A flying platform admin keeps flying. The player is not told.
 - **Rates**: messages and pings have their own (2026-12-10 refinement entry) and do not count towards the 10 actions a second; going to a player does.
 
-## Where things stand (2026-12-28, Stage 3 Task 8)
+## 2026-12-29 — Stage 3 Task 9, part 2: chat, pings and going to a player in the browser
+
+The browser part of Stage 3 Task 9; Task 9 is finished.
+
+### Done
+
+- **Chat** (`ui/ChatPanel.tsx`, `world/chat.ts`, #253): T opens it and frees the mouse; Enter and Esc take the mouse again. The HUD stays, the world menu hides. A refused line stays, with the reason below it.
+- **Pings** (`input/pinging.ts`, `world/pings.ts`, `render/labels.ts`, #252): V, a Ping button in the map's form, a label in the world, and a ring on the map and the minimap.
+- **Players** (`ui/PlayersDialog.tsx`): a button in the world menu that shows who is in the world; platform admins go to a player from there (#228).
+- **Moderation**: Mute and Unmute in the members dialog with a "Muted" mark, and the world chat among the owner's world settings.
+- **Keys**: T and V are key actions like the others and can be changed.
+- The lab sheet has a section on chat and pings.
+
+### Checks
+
+- **Gates**: core 65 suites, 1 877 tests; server 26 suites, 623 tests, and 53 integration tests; frontend 54 files, 397 tests, and the build; backend 13 suites, 124 tests; lint and type-check in all four (7 lint warnings in frontend files this task does not touch).
+- **Open: one server test run failed.** In the first run of the gates, with all four workspaces at once, the server's unit tests ended with an error. The output was cut off, so which test failed is unknown. Nine runs after it passed, eight of them under similar load. If it comes back, keep the whole output.
+- **Browser check** (headless Chromium, software WebGPU; the world's owner Ada, Bob in her team, and a platform admin outside it): a line to the world reached all three, a line to the team only Ada and Bob. Tab switched the channel, Esc sent nothing, W typed a letter and did not walk, and lines were gone 11.5 s later. `<b>` in a message stayed text.
+- Ada pinged a spot 45 m away with V. Bob saw it in the world and on the minimap with her name, the platform admin did not, and it was gone after 10 s. Bob pinged a spot 318 m away on the map; it lay on the ground there.
+- Ada muted Bob: both channels and V were refused with the reason, he still read, and it held after he left and entered again. After Unmute he wrote again. With the world chat off neither of them could write to the world, but Bob could to the team.
+- The platform admin went to Bob in a cave 39 m below the ground and stood 1 m beside him; that was the only correction, also after walking on. A ping in the cave stayed in it. Ada, the world's owner, had no Go to, and the server refused her request.
+- Finding the spot for a ping took 4 ms on the ground and 6 ms into the sky, once per press.
+- No errors in the browsers' consoles.
+- **Changed after the check of the chat and the pings**: the channels' colours, the chat's width beside the hotbar, and the arrow below a ping's label; the later screenshots show them.
+- **Not checked in the browser**: writing and pinging while dead, going to a flying player or while flying, muting a player who is away, changed keys for T and V, and the chat above a minimap at the bottom left or in a narrow window. Core and server tests cover writing while dead, going there while flying, the refusal without room, and the mute that outlasts leaving; the layout has no test.
+
+### Confirmed by the author (2026-12-29)
+
+- **One ping per player**: a new one replaces it.
+- **The label in the world** shows through hills and walls. A ping outside the view, or more than 256 m beyond the view distance, shows only on the map and the minimap.
+- **V** hits rock, trees, buildings and the water surface; aimed at the sky it does nothing.
+- **Players** is open to everyone; only platform admins see Go to.
+- **Mute** works at once, without asking first, since it can be lifted the same way.
+- **A refused message** stays in the line, so it can be sent again.
+
+## Where things stand (2026-12-29, Stage 3 Task 9)
 
 The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.
 
@@ -2009,7 +2044,8 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 6: chests with access settings, ground piles, crates and saplings in core and on the server, with #240, and the container window, dropping and planting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals are confirmed (2026-12-28).
    - Task 7: teams: inviting, joining, leaving, roles, removal, succession and disbanding, and what a ban does, in core and on the server (#242–#245), and the team dialog, the invitation's banner and the removal of a banned player's buildings in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with three users. Its proposals are confirmed (2026-12-28).
    - Task 8: health, falls, hazard zones, healing, death and the death crate in core and on the server (#246–#249), and the health bar, the warnings, the death screen and the crate on the map in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-28).
-   Next: Task 9 (chat, pings and going to a player).
+   - Task 9: chat, pings, muting and going to a player in core and on the server (#250–#253), and the chat, the pings in the world and on the maps, the players list and the moderation in the browser (2026-12-29 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals are confirmed (2026-12-29).
+   Next: Task 10 (models, icons, avatar and cosmetic pieces).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
 6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
 

@@ -401,6 +401,14 @@ describe("GameConnection in-world frames", () => {
         cause: "fall",
         dead: null,
       },
+      {
+        type: "ChatMessage",
+        channel: "team",
+        from: "Ada",
+        text: "Hallo",
+        agoMs: 0,
+      },
+      { type: "Ping", playerId: 1, x: 0, y: 0, z: 0 },
     ];
     for (const message of messages) socket.receive(message);
     void game.request({ type: "EnterWorld", worldId: "w1" });
@@ -414,6 +422,8 @@ describe("GameConnection in-world frames", () => {
       "ContainerView",
       "TeamView",
       "Health",
+      "ChatMessage",
+      "Ping",
     ]);
   });
 

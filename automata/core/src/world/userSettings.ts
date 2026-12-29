@@ -31,6 +31,8 @@ export const KEY_ACTIONS = [
   "rotate", // Task 4: turns the ghost
   "remove", // Task 4: removes the building under the crosshair
   "drop", // Task 6: drops the selected hotbar stack (#140)
+  "chat", // Task 9: opens the chat (#113)
+  "ping", // Task 9: pings what the crosshair points at (#252)
 ] as const;
 
 export type KeyAction = (typeof KEY_ACTIONS)[number];
@@ -76,6 +78,8 @@ export const DEFAULT_USER_SETTINGS: Readonly<UserSettings> = Object.freeze({
     rotate: "KeyR",
     remove: "KeyX",
     drop: "KeyG",
+    chat: "KeyT",
+    ping: "KeyV",
   }),
   sprint: "hold",
   crouch: "hold",
@@ -89,8 +93,8 @@ export const DEFAULT_USER_SETTINGS: Readonly<UserSettings> = Object.freeze({
 const KEY_CODE = /^[A-Za-z0-9]{1,32}$/;
 
 // where a new action goes when its default key is taken (#241), in this
-// order; G and T come last, since dropping and the chat want them (#113)
-const SPARE_KEYS = [..."BVNZHJKLUIOPYGT"].map((letter) => `Key${letter}`);
+// order: the letters no action has by default
+const SPARE_KEYS = [..."BNZHJKLUIOPY"].map((letter) => `Key${letter}`);
 
 // the key a code stands for: both sides of Shift and Control are one key
 function keyOf(code: string): string {

@@ -1,6 +1,6 @@
 // A world's members and banned users (ListMembers, 100 per page, #191) with
-// what the caller may do to each: kick, ban and unban by rank (#82, #185),
-// roles and ownership transfer for the owner (#44, #46). What a banned
+// what the caller may do to each: mute (#107, #250), kick, ban and unban by
+// rank (#82, #185), roles and ownership transfer for the owner (#44, #46). What a banned
 // player built for their solo team can be removed, offered right after the
 // ban and in the list (#82, #245). Members are addressed by member id
 // (#177); usernames appear only where the server sends them (#108).
@@ -39,12 +39,22 @@ interface MembersDialogProps {
 }
 
 type Action =
-  "makeAdmin" | "makePlayer" | "transfer" | "kick" | "ban" | "unban" | "clear";
+  | "makeAdmin"
+  | "makePlayer"
+  | "transfer"
+  | "mute"
+  | "unmute"
+  | "kick"
+  | "ban"
+  | "unban"
+  | "clear";
 
 const ACTION_LABELS = {
   makeAdmin: "members.makeAdmin",
   makePlayer: "members.makePlayer",
   transfer: "members.transfer",
+  mute: "members.mute",
+  unmute: "members.unmute",
   kick: "members.kick",
   ban: "members.ban",
   unban: "members.unban",
@@ -75,7 +85,9 @@ function actionsFor(viewer: Viewer, entry: MemberEntry): Action[] {
     if (entry.role === "admin") actions.push("makePlayer", "transfer");
     if (entry.role === "player") actions.push("makeAdmin");
   }
-  if (mayActAgainst(viewer, entry)) actions.push("kick", "ban");
+  if (mayActAgainst(viewer, entry)) {
+    actions.push(entry.muted ? "unmute" : "mute", "kick", "ban");
+  }
   return actions;
 }
 
@@ -143,6 +155,12 @@ export default function MembersDialog({
         break;
       case "transfer":
         answer = await lobby.transferOwnership(worldId, memberId);
+        break;
+      case "mute":
+        answer = await lobby.mute(worldId, memberId);
+        break;
+      case "unmute":
+        answer = await lobby.unmute(worldId, memberId);
         break;
       case "kick":
         answer = await lobby.kick(worldId, memberId);
@@ -216,7 +234,7 @@ export default function MembersDialog({
                       ))}
                     </Stack>
                   }
-                  sx={{ pr: 48 }}
+                  sx={{ pr: 56 }}
                 >
                   <ListItemText
                     primary={nameOf(entry)}
@@ -240,6 +258,14 @@ export default function MembersDialog({
                             size="small"
                             color="error"
                             label={t("members.banned")}
+                          />
+                        )}
+                        {entry.muted && (
+                          <Chip
+                            component="span"
+                            size="small"
+                            color="warning"
+                            label={t("members.muted")}
                           />
                         )}
                         {entry.cleared && <span>{t("members.cleared")}</span>}

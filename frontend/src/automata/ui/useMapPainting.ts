@@ -13,10 +13,12 @@ import {
   type TileSource,
 } from "../render/map/MapCanvas";
 import type { MapState } from "../world/mapState";
+import type { PingState } from "../world/pings";
 
 export function mapContent(
   state: MapState,
   tiles: TileSource | null,
+  pings: PingState,
 ): MapContent {
   return {
     tiles,
@@ -25,6 +27,8 @@ export function mapContent(
     markers: state.markers,
     crates: state.crates,
     crateLabel: t("building.deathCrate"),
+    pings: pings.at(performance.now()),
+    ownPing: t("ping.you"),
     pose: state.pose,
   };
 }

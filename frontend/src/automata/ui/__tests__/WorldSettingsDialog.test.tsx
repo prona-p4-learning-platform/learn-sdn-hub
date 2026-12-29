@@ -51,6 +51,21 @@ describe("WorldSettingsDialog (#44, #87, #139, #146)", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
   });
 
+  it("switches the world chat off (#107)", async () => {
+    const lobby = fakeLobby();
+    renderDialog(lobby);
+    await screen.findByText("42");
+    const chat = field(t("settings.worldChat"));
+    expect(chat.value).toBe("on");
+    fireEvent.change(chat, { target: { value: "off" } });
+    fireEvent.click(screen.getByRole("button", { name: t("common.save") }));
+    await waitFor(() =>
+      expect(lobby.updateWorldSettings).toHaveBeenCalledWith("w1", {
+        worldChat: false,
+      }),
+    );
+  });
+
   it("refuses a number out of range without sending", async () => {
     const lobby = fakeLobby();
     renderDialog(lobby);

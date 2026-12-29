@@ -43,6 +43,8 @@ export function fakeLobby(): FakeLobby {
     ban: ok(),
     unban: ok(),
     removeBuildings: ok(),
+    mute: ok(),
+    unmute: ok(),
     transferOwnership: ok(),
     deleteWorld: ok(),
     restoreWorld: ok(),

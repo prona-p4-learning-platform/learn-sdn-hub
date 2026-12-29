@@ -121,6 +121,11 @@ export class Presence {
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
   }
 
+  // the name of another player in the world, or null
+  nameOf(playerId: number): string | null {
+    return this.players.get(playerId)?.displayName ?? null;
+  }
+
   private changed(): void {
     this.version++;
     for (const listener of this.listeners) listener();

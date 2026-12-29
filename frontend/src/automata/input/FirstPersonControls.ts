@@ -17,6 +17,7 @@
 // Task 5 also passes on the remove key coming up (a tap on a belt takes one
 // metre, holding it more), or the mouse being freed while it is down. Task
 // 6 adds the drop key (G); the right button also plants a sapling in hand.
+// Task 9 adds the ping key (V); the chat key is the world view's.
 //
 // Mouse look reads raw movement where the browser offers it
 // (unadjustedMovement). Under pointer lock on Windows, browsers now and then
@@ -62,6 +63,7 @@ export type ControlAction =
   | "removeUp"
   | "removeCancel"
   | "drop"
+  | "ping"
   | "cancel";
 
 const HOTBAR_KEY = /^Digit([1-8])$/;
@@ -229,6 +231,7 @@ export class FirstPersonControls {
       if (this.is(event.code, "interact")) this.onAction("interact");
       if (this.is(event.code, "rotate")) this.onAction("rotate");
       if (this.is(event.code, "drop")) this.onAction("drop");
+      if (this.is(event.code, "ping")) this.onAction("ping");
       if (this.is(event.code, "remove")) {
         this.removeDown = true;
         this.onAction("remove");

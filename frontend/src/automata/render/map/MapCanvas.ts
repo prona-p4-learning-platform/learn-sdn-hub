@@ -1,7 +1,7 @@
 // Drawing the map and the minimap on a 2D canvas (Stage 2 Task 7a): the
 // terrain tiles from the terrain workers, the fog over every cell the
-// player has not explored, their markers and death crates, and an arrow
-// where they stand.
+// player has not explored, their markers and death crates, their team's
+// pings (Stage 3 Task 9), and an arrow where they stand.
 // North is up. The map overlay and the minimap share this; only their
 // view (centre and zoom) differs.
 
@@ -15,6 +15,7 @@ import {
 
 import type { TerrainWorkerPool } from "../../workers/TerrainWorkerPool";
 import type { MapPose } from "../../world/mapState";
+import type { ShownPing } from "../../world/pings";
 import {
   MAP_SCALES,
   MAP_TILE_PIXELS,
@@ -117,6 +118,8 @@ export interface MapContent {
   markers: readonly MapMarker[];
   crates: readonly MapCrate[];
   crateLabel: string;
+  pings: readonly ShownPing[];
+  ownPing: string; // the label of the player's own
   pose: MapPose;
 }
 
@@ -126,6 +129,8 @@ const PLAYER = "#ffffff";
 const MARKER = "#e0453a";
 const DEATH_CRATE = "#f2a33a";
 const CRATE_HALF = 6; // pixels
+const PING = "#4fc3f7";
+const PING_RADIUS = 9;
 const UNITS = 256; // marker positions are 1/256 m
 
 // world metres to canvas pixels
@@ -325,6 +330,22 @@ export class MapPainter {
       ctx.strokeStyle = "#ffffff";
       ctx.stroke();
       if (marker.label !== "") label(marker.label, sx, sy - 9);
+    }
+
+    // pings: a ring around a dot (#252)
+    for (const ping of content.pings) {
+      const { sx, sy } = toScreen(view, ping.x, ping.z);
+      if (!visible(sx, sy)) continue;
+      ctx.fillStyle = PING;
+      ctx.beginPath();
+      ctx.arc(sx, sy, 3, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = PING;
+      ctx.beginPath();
+      ctx.arc(sx, sy, PING_RADIUS, 0, 2 * Math.PI);
+      ctx.stroke();
+      label(ping.name ?? content.ownPing, sx, sy - PING_RADIUS - 4);
     }
 
     // the player: an arrow pointing where they look

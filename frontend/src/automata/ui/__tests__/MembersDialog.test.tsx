@@ -69,11 +69,13 @@ describe("MembersDialog rank rules (#46, #82, #185)", () => {
     expect(await actions("Ada")).toEqual([
       t("members.makePlayer"),
       t("members.transfer"),
+      t("members.mute"),
       t("members.kick"),
       t("members.ban"),
     ]);
     expect(await actions("Pia")).toEqual([
       t("members.makeAdmin"),
+      t("members.mute"),
       t("members.kick"),
       t("members.ban"),
     ]);
@@ -88,7 +90,11 @@ describe("MembersDialog rank rules (#46, #82, #185)", () => {
     renderDialog(lobbyAs("admin", "m-other-admin"));
     expect(await actions("Olga")).toEqual([]);
     expect(await actions("Ada")).toEqual([]);
-    expect(await actions("Pia")).toEqual([t("members.kick"), t("members.ban")]);
+    expect(await actions("Pia")).toEqual([
+      t("members.mute"),
+      t("members.kick"),
+      t("members.ban"),
+    ]);
     expect(await actions(noName)).toEqual([
       t("members.unban"),
       t("members.clear"),
@@ -98,16 +104,25 @@ describe("MembersDialog rank rules (#46, #82, #185)", () => {
   it("lets a platform admin kick and ban the owner, but not change roles", async () => {
     renderDialog(lobbyAs(undefined), true);
     expect(await actions("Olga")).toEqual([
+      t("members.mute"),
       t("members.kick"),
       t("members.ban"),
     ]);
-    expect(await actions("Ada")).toEqual([t("members.kick"), t("members.ban")]);
+    expect(await actions("Ada")).toEqual([
+      t("members.mute"),
+      t("members.kick"),
+      t("members.ban"),
+    ]);
   });
 
   it("offers nothing against oneself, also to a platform admin", async () => {
     renderDialog(lobbyAs("admin", "m-admin"), true);
     expect(await actions("Ada")).toEqual([]);
-    expect(await actions("Pia")).toEqual([t("members.kick"), t("members.ban")]);
+    expect(await actions("Pia")).toEqual([
+      t("members.mute"),
+      t("members.kick"),
+      t("members.ban"),
+    ]);
   });
 
   it("shows usernames only when the server sends them (#108)", async () => {
@@ -132,6 +147,37 @@ describe("MembersDialog actions", () => {
       expect(lobby.kick).toHaveBeenCalledWith("w1", "m-player"),
     );
     await waitFor(() => expect(lobby.listMembers).toHaveBeenCalledTimes(2));
+  });
+
+  it("mutes at once, shows it, and lifts it again (#107, #250)", async () => {
+    const lobby = lobbyAs("owner", "m-owner");
+    renderDialog(lobby);
+    const button = async (name: string) =>
+      within(await screen.findByRole("listitem", { name: "Pia" })).getByRole(
+        "button",
+        { name },
+      );
+    const listed = (muted: boolean) =>
+      lobby.listMembers.mockResolvedValue({
+        code: "ok",
+        data: {
+          members: [{ ...members[2], ...(muted ? { muted } : {}) }],
+          total: 1,
+        },
+      });
+    const mute = await button(t("members.mute"));
+    listed(true);
+    fireEvent.click(mute);
+    expect(await screen.findByText(t("members.muted"))).toBeTruthy();
+    expect(lobby.mute).toHaveBeenCalledWith("w1", "m-player");
+
+    const unmute = await button(t("members.unmute"));
+    listed(false);
+    fireEvent.click(unmute);
+    await waitFor(() =>
+      expect(screen.queryByText(t("members.muted"))).toBeNull(),
+    );
+    expect(lobby.unmute).toHaveBeenCalledWith("w1", "m-player");
   });
 
   it("offers to remove what a player built right after the ban (#82)", async () => {

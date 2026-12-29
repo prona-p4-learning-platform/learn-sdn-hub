@@ -197,13 +197,13 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 - Create: `automata/server/src/world/Chat.ts` (the last 100 messages per world in memory only; the owner switches world chat off; world admins mute, #107, through the lobby's `Mute` and `Unmute`, since a mute is stored, #250); `WorldRuntime.goTo` (platform admins only, the nearest free spot within 3 m of the player, #228).
 - Create: `frontend/src/automata/ui/ChatPanel.tsx` (T opens it, #113); pings on the map and in the world; "Go to" in the presence list for platform admins.
 
-- [ ] **Step 1:** Failing core tests: guards, length limits.
-- [ ] **Step 2:** Failing server tests: team chat reaches the team only; world chat off refuses; a muted player is refused; the rate limit; go to player refused for others, and lands a platform admin beside the target without a correction.
-- [ ] **Step 3:** Failing frontend tests: T opens the chat and sends; a ping shows on the map; "Go to" only for platform admins.
-- [ ] **Step 4:** Implement.
-- [ ] **Step 5:** Browser check, two users plus a platform admin: chat in both channels, ping, mute; the admin goes to a player in a cave.
-- [ ] **Step 6:** Record the chat details in the decision log.
-- [ ] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): chat, pings and going to a player`
+- [x] **Step 1:** Failing core tests: guards, length limits.
+- [x] **Step 2:** Failing server tests: team chat reaches the team only; world chat off refuses; a muted player is refused; the rate limit; go to player refused for others, and lands a platform admin beside the target without a correction.
+- [x] **Step 3:** Failing frontend tests: T opens the chat and sends; a ping shows on the map; "Go to" only for platform admins.
+- [x] **Step 4:** Implement.
+- [x] **Step 5:** Browser check, two users plus a platform admin: chat in both channels, ping, mute; the admin goes to a player in a cave.
+- [x] **Step 6:** Record the chat details in the decision log.
+- [x] **Step 7:** Gates (core, server incl. integration, frontend). **Commit** `feat(automata): chat, pings and going to a player` *(two commits, as for Tasks 4 to 8: core and server, then the browser part)*
 
 ### Task 10: Models, icons, avatar and cosmetic pieces
 

@@ -23,14 +23,16 @@ only this name, never your username.
 ## Worlds and roles
 
 The **owner** of a world changes its settings (name, public or private, maximum
-players, building limits, items on death), appoints world admins, can hand the
-world over to a world admin, and can delete the world. A deleted world is kept
-for a grace period (7 days by default), during which its owner can restore it.
+players, building limits, items on death, world chat), appoints world admins,
+can hand the world over to a world admin, and can delete the world. A deleted
+world is kept for a grace period (7 days by default), during which its owner can
+restore it.
 
 **World admins** create and revoke invite codes and can kick or ban players. A
 kicked player can come back with a valid invite code; a banned player cannot,
 and leaves their team. The owner and admins can then also remove everything the
-player built for their solo team.
+player built for their solo team. They can also **mute** a player, who then
+reads the chat but neither writes nor pings until the mute is lifted.
 
 Owners and admins find these in a world's menu in **My worlds** and, inside the
 world, in the menu that Esc shows.
@@ -63,6 +65,25 @@ shows your team and invites players who are in the same world.
 
 The game says what stays behind before you join or leave.
 
+## Chat and pings
+
+T opens the chat at the bottom left. Tab switches between your **team** and
+everyone in the **world**, Enter sends the line and goes back to the game, and
+Esc closes the chat without sending. New messages show for 10 seconds while you
+play; the open chat shows the earlier ones too.
+
+- Only your team reads the team chat, not even the world's owner does.
+- When you enter a world, you see its last messages. They are not stored: once
+  nobody is in the world, they are soon gone.
+- The owner can switch the world chat off in the world settings. The team chat
+  stays on.
+
+**Pings** show your team a spot. V pings what the crosshair points at; on the
+map, click the spot and then **Ping**. For 10 seconds your team sees it in the
+world, on the map and on the minimap, with your name and the distance.
+
+**Players** in the world menu shows who is in the world.
+
 ## Controls
 
 | Action                                 | Control                  |
@@ -84,6 +105,8 @@ The game says what stays behind before you join or leave.
 | Remove 1 m of a belt, a whole stretch  | tap X, hold X            |
 | Open a chest, empty a pile or crate    | E                        |
 | Drop the stack in hand                 | G                        |
+| Open the chat                          | T                        |
+| Ping a spot for your team              | V                        |
 | Plant the sapling in hand              | right click              |
 | Use the salve in hand                  | right click              |
 | Release the mouse, show the world menu | Esc                      |
@@ -185,9 +208,10 @@ this in the world settings, so that players keep everything.
 
 The map (M, or **Map** in the world menu) shows the area you have explored:
 everything within about 160 m of where you have been. Drag to move it and scroll
-to zoom. Click on the map to place a marker with an optional label; the list
-next to the map removes markers. Each player has up to 100 markers per world,
-and only they see them. It also marks your death crates until they are empty.
+to zoom. Click on the map to place a marker with an optional label, or to ping
+the spot for your team; the list next to the map removes markers. Each player
+has up to 100 markers per world, and only they see them. It also marks your
+death crates until they are empty.
 The minimap shows the area around you, in the top right corner unless the
 settings put it in another one; the world menu or the settings hide or show it.
 

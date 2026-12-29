@@ -33,6 +33,9 @@ function renderMenu(
   const onMinimapShown = vi.fn();
   const onOpenSettings = vi.fn();
   const onOpenLabSheet = vi.fn();
+  const onGoTo = vi.fn((_playerId: number) =>
+    Promise.resolve<AnswerCode>("ok"),
+  );
   const team = teamState();
   const presence = presenceOf({ 14: "Eve" });
   const menu = (shown: boolean) => (
@@ -54,6 +57,7 @@ function renderMenu(
       team={team}
       presence={presence}
       onTeam={() => Promise.resolve({ code: "ok" })}
+      onGoTo={onGoTo}
     />
   );
   const { rerender } = render(menu(true));
@@ -66,12 +70,13 @@ function renderMenu(
     onMinimapShown,
     onOpenSettings,
     onOpenLabSheet,
+    onGoTo,
   };
 }
 
 // the moderation buttons once the caller's role is known (Return to spawn,
-// the map, the team, the settings and the lab sheet are always there, and
-// have their own tests)
+// the map, the team, the players, the settings and the lab sheet are always
+// there, and have their own tests)
 function moderation(): string[] {
   return screen
     .getAllByRole("button")
@@ -81,6 +86,7 @@ function moderation(): string[] {
         name !== t("world.returnToSpawn") &&
         name !== MAP &&
         name !== t("team.open") &&
+        name !== t("players.open") &&
         name !== t("world.settings") &&
         name !== t("menu.labSheet"),
     );
@@ -178,6 +184,7 @@ describe("WorldMenu: moderation inside a world (#195)", () => {
       t("world.returnToSpawn"),
       MAP,
       t("team.open"),
+      t("players.open"),
       t("world.settings"),
       t("menu.labSheet"),
     ]);
@@ -239,6 +246,22 @@ describe("WorldMenu: team (Stage 3 Task 7)", () => {
       await screen.findByText(t("team.title", { name: "Hütte" })),
     ).toBeTruthy();
     expect(screen.getByRole("listitem", { name: "Eve" })).toBeTruthy();
+  });
+});
+
+describe("WorldMenu: players (Stage 3 Task 9)", () => {
+  it("shows who is here, and lets a platform admin go to them (#228)", async () => {
+    const { onGoTo } = renderMenu(lobbyAs(undefined), true);
+    fireEvent.click(screen.getByRole("button", { name: t("players.open") }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: t("players.goToName", { name: "Eve" }),
+      }),
+    );
+    expect(onGoTo).toHaveBeenCalledWith(14);
+    await waitFor(() =>
+      expect(screen.queryByText(t("players.title"))).toBeNull(),
+    );
   });
 });
 

@@ -56,6 +56,7 @@ interface Form {
   perTeam: string;
   perWorld: string;
   itemsOnDeath: ItemsOnDeath;
+  worldChat: boolean;
 }
 
 const LIMIT_KEYS: readonly LimitKey[] = ["perPlayer", "perTeam", "perWorld"];
@@ -92,6 +93,7 @@ function formOf(details: WorldDetails): Form {
     perTeam: String(details.buildingLimits.perTeam),
     perWorld: String(details.buildingLimits.perWorld),
     itemsOnDeath: details.itemsOnDeath,
+    worldChat: details.worldChat,
   };
 }
 
@@ -159,6 +161,9 @@ export default function WorldSettingsDialog({
     if (Object.keys(limits).length > 0) changes.buildingLimits = limits;
     if (current.itemsOnDeath !== stored.itemsOnDeath) {
       changes.itemsOnDeath = current.itemsOnDeath;
+    }
+    if (current.worldChat !== stored.worldChat) {
+      changes.worldChat = current.worldChat;
     }
     return changes;
   };
@@ -352,6 +357,22 @@ export default function WorldSettingsDialog({
               <option value="keepEverything">
                 {t("settings.itemsOnDeath.keepEverything")}
               </option>
+            </TextField>
+            <TextField
+              id="world-settings-world-chat"
+              select
+              label={t("settings.worldChat")}
+              value={form.worldChat ? "on" : "off"}
+              disabled={!editable}
+              onChange={(event) => {
+                setSaved(false);
+                setForm({ ...form, worldChat: event.target.value === "on" });
+              }}
+              slotProps={{ select: { native: true } }}
+              fullWidth
+            >
+              <option value="on">{t("settings.worldChat.on")}</option>
+              <option value="off">{t("settings.worldChat.off")}</option>
             </TextField>
 
             {editable && details.purgeAt === undefined && (

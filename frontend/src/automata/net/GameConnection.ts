@@ -32,6 +32,7 @@ import {
   type Move,
   type Notice,
   type ObjectHarvested,
+  type Ping,
   type PlayerJoined,
   type PlayerLeft,
   type PlayerStates,
@@ -117,7 +118,9 @@ export type WorldMessage =
   | ObjectHarvested
   | ContainerView
   | TeamView
-  | Health;
+  | Health
+  | ChatMessage
+  | Ping;
 
 export type ConnectionState =
   | { status: "connecting" }
@@ -449,6 +452,8 @@ export class GameConnection {
       case "ContainerView":
       case "TeamView":
       case "Health":
+      case "ChatMessage":
+      case "Ping":
         if (this.phaseValue === "world") this.worldListeners.emit(message);
         return;
       default:

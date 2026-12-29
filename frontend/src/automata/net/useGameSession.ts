@@ -2,21 +2,24 @@
 // and phase for React, the lobby client, and the presence model, the map
 // state (Task 7a), the inventory (Stage 3 Task 1) and the entities around
 // the player (Task 2), the team's unlocks and the gathering progress (Task
-// 3), the open container (Task 6), the player's team (Task 7) and health
-// (Task 8) fed from the first Welcome on (so nothing is missed before the world view mounts,
-// and a remounted view keeps them).
+// 3), the open container (Task 6), the player's team (Task 7), health (Task
+// 8), and the chat and the team's pings (Task 9) fed from the first Welcome
+// on (so nothing is missed before the world view mounts, and a remounted view
+// keeps them).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReasonCode, Welcome } from "@learn-sdn-hub/automata-core";
 
 import createWebSocket from "../../api/WebSocket";
 import { useAuthStore } from "../../stores/authStore";
+import { ChatState } from "../world/chat";
 import { ContainerState } from "../world/container";
 import { EntityState } from "../world/entities";
 import { GatherState } from "../world/gathering";
 import { HealthState } from "../world/health";
 import { InventoryState } from "../world/inventory";
 import { MapState } from "../world/mapState";
+import { PingState } from "../world/pings";
 import { Presence, yawFromWire } from "../world/presence";
 import { TeamState } from "../world/team";
 import { UnlockState } from "../world/unlocks";
@@ -47,6 +50,8 @@ export interface GameSession {
   container: ContainerState | null; // the container open, this stay
   team: TeamState | null; // the player's team and invitations, this stay
   health: HealthState | null; // the player's health, this stay
+  chat: ChatState | null; // the chat, this stay
+  pings: PingState | null; // the team's pings, this stay
   state: ConnectionState;
   phase: Phase;
   worldId: string | null; // the world of the last Welcome, while in it
@@ -94,6 +99,10 @@ export function useGameSession(assignment: string): GameSession {
   const teamRef = useRef<TeamState | null>(null);
   const [health, setHealth] = useState<HealthState | null>(null);
   const healthRef = useRef<HealthState | null>(null);
+  const [chat, setChat] = useState<ChatState | null>(null);
+  const chatRef = useRef<ChatState | null>(null);
+  const [pings, setPings] = useState<PingState | null>(null);
+  const pingsRef = useRef<PingState | null>(null);
   const [notice, setNotice] = useState<AnswerCode | null>(null);
   const [displayNameRequired, setDisplayNameRequired] = useState(false);
   const enterAfterName = useRef<string | null>(null);
@@ -121,6 +130,10 @@ export function useGameSession(assignment: string): GameSession {
           setTeam(null);
           healthRef.current = null;
           setHealth(null);
+          chatRef.current = null;
+          setChat(null);
+          pingsRef.current = null;
+          setPings(null);
           setWorldId(null);
           setWelcome(null);
         }
@@ -168,6 +181,14 @@ export function useGameSession(assignment: string): GameSession {
           healthRef.current?.receive(message, performance.now());
           return;
         }
+        if (message.type === "ChatMessage") {
+          chatRef.current?.receive(message, performance.now());
+          return;
+        }
+        if (message.type === "Ping") {
+          pingsRef.current?.receive(message, performance.now());
+          return;
+        }
         presence.receive(message, performance.now());
         if (message.type === "Welcome") {
           // the map starts over with each stay, like the welcome
@@ -194,6 +215,10 @@ export function useGameSession(assignment: string): GameSession {
           setTeam(teamRef.current);
           healthRef.current = new HealthState();
           setHealth(healthRef.current);
+          chatRef.current = new ChatState();
+          setChat(chatRef.current);
+          pingsRef.current = new PingState((id) => presence.nameOf(id));
+          setPings(pingsRef.current);
           setWorldId(message.worldId);
           setWelcome(message);
         }
@@ -251,6 +276,8 @@ export function useGameSession(assignment: string): GameSession {
     container,
     team,
     health,
+    chat,
+    pings,
     state,
     phase,
     worldId,
