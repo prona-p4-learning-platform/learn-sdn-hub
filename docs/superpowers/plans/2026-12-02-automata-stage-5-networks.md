@@ -49,7 +49,7 @@
 
 ### Task 5: Electric machines and tiers 2–6
 
-Constructor, assembler, foundry, mixer, manufacturer, refinery, electric smelter (#154), extractors Mk2–Mk5 (#155), tree farm (12 wood + 2 resin, #152); the by-product rule of the refinery (#92); entry recipes per phase (#64); the advanced scanner's ruin search (tier 3). Placeholder models and icons for every new entry (#111). Tests: each tier's reference chain from catalogue section 9 at its per-minute rates.
+Constructor, assembler, foundry, mixer, manufacturer, refinery, electric smelter (#154), extractors Mk2–Mk5 (#155), tree farm (12 wood + 2 resin, #152); the by-product rule of the refinery (#92); entry recipes per phase (#64); the advanced scanner's ruin search (tier 3). Building on cave floors (#259): placement knows only the surface until then (`automata/core/src/grid/placement.ts`), and the deposits of tier 3 and up lie in caves. Placeholder models and icons for every new entry (#111). Tests: each tier's reference chain from catalogue section 9 at its per-minute rates.
 
 ### Task 6: Hazards, suits and beacons
 

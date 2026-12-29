@@ -1,12 +1,14 @@
 // The per-frame uniforms every world layer shares (shaders: struct Frame):
-// the view-projection, the light of the day cycle, the fog and the
-// player's light. One buffer, written once per frame.
+// the view-projection, the light of the day cycle, the fog, the player's
+// light and the lanterns' (lights.ts). One buffer, written once per frame.
 
 import type { Lighting } from "./lighting";
 import { PLAYER_LIGHT_RADIUS } from "./lighting";
+import { type Light, MAX_LANTERNS } from "./lights";
 import type { Mat4 } from "./math";
 
-export const FRAME_UNIFORM_SIZE = 64 + 6 * 16;
+const LANTERNS_AT = 40; // floats before the lanterns
+export const FRAME_UNIFORM_SIZE = LANTERNS_AT * 4 + MAX_LANTERNS * 16;
 
 export class FrameUniforms {
   readonly buffer: GPUBuffer;
@@ -26,6 +28,7 @@ export class FrameUniforms {
     light: Lighting,
     camera: { x: number; y: number; z: number },
     viewDistance: number,
+    lanterns: readonly Light[] = [], // at most MAX_LANTERNS
   ): void {
     const d = this.data;
     d.set(viewProjection, 0);
@@ -38,7 +41,13 @@ export class FrameUniforms {
       [wrap(camera.x), wrap(camera.y), wrap(camera.z), PLAYER_LIGHT_RADIUS],
       32,
     );
-    d.set([...light.skyTop, 0], 36);
+    d.set([...light.skyTop, lanterns.length], 36);
+    lanterns.forEach(({ x, y, z, strength }, i) => {
+      d.set(
+        [x - camera.x, y - camera.y, z - camera.z, strength],
+        LANTERNS_AT + i * 4,
+      );
+    });
     this.device.queue.writeBuffer(this.buffer, 0, d);
   }
 

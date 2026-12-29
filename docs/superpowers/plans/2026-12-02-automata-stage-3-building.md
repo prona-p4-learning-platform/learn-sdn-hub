@@ -212,15 +212,15 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 - Create: `frontend/src/automata/render/gltf/glb.ts` (#174): a minimal GLB parser for meshes, named child nodes and their transforms (#221), the shared palette's UVs (#222).
 - Modify: `frontend/src/automata/render/entityModels.ts`: placeholders built in code for every tier 0–1 building and item (#111), with port collars (#218); a model from `automata/assets` replaces its placeholder where one exists.
 - Create: `frontend/src/automata/render/icons.ts`: icons rendered from the models (#111, #224) until the author's PNGs exist.
-- Modify: `frontend/src/automata/render/layers/PresenceLayer.ts`: the avatar of #225 instead of the presence placeholder; held tools in first person (#225).
-- Cosmetic pieces of #136 (walls, roofs, stairs, railings, lanterns as light sources in caves and at night).
+- Modify: `frontend/src/automata/render/layers/PresenceLayer.ts`: the avatar of #225 instead of the presence placeholder; held tools in first person (#225) and on the avatar (#256, `held` in core's `PlayerState` and on the server).
+- Cosmetic pieces of #136 (walls, roofs, stairs, railings, lanterns as light sources in caves and at night); railings, roofs and lanterns block only where one sees them (#254, core's `shapeBoxes`).
 - Test: the asset test of #51 (every catalogue id of tiers 0–1 has a model or placeholder and an icon); the parser against a small GLB fixture.
 
-- [ ] **Step 1:** Failing frontend tests: the parser reads the fixture's meshes, nodes and palette UVs; the asset test.
-- [ ] **Step 2:** Implement.
-- [ ] **Step 3:** Browser check: every placeable building with its model or placeholder and collars; icons in the hotbar and inventory; the avatar and held tools; lanterns light a cave.
-- [ ] **Step 4:** Record the model details in the decision log.
-- [ ] **Step 5:** Gates (frontend). **Commit** `feat(automata): models, icons, avatar and cosmetic pieces`
+- [x] **Step 1:** Failing frontend tests: the parser reads the fixture's meshes, nodes and palette UVs; the asset test.
+- [x] **Step 2:** Implement.
+- [x] **Step 3:** Browser check: every placeable building with its model or placeholder and collars; icons in the hotbar and inventory; the avatar and held tools; lanterns light a cave.
+- [x] **Step 4:** Record the model details in the decision log.
+- [x] **Step 5:** Gates (frontend). **Commit** `feat(automata): models, icons, avatar and cosmetic pieces` *(after a commit for core and the server, #254 and #256, and a fix for players caught beside an edge)*
 
 ### Task 11: Verification
 
@@ -235,7 +235,7 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
   - join one team and check what moved;
   - restart the server and find everything in place.
 - [ ] **Step 4:** Numbers for the review comment: bytes per second per client in a world with 1 000 buildings; time of a full region snapshot; fps with 1 000 buildings in view.
-- [ ] **Step 5:** Update the decision log's "Where things stand", ask the author again whether to change the build keys (Q, R, X, right click; Task 4 part 2 entry) and whether v1 gets traversal gear (open question 93), tick this plan's boxes, and draft the review comment for issue 443 (gates, manual check, screenshots, numbers, AI usage; spec section 25) for the author to post. **Commit** `docs(automata): stage 3 verification` (if docs changed)
+- [ ] **Step 5:** Update the decision log's "Where things stand", ask the author again whether to change the build keys (Q, R, X, right click; Task 4 part 2 entry) and whether v1 gets traversal gear (open question 93) and a physics engine (open question 107), tick this plan's boxes, and draft the review comment for issue 443 (gates, manual check, screenshots, numbers, AI usage; spec section 25) for the author to post. **Commit** `docs(automata): stage 3 verification` (if docs changed)
 
 ## Acceptance criteria
 

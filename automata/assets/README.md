@@ -9,7 +9,17 @@ The asset brief for the Automata game: what to make, at which sizes, and how mod
 | `tools/` | dev scripts, such as the blockout generator |
 | `blockouts/` | generated blockouts, not in git (see *Blockouts*) |
 
-Name files by their catalogue id. Buildings have their ids already, in [`automata/core/src/catalog/shapes.ts`](../core/src/catalog/shapes.ts); items and the rest get theirs with Stage 4 Task 1. Exports go to `frontend/src/automata/assets/models/<id>.glb` and `icons/<id>.png`. A Vitest test checks that every catalogue id has a model or a placeholder and an icon (#51, #111). Until a model exists, a placeholder built in code stands in (`frontend/src/automata/render/placeholders.ts`).
+Name files by their catalogue id. Buildings have their ids already, in [`automata/core/src/catalog/shapes.ts`](../core/src/catalog/shapes.ts); items and the rest get theirs with Stage 4 Task 1. Exports go to `frontend/src/automata/assets/models/<id>.glb` and `icons/<id>.png`, the palette to `frontend/src/automata/assets/palette.png`. The game picks a file up by its name; one it cannot read logs a warning in the browser's console. A Vitest test checks that every catalogue id has a model or a placeholder and an icon, and that every model's name is known (#51, #111). Until a model exists, a placeholder built in code stands in (`frontend/src/automata/render/`: `buildingPlaceholders.ts`, `itemPlaceholders.ts`, `avatar.ts`, `collars.ts`).
+
+Names beyond the catalogue's ids:
+
+| File | Shows |
+|---|---|
+| `<item>_held.glb` | the item in a hand, e.g. `stoneAxe_held.glb` (see *Avatar and held tools*) |
+| `avatar.glb`, `avatar_crouched.glb`, `avatar_holding.glb`, `avatar_crouched_holding.glb` | the avatar's poses |
+| `collar_belt_in.glb`, `collar_belt_out.glb`, `collar_pipe.glb` | the port collars; tinted swatches take the port's colour |
+
+Not loaded yet: the pieces of belts, pipes, supports and vertical belts (#226), which are put together from several parts, and the world objects.
 
 ## Units, axes and export (#51)
 
@@ -52,7 +62,7 @@ Machine tops and foundations are walkable (#104).
 
 Every building's footprint, ports and wire anchors are in [`shapes.ts`](../core/src/catalog/shapes.ts) and in catalogue section 12. The blockouts show them in 3D.
 
-- **Footprint (#215):** width × depth × height in whole metres. Width runs along X, across the front; depth along Z, the direction of flow. **The model stays inside this box**, height included, so neighbours touching it never intersect.
+- **Footprint (#215):** width × depth × height in whole metres. Width runs along X, across the front; depth along Z, the direction of flow. **The model stays inside this box**, height included, so neighbours touching it never intersect. Railings, lanterns and roofs block only where one sees them (#254, #255), so their models stay inside the smaller boxes of `shapeBoxes` in [`entities.ts`](../core/src/grid/entities.ts): a railing 0.25 m deep on the front edge, a lantern 0.375 m wide, a roof with a 0.25 m deck on top of 0.25 m wide beams along its edges.
 - **Ports (#216, #217):** a port is the outer face of one edge cell of the footprint. Its **anchor** is that face's centre, 0.5 m above the bottom of the cell's row. A belt's top surface or a pipe's axis passes through the anchor.
   - Belts run through cell centres, so on a face 2 or 4 m wide a port sits at ±0.5 m, never in the middle.
   - Inputs are on the back (−Z), outputs on the front (+Z). On even faces items sit left of the centre (x = −0.5) and fluids right of it (x = +0.5). On odd faces one port takes the centre and two take −1 and +1.
@@ -76,7 +86,7 @@ Every building's footprint, ports and wire anchors are in [`shapes.ts`](../core/
 
 ## Icons (#224)
 
-- **Item icons** are rendered from the GLB by a script in `tools/`, which comes with the first real models: 128 × 128 PNG with transparency, one fixed camera and light, so nobody paints them by hand.
+- **Item icons** are rendered from the GLB by a script in `tools/`, which comes with the first real models: 128 × 128 PNG with transparency, one fixed camera and light, so nobody paints them by hand. Until then the game draws them itself from the models (`frontend/src/automata/render/icons.ts`).
 - **Status and UI icons** are SVG on a 24 px grid.
 
 ## World objects
@@ -98,8 +108,8 @@ Their sizes are tied to colliders and placement already in code (#205); the plac
 
 ## Avatar and held tools (#225)
 
-- **Avatar:** a simple model for other players, sized to the player's capsule (1.8 m tall, 0.6 m wide), origin at the feet, facing +Z.
-- **First-person models:** the axe, the pickaxes per tier, the scanner and the healing items. The origin is the grip.
+- **Avatar:** a simple model for other players, sized to the player's capsule (1.8 m tall, 0.6 m wide), origin at the feet, facing +Z. Crouched it is 1.2 m tall. Tinted swatches take the player's colour. In the two holding poses the right hand (−X) is at (−0.25, 1.14, 0.42), crouched at (−0.25, 0.68, 0.42); the game puts the held item there (#256).
+- **First-person models:** the axe, the pickaxes per tier, the scanner and the healing items. The origin is the grip, the handle points up (+Y) and the front faces +Z. The same model shows in the player's own view and in the avatar's hand; an item without one is shown smaller instead.
 
 ## What to make
 

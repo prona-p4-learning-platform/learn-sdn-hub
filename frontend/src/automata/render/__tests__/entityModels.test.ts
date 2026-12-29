@@ -7,18 +7,17 @@ import {
   portAnchor,
 } from "@learn-sdn-hub/automata-core";
 
+import { portColour } from "../collars";
 import {
   ENTITY_INSTANCE_FLOATS,
-  entityColour,
   entityInstances,
   entityModel,
   entityModelKey,
   ghostModel,
-  portColour,
 } from "../entityModels";
-import { PLACEHOLDER_FLOATS } from "../placeholders";
+import { PLACEHOLDER_FLOATS, SURFACE } from "../placeholders";
 
-// placeholder models of buildings and their instances (Stage 3 Task 2)
+// the models of placed buildings and their instances (Stage 3 Task 2 on)
 
 function entity(
   entityId: number,
@@ -75,24 +74,32 @@ describe("entity instances", () => {
     expect(furnace.slice(4)).toEqual([1, 1, 1, 1, 0, 0, 0, 0]);
   });
 
-  it("draws a cube per kind of item in a pile, on the ground (Task 6)", () => {
+  it("shows the model of each kind of item in a pile, on the ground (#140)", () => {
     const pile = (items: string[]): Entity => ({
       ...entity(1, "groundPile", 0, 0, 1),
       config: { rise: 128, items },
     });
-    const data = (items: string[]) =>
-      entityInstances([pile(items)], 0, 0).get("groundPile")?.data ?? [];
-    const cubes = data(["wood", "coal", "stoneAxe"]);
-    expect(cubes).toHaveLength(3 * ENTITY_INSTANCE_FLOATS);
-    const colours = new Set<string>();
-    for (let i = 0; i < cubes.length; i += ENTITY_INSTANCE_FLOATS) {
-      const [x, y, z] = cubes.slice(i, i + 3);
+    const groups = entityInstances([pile(["wood", "coal", "stoneAxe"])], 0, 0);
+    expect([...groups.keys()]).toEqual([
+      "item:wood",
+      "item:coal",
+      "item:stoneAxe",
+    ]);
+    const spots = new Set<string>();
+    for (const { data } of groups.values()) {
+      expect(data).toHaveLength(ENTITY_INSTANCE_FLOATS);
+      const [x, y, z] = data;
       expect(y).toBe(4.5); // half a metre above the cell's bottom
       expect(Math.max(Math.abs(x - 0.5), Math.abs(z + 9.5))).toBeLessThan(0.4);
-      colours.add(cubes.slice(i + 4, i + 7).join());
+      spots.add(`${x},${z}`);
     }
-    expect(colours.size).toBe(3);
-    expect(data([])).toHaveLength(ENTITY_INSTANCE_FLOATS); // never nothing
+    expect(spots.size).toBe(3);
+    // two piles with the same item share its model
+    const wood = entityInstances([pile(["wood"]), pile(["wood"])], 0, 0);
+    expect(wood.get("item:wood")?.data).toHaveLength(
+      2 * ENTITY_INSTANCE_FLOATS,
+    );
+    expect(entityInstances([pile([])], 0, 0).size).toBe(1); // never nothing
   });
 
   it("draws death crates on the ground, wherever each lies (Task 8)", () => {
@@ -102,9 +109,12 @@ describe("entity instances", () => {
     });
     const groups = entityInstances([crate(1, 0, 64), crate(2, 4, 192)], 0, 0);
     expect(groups.size).toBe(1); // one model
-    const { data, config } = groups.get("deathCrate") ?? { data: [] };
+    const { data, model: build } = groups.get("deathCrate") ?? {
+      data: [],
+      model: () => new Float32Array(),
+    };
     expect([data[1], data[1 + ENTITY_INSTANCE_FLOATS]]).toEqual([4.25, 4.75]);
-    const model = entityModel("deathCrate", 1, config);
+    const model = build();
     const heights = model.filter((_, i) => i % PLACEHOLDER_FLOATS === 1);
     expect(Math.min(...heights)).toBe(0);
   });
@@ -128,7 +138,6 @@ describe("entity instances", () => {
       });
       expect(model.length % (PLACEHOLDER_FLOATS * 3)).toBe(0);
       expect(model.length).toBeGreaterThan(0);
-      expect(entityColour(kind)).toHaveLength(3);
     }
     expect(entityModelKey("furnace", 2)).toBe("furnace");
     expect(entityModelKey("verticalBelt", 7)).toBe("verticalBelt:7");
@@ -154,9 +163,7 @@ describe("entity instances", () => {
     for (const { data } of groups.values()) {
       expect(data.slice(0, 4)).toEqual([3, 4, -9.5, (3 * Math.PI) / 2]);
     }
-    const sizes = [...groups.values()].map(
-      ({ kind, height, config }) => entityModel(kind, height, config).length,
-    );
+    const sizes = [...groups.values()].map(({ model }) => model().length);
     expect(sizes[2]).toBeLessThan(sizes[1]); // cut off
   });
 
@@ -192,6 +199,40 @@ describe("entity instances", () => {
       new Set([fromBehind, fuel, out].map((port) => portColour(port).join()))
         .size,
     ).toBe(3);
+  });
+
+  it("makes the ghost the same model, tinted but for the ports (Task 4)", () => {
+    for (const kind of ["furnace", "railing", "lantern"] as const) {
+      const [, , height] = BUILDING_SHAPES[kind].size;
+      const model = entityModel(kind, height);
+      const ghost = ghostModel(kind, height);
+      expect(ghost).toHaveLength(model.length);
+      for (let i = 0; i < ghost.length; i += PLACEHOLDER_FLOATS) {
+        expect(ghost.slice(i, i + 6)).toEqual(model.slice(i, i + 6));
+      }
+      expect([...ghost.slice(6, 10)]).toEqual([1, 1, 1, SURFACE.tinted]);
+    }
+  });
+
+  it("keeps collars in their port's cell, 0.25 m into the building (#218)", () => {
+    // a splitter has a port on every side
+    const model = entityModel("splitter", 1);
+    for (let i = 0; i < model.length; i += PLACEHOLDER_FLOATS) {
+      const [x, y, z] = model.subarray(i, i + 3);
+      expect(Math.max(Math.abs(x), Math.abs(z))).toBeLessThanOrEqual(0.5);
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("tells each instance how dark its place is", () => {
+    const [[, { data }]] = entityInstances(
+      [entity(1, "lantern", 0, 0, 1)],
+      0,
+      0,
+      ({ cell }) => cell.y / 8,
+    );
+    expect(data[8]).toBe(0.5);
   });
 
   it("lays every arrow of a sloped belt on its steps", () => {

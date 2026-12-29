@@ -2054,9 +2054,45 @@ The rules and the protocol behind Stage 3 Task 10; the browser part follows. The
 - **The railing** is 1 m high and 0.25 m thick, the lantern's post 0.375 m wide. Movement samples a body at points up to 0.21 m apart, so nothing upright may be thinner than 0.25 m.
 - **Beside an edge** a player is moved out by at most 0.3 m, the body's radius.
 
-## Where things stand (2026-12-29, Stage 3 Task 9)
+## 2026-12-29 — Stage 3 Task 10, part 2: models, icons, avatar and cosmetic pieces in the browser
 
-The design is complete and the plan is rewritten. Every open question up to 106 is answered except 93 (traversal gear, before Stage 4); #162–#176 record the technical decisions of the rewrite.
+The browser part of Stage 3 Task 10; Task 10 is finished but for #258.
+
+### Done
+
+- **GLB files** (`render/gltf/glb.ts`, `palette.ts`, #174, #221, #222): a reader for static meshes with their nodes' transforms, named moving parts with axis and pivot, palette UVs or vertex colours. The palette's colours go into the vertices when a model is loaded, so the shaders need no texture; tinted and glowing rows become a surface per vertex. `render/models.ts` loads every file of `frontend/src/automata/assets/` once, before a world is drawn.
+- **Placeholders** (`buildingPlaceholders.ts`, `itemPlaceholders.ts`, `avatar.ts`, #111): a shape of its own for every tier 0–1 building, all 28 items, the four held tools and the avatar in four poses. The shared collars (`collars.ts`, #218) sit inside the port's cell.
+- **Icons** (`render/icons.ts`, #224): drawn in software from the models, 128 × 128, one camera and light, each once when it is first shown. They are in the hotbar, the inventory, the container window, the crafting list and the build menu (#257).
+- **Layers**: `ModelBatch.ts` draws entities and players with the objects' shader; `HeldLayer.ts` draws the item in the player's own hand over the world.
+- **Light** (`render/lights.ts`, `frame.wgsl`, #136): lanterns light terrain, objects, entities, players and water. Entities and players in caves are dark like the rock (`render/underground.ts`); before, they were lit as if outside.
+- **Tests**: the reader against a small GLB exported from Blender 5.3; the asset test of #51 (a model within its measures and budget and an icon of its own for every item and building of tiers 0–1, and only known names in the assets folder); lights, avatars, hand and icons in the interface.
+- The asset brief names the files the game loads, and the lab sheet says what others see in a player's hand.
+
+### Checks
+
+- **Gates**: frontend 59 files, 477 tests, lint (7 warnings in files this task does not touch), type-check and the build; backend 13 suites, 124 tests, lint and type-check, for the lab sheet.
+- **Browser check** (headless Chromium, software WebGPU; a platform admin and a second user): every tier 0–1 building with its collars, by day and at night; ghosts of a railing and a roof; a belt from a chest to a support; a pile of six kinds of item; the icons in both themes. All 45 icons together took 0.25 s to draw.
+- Both players saw each other with what they held, standing and crouched. The axe swung while felling a tree.
+- A lantern lit a cave 91 m below the ground, with a chest and a player beside it. The platform admin placed it with the development command, as players cannot build there yet (#259).
+- The second player was stopped by the railing on a foundation and jumped over it four times without getting caught; there were no corrections.
+- The Blender file in place of the workbench appeared with its palette colours and its glowing part. A cut-off file only logged a warning, and the chest kept its placeholder. Both files are removed again.
+- No errors in the browsers' consoles.
+- **Changed after a look at it**: the hand is further away and less bright, lantern light spreads wider on the ground, the wall's courses have two shades, and the arrows on splitters and mergers face up.
+- **Not checked**: frame rates on a GPU, with 32 lanterns or many models (Task 11); a moving part turning, since machines stay inert until Stage 4; an icon from a PNG file.
+
+### Confirmed by the author (2026-12-29)
+
+- **Collision** stays the full box for every piece but railings, roofs and lanterns, also for open ones such as the wooden support and the workbench.
+- **The ghost** is the real model in green or red. A ground pile shows the models of up to six kinds of item.
+- **Lanterns** light 14 m around them, always and without power. The nearest 32 give light; farther ones fade out and only glow. There are no shadows, so light passes through walls.
+- **By day** lanterns and the player's own light are dimmed to a fifth; the player's light used to bleach everything near in daylight.
+- **In hand** shows whatever is in the selected slot, in the own view and on the avatar: axe, pickaxe, scanner and salve with models of their own, everything else as a smaller version of the item. The own hand is hidden in the build mode. The tool swings while gathering, in the own view only.
+- **Avatars** wear a work suit and a helmet in the player's colour and have no walking animation.
+- **Files**: until the team's PNGs exist, the browser draws the icons from the models. A GLB file replaces its placeholder by its name; one that cannot be read logs a warning and keeps the placeholder. Belts and pieces of adjustable height keep theirs until their parts are loaded one by one (#226).
+
+## Where things stand (2026-12-29, Stage 3 Task 10)
+
+The design is complete and the plan is rewritten. Every open question up to 107 is answered except 93 (traversal gear) and 107 (a physics engine), both asked again at the end of Stage 3; #162–#176 record the technical decisions of the rewrite.
 
 1. **Review the new spec and plans:** [`docs/superpowers/specs/2026-12-02-automata-design.md`](../superpowers/specs/2026-12-02-automata-design.md) and the six `2026-12-02-automata-stage-*.md` plans. The schedule in spec section 22 is a proposal.
 2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`) is finished and reviewed. Tasks 1–7 built the workspaces, protocol in core, game assignment type with loader validation, access check and WebSocket proxy, world server with worker pool, stores and presence, lobby with worlds, invite codes and moderation, frontend with Vitest, string table, connection, main menu and dialogs, presence view with an in-world moderation menu, and lab sheet drawer (#165's check passed; #177, #179–#195); #171 is raised as [issue 457](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/457). Task 8 brought CI jobs and path filters for `automata/**`, frontend and all-in-one images from the repository root, the `automata-server` image and compose service, AGENTS.md and README (#196–#199); both workflows ran the new jobs on `2446896` and passed. Task 9 verified it end to end: all gates pass in the four workspaces, the manual check passed every item of the plan, the gap it found is fixed (#201), and README documents the local run. Stage 1's review comment (gates, manual check, screenshots, AI usage) is posted on [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), from the comparison of `ba44ee3` to `3b5e643` (#200); later stages are reviewed the same way, on the feature branch (#202).
@@ -2084,7 +2120,8 @@ The design is complete and the plan is rewritten. Every open question up to 106 
    - Task 7: teams: inviting, joining, leaving, roles, removal, succession and disbanding, and what a ban does, in core and on the server (#242–#245), and the team dialog, the invitation's banner and the removal of a banned player's buildings in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with three users. Its proposals are confirmed (2026-12-28).
    - Task 8: health, falls, hazard zones, healing, death and the death crate in core and on the server (#246–#249), and the health bar, the warnings, the death screen and the crate on the map in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-28).
    - Task 9: chat, pings, muting and going to a player in core and on the server (#250–#253), and the chat, the pings in the world and on the maps, the players list and the moderation in the browser (2026-12-29 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals are confirmed (2026-12-29).
-   Next: Task 10 (models, icons, avatar and cosmetic pieces).
+   - Task 10: slim collision and held items in core and on the server (#254–#256), and the GLB reader, placeholder models, icons, avatars, held tools and the light of lanterns in the browser (2026-12-29 entries, parts 1 and 2); browser check passed with a platform admin and a second user. Its proposals are confirmed (2026-12-29).
+   Next: lanterns and railings standing on natural ground (#258), then Task 11 (verification).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
 6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
 

@@ -17,6 +17,7 @@ struct VertexOut {
   @location(1) normal: vec3f,
   @location(2) colour: vec3f,
   @location(3) underground: f32,
+  @location(4) @interpolate(flat) surface: f32,
 }
 
 @vertex
@@ -24,7 +25,7 @@ fn vs_main(
   @location(0) position: vec3f,
   @location(1) normal: vec3f,
   @location(2) colour: vec3f,
-  @location(3) tint: f32,
+  @location(3) surface: f32, // placeholders.ts SURFACE: 1 tinted, 2 glowing
   @location(4) place: vec4f, // x, y, z from the anchor, yaw (compass)
   @location(5) look: vec4f, // rgb tint colour, scale
   @location(6) flags: vec4f, // x: underground; y, z: the ground's normal
@@ -44,14 +45,16 @@ fn vs_main(
   out.rel = turnUpTo(turned, up) + place.xyz + anchor.offset.xyz;
   out.clip = frame.viewProj * vec4f(out.rel, 1.0);
   out.normal = turnUpTo(n, up);
-  out.colour = mix(colour, look.rgb, tint);
+  out.colour = colour * select(vec3f(1.0), look.rgb, surface == 1.0);
   out.underground = flags.x;
+  out.surface = surface;
   return out;
 }
 
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4f {
   let n = normalize(in.normal);
-  let lit = in.colour * lightAt(in.rel, n, in.underground);
+  let light = lightAt(in.rel, n, in.underground);
+  let lit = in.colour * select(light, vec3f(1.0), in.surface > 1.5);
   return vec4f(fogged(lit, in.rel), 1.0);
 }

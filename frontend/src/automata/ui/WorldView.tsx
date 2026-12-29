@@ -1,6 +1,6 @@
 // Inside a world: the terrain streamed by the terrain workers (spec section
 // 10, B7), water, world objects and ruins, the sky of the day cycle (#100),
-// the other players as boxes with their display names, first-person
+// the other players as avatars with their display names, first-person
 // controls with movement predicted by core's physics and Move at 20 Hz
 // (spec section 11), and the map and minimap (Task 7a): M opens the map and
 // frees the mouse, M or Esc closes it. The player's settings (Task 7b) apply
@@ -9,7 +9,7 @@
 // read once per entry. Stage 3 Task 1 adds the HUD with the hotbar (1-8
 // and the wheel pick a slot) and the inventory window on the inventory key
 // (Tab by default), which frees the mouse like the map. Task 2 draws the
-// entities of the regions around the player (placeholder boxes), which
+// entities of the regions around the player (render/entityModels.ts), which
 // the prediction collides with, and leaves harvested objects out. Task 3
 // adds the crosshair: what it points at within reach, E to pick up stones
 // and branches and to open the crafting list at the team's workbench, the
@@ -35,6 +35,10 @@
 // the mouse while a line is typed; V pings what the crosshair points at
 // (input/pinging.ts, #252), and the map's form the spot clicked; platform
 // admins go to a player from the world menu (#228).
+// Task 10 replaces the placeholder boxes: models with collars, avatars that
+// show what others hold (#256), the item in the player's own hand
+// (render/layers/HeldLayer.ts), icons in every slot and list, and lanterns
+// that light caves and nights (render/lights.ts).
 // The renderer lives behind the canvas ref and is never created in tests
 // (jsdom has no WebGPU).
 
@@ -79,11 +83,13 @@ import { frustumPlanes } from "../render/frustum";
 import { forward } from "../render/math";
 import { EntityLayer } from "../render/layers/EntityLayer";
 import { GhostLayer } from "../render/layers/GhostLayer";
+import { HeldLayer } from "../render/layers/HeldLayer";
 import { ObjectLayer } from "../render/layers/ObjectLayer";
 import { SkyLayer } from "../render/layers/SkyLayer";
 import { TerrainLayer } from "../render/layers/TerrainLayer";
 import { WaterLayer } from "../render/layers/WaterLayer";
 import { lightingAt } from "../render/lighting";
+import { LanternLights } from "../render/lights";
 import { MapTiles } from "../render/map/MapCanvas";
 import { TerrainWorkerPool } from "../workers/TerrainWorkerPool";
 import { resultChecksum } from "../workers/checksum";
@@ -94,6 +100,8 @@ import {
   requestGpuDevice,
 } from "../render/gpu";
 import { NameLabels, PingLabels } from "../render/labels";
+import { loadModels } from "../render/models";
+import { undergroundOf } from "../render/underground";
 import { PresenceLayer } from "../render/layers/PresenceLayer";
 import { Renderer } from "../render/Renderer";
 import {
@@ -814,7 +822,7 @@ export default function WorldView({
     let disposed = false;
     let dispose: (() => void) | undefined;
 
-    void requestGpuDevice().then((result) => {
+    void Promise.all([requestGpuDevice(), loadModels()]).then(([result]) => {
       if (!result.ok) {
         if (!disposed) setGpuError(result);
         return;
@@ -850,6 +858,12 @@ export default function WorldView({
             type: "module",
           }),
       );
+      // the same terrain as the workers' and the server's (spec section 9):
+      // movement is predicted against it and checked by the server
+      const terrain = createTerrain(welcome.settings, welcome.generatorVersion);
+      const underground = undergroundOf(
+        (x, z) => terrain.surfaceHeightQ(Math.floor(x), Math.floor(z)) / ONE,
+      );
       const mapTiles = new MapTiles(pool);
       setTiles(mapTiles);
       const chunks = new ChunkManager(
@@ -880,8 +894,23 @@ export default function WorldView({
         camera,
         frameUniforms,
         entities,
+        underground,
       );
-      const players = new PresenceLayer(device, gpu.format, camera);
+      const lanterns = new LanternLights(entities);
+      const players = new PresenceLayer(
+        device,
+        gpu.format,
+        camera,
+        frameUniforms,
+        underground,
+      );
+      const held = new HeldLayer(
+        device,
+        gpu.format,
+        camera,
+        frameUniforms,
+        underground,
+      );
       renderer.addLayer(
         new SkyLayer(device, gpu.format, camera, frameUniforms),
       );
@@ -895,6 +924,7 @@ export default function WorldView({
       renderer.addLayer(
         new GhostLayer(device, gpu.format, camera, frameUniforms, build),
       );
+      renderer.addLayer(held);
       const labels = new NameLabels(labelLayer);
       const pingLabels = new PingLabels(labelLayer);
       // 1-8 and the wheel pick the hotbar slot in hand; the server keeps it.
@@ -987,9 +1017,6 @@ export default function WorldView({
       controlsRef.current = controls;
       controls.face(yawFromWire(welcome.yaw));
 
-      // the same terrain as the workers' and the server's (spec section 9):
-      // movement is predicted against it and checked by the server
-      const terrain = createTerrain(welcome.settings, welcome.generatorVersion);
       const movement = new PlayerMovement(terrain, welcome, entities.set);
       const offWorld = connection.onWorldMessage((message) => {
         if (message.type === "PositionCorrection") movement.correct(message);
@@ -1321,11 +1348,18 @@ export default function WorldView({
           welcome.dayTimeMs + (performance.now() - welcomedAt) + dayOffsetMs,
           settingsRef.current.alwaysDay,
         );
+        lanterns.update(camera, viewDistance);
         frameUniforms.write(
           camera.viewProjection(aspect),
           light,
           camera,
           viewDistance,
+          lanterns.lights,
+        );
+        // the build mode needs both hands
+        held.update(
+          health.dead || build.kind !== null ? null : (inHand() ?? null),
+          gathering.progress !== null,
         );
 
         // Move at 20 Hz, only when something changed
@@ -1516,8 +1550,8 @@ export default function WorldView({
           sx={{
             position: "absolute",
             left: "50%",
-            // above the hotbar and the health bar
-            bottom: 128,
+            // above the hotbar, the name of the item in hand and the health bar
+            bottom: 156,
             transform: "translateX(-50%)",
             px: 2,
             py: 1,

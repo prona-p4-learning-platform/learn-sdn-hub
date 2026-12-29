@@ -1,6 +1,6 @@
 // The build mode's ghost (Stage 3 Tasks 4 and 5): the chosen building where
 // it would stand, or a belt with its supports, see-through, green if it may
-// stand there and red if not (build/BuildMode.ts). One instance per piece of its placeholder boxes
+// stand there and red if not (build/BuildMode.ts). One instance per piece of its model
 // (entityModels.ts ghostModel), drawn with the objects' vertex shader and
 // a blending fragment shader (shaders/ghost.wgsl) after the opaque layers;
 // it tests depth but does not write it, so it shows through nothing.

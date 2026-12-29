@@ -114,6 +114,10 @@ world, on the map and on the minimap, with your name and the distance.
 These are the default keys; the settings change them (see below). Inside a
 world, this lab sheet opens from **Lab sheet** in the world menu.
 
+The hotbar and the inventory show icons: rest the mouse on one to read its name;
+the name of the item in your hand is above the hotbar. Other players see what you
+hold.
+
 ## Building
 
 Q opens the build menu: every building you can place, what it costs and how
@@ -132,6 +136,8 @@ inventory, R turns it, right click stops building.
 - Nothing is placed where a player stands.
 - Coloured frames show where belts connect: blue goes in, red takes fuel,
   orange comes out.
+- A railing stands on one edge of its strip; R turns it to the side you want.
+- Lanterns light about 14 m around them at night, without power.
 
 **Belts** take two clicks: one on the start, one on the end. Each is the
 opening of a machine, a support, the end of another belt, or the ground, where

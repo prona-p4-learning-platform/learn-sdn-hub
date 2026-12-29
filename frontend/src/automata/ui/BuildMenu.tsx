@@ -32,6 +32,7 @@ import {
 import { buildingName, itemName, t } from "../i18n/t";
 import type { InventoryState } from "../world/inventory";
 import type { UnlockState } from "../world/unlocks";
+import ItemIcon from "./ItemIcon";
 import { useInventory } from "./useInventory";
 
 // what the menu lists: the belt right after the support that carries it
@@ -93,6 +94,7 @@ export default function BuildMenu({
         data-testid="building"
         sx={{ opacity: locked || !affordable ? 0.55 : 1 }}
       >
+        <ItemIcon id={kind} pixels={44} />
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
             {name}

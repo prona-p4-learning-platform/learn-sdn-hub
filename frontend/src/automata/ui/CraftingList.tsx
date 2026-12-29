@@ -22,6 +22,7 @@ import { codeText, itemName, t } from "../i18n/t";
 import type { AnswerCode } from "../net/GameConnection";
 import type { InventoryState } from "../world/inventory";
 import type { UnlockState } from "../world/unlocks";
+import ItemIcon from "./ItemIcon";
 import { useInventory } from "./useInventory";
 
 interface CraftingListProps {
@@ -66,6 +67,7 @@ export default function CraftingList({
         data-testid="recipe"
         sx={{ opacity: locked ? 0.55 : 1 }}
       >
+        <ItemIcon id={spec.output.item} pixels={36} />
         <Box sx={{ flexGrow: 1, minWidth: 0 }}>
           <Typography variant="body2" sx={{ fontWeight: 600 }}>
             {spec.output.count > 1

@@ -1,15 +1,17 @@
 // The hotbar (Stage 3 Task 1, GDD section 15): the inventory's slots 0-7 at
-// the bottom of the screen, with their items and counts and the slot in
-// hand marked. 1-8 and the wheel pick a slot (FirstPersonControls). Icons
-// come with Task 10; until then the item's name stands in.
+// the bottom of the screen, with their icons and counts, the slot in hand
+// marked and the name of what is in it above (#257). 1-8 and the wheel pick
+// a slot (FirstPersonControls).
 
-import { Box, Paper, Stack, Typography } from "@mui/material";
+import { Paper, Stack, Typography } from "@mui/material";
 
 import { itemName, t } from "../i18n/t";
 import type { InventoryState } from "../world/inventory";
+import ItemIcon from "./ItemIcon";
 import { useInventory } from "./useInventory";
 
 export const HOTBAR_SLOT_PIXELS = 64;
+const ICON_PIXELS = 48;
 
 export default function Hotbar({
   inventory,
@@ -18,8 +20,9 @@ export default function Hotbar({
 }): JSX.Element {
   useInventory(inventory);
   const selected = inventory.selected;
+  const inHand = inventory.stackAt(selected);
 
-  return (
+  const slots = (
     <Stack
       direction="row"
       spacing={0.5}
@@ -50,14 +53,23 @@ export default function Hotbar({
             {index + 1}
           </Typography>
           {stack && (
-            <Box sx={{ position: "absolute", inset: "16px 3px 14px 3px" }}>
-              <Typography
-                variant="caption"
-                sx={{ display: "block", lineHeight: 1.1, fontSize: 11 }}
-              >
-                {itemName(stack.item)}
-              </Typography>
-            </Box>
+            <Stack
+              role="img"
+              aria-label={itemName(stack.item)}
+              alignItems="center"
+              justifyContent="center"
+              sx={{ position: "absolute", inset: 0 }}
+            >
+              <ItemIcon
+                id={stack.item}
+                pixels={ICON_PIXELS}
+                fallback={
+                  <Typography variant="caption" sx={{ lineHeight: 1.1 }}>
+                    {itemName(stack.item)}
+                  </Typography>
+                }
+              />
+            </Stack>
           )}
           {stack && stack.count > 1 && (
             <Typography
@@ -66,7 +78,10 @@ export default function Hotbar({
                 position: "absolute",
                 right: 4,
                 bottom: 1,
-                fontWeight: 600,
+                fontWeight: 700,
+                // a rim keeps the count readable on its icon
+                textShadow: ({ palette }) =>
+                  `0 0 3px ${palette.background.paper}, 0 0 3px ${palette.background.paper}`,
               }}
             >
               {stack.count}
@@ -74,6 +89,24 @@ export default function Hotbar({
           )}
         </Paper>
       ))}
+    </Stack>
+  );
+  return (
+    <Stack alignItems="center" spacing={0.5}>
+      <Typography
+        data-testid="item-in-hand"
+        variant="body2"
+        sx={{
+          // keeps its line while the hand is empty, so nothing jumps
+          minHeight: "1.5em",
+          color: "common.white",
+          fontWeight: 600,
+          textShadow: "0 0 3px black, 0 0 3px black",
+        }}
+      >
+        {inHand === null ? "" : itemName(inHand.item)}
+      </Typography>
+      {slots}
     </Stack>
   );
 }

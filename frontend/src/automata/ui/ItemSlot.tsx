@@ -1,13 +1,16 @@
-// One slot of the inventory or of a container: the stack's name and count.
-// useSlotMoves.ts moves stacks between them.
+// One slot of the inventory or of a container: the stack's icon and count,
+// and its name when the mouse rests on it (#257). useSlotMoves.ts moves
+// stacks between them.
 
 import { ButtonBase, Typography } from "@mui/material";
 import type { Stack } from "@learn-sdn-hub/automata-core";
 
 import { itemName, t } from "../i18n/t";
+import ItemIcon from "./ItemIcon";
 import type { SlotHandlers } from "./useSlotMoves";
 
 export const SLOT_PIXELS = 60;
+const ICON_PIXELS = 48;
 
 interface ItemSlotProps {
   name: string; // the slot's, for screen readers
@@ -33,6 +36,7 @@ export default function ItemSlot({
     <ButtonBase
       data-testid={testId}
       aria-label={slotLabel(name, stack)}
+      title={stack ? itemName(stack.item) : undefined}
       aria-pressed={picked}
       {...handlers}
       sx={{
@@ -43,19 +47,21 @@ export default function ItemSlot({
         borderRadius: 1,
         borderColor: picked ? "primary.main" : "divider",
         bgcolor: hotbar ? "action.hover" : "background.default",
-        alignItems: "flex-start",
-        justifyContent: "flex-start",
-        p: 0.5,
-        textAlign: "left",
       }}
     >
       {stack && (
-        <Typography
-          variant="caption"
-          sx={{ lineHeight: 1.1, fontSize: 11, pointerEvents: "none" }}
-        >
-          {itemName(stack.item)}
-        </Typography>
+        <ItemIcon
+          id={stack.item}
+          pixels={ICON_PIXELS}
+          fallback={
+            <Typography
+              variant="caption"
+              sx={{ lineHeight: 1.1, fontSize: 11, pointerEvents: "none" }}
+            >
+              {itemName(stack.item)}
+            </Typography>
+          }
+        />
       )}
       {stack && stack.count > 1 && (
         <Typography
@@ -64,7 +70,10 @@ export default function ItemSlot({
             position: "absolute",
             right: 4,
             bottom: 1,
-            fontWeight: 600,
+            fontWeight: 700,
+            // a rim keeps the count readable on its icon
+            textShadow: ({ palette }) =>
+              `0 0 3px ${palette.background.paper}, 0 0 3px ${palette.background.paper}`,
             pointerEvents: "none",
           }}
         >

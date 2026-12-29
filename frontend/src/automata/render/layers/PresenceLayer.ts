@@ -1,75 +1,28 @@
-// The other players as boxes (shaders/presence.wgsl), one instance each.
-// Positions come relative to the camera (#91).
+// The other players as avatars (#225, avatar.ts), each in a colour of their
+// own, crouched ones lower (#208), with the item they have in hand (#256).
+// Drawn like the entities (ModelBatch.ts), so day, night and lanterns light
+// them; the instances are new every frame.
 
+import { type ItemId, MOVE_FLAGS } from "@learn-sdn-hub/automata-core";
+
+import type { RemotePlayer } from "../../world/presence";
 import {
-  CROUCH_HEIGHT,
-  HEIGHT,
-  MOVE_FLAGS,
-} from "@learn-sdn-hub/automata-core";
-
-import { POSITION_SCALE, type RemotePlayer } from "../../world/presence";
+  type AvatarName,
+  avatarName,
+  avatarPlaceholder,
+  heldAt,
+} from "../avatar";
 import type { Camera } from "../camera";
-import { DEPTH_FORMAT } from "../depth";
-import type { FrameInfo, RenderLayer } from "../Renderer";
-import shaderSource from "../shaders/presence.wgsl?raw";
-
-const UNIFORM_SIZE = 64;
-const INSTANCE_FLOATS = 8; // offset (xyz, yaw), colour (rgb), height
-
-// a unit cube as 12 triangles: position and normal per vertex
-function cube(): Float32Array {
-  const faces: [number[], number[], number[]][] = [
-    // normal, then two edge directions spanning the face
-    [
-      [1, 0, 0],
-      [0, 0, -1],
-      [0, 1, 0],
-    ],
-    [
-      [-1, 0, 0],
-      [0, 0, 1],
-      [0, 1, 0],
-    ],
-    [
-      [0, 1, 0],
-      [1, 0, 0],
-      [0, 0, -1],
-    ],
-    [
-      [0, -1, 0],
-      [1, 0, 0],
-      [0, 0, 1],
-    ],
-    [
-      [0, 0, 1],
-      [1, 0, 0],
-      [0, 1, 0],
-    ],
-    [
-      [0, 0, -1],
-      [-1, 0, 0],
-      [0, 1, 0],
-    ],
-  ];
-  const data: number[] = [];
-  for (const [n, u, v] of faces) {
-    const corner = (a: number, b: number) =>
-      [0, 1, 2].map((i) => n[i] * 0.5 + u[i] * a * 0.5 + v[i] * b * 0.5);
-    const quad = [
-      corner(-1, -1),
-      corner(1, -1),
-      corner(1, 1),
-      corner(-1, -1),
-      corner(1, 1),
-      corner(-1, 1),
-    ];
-    for (const p of quad) data.push(...p, ...n);
-  }
-  return new Float32Array(data);
-}
+import { type ModelInstances, heldModel } from "../entityModels";
+import type { FrameUniforms } from "../frameUniforms";
+import { assetModel } from "../models";
+import type { Vec3 } from "../placeholders";
+import type { RenderLayer } from "../Renderer";
+import type { Underground } from "../underground";
+import { ModelBatch } from "./ModelBatch";
 
 // a stable colour per player
-function colorOf(playerId: number): [number, number, number] {
+export function colourOf(playerId: number): Vec3 {
   const hue = (playerId * 0.618_034) % 1;
   const k = (n: number) => (n + hue * 6) % 6;
   const f = (n: number) =>
@@ -77,148 +30,85 @@ function colorOf(playerId: number): [number, number, number] {
   return [f(5), f(3), f(1)];
 }
 
+function avatarModel(name: AvatarName): Float32Array {
+  return assetModel(name) ?? avatarPlaceholder(name).build();
+}
+
+// an avatar per player and what is in their hands, as entityInstances
+export function playerInstances(
+  players: readonly RemotePlayer[],
+  anchorX: number,
+  anchorZ: number,
+  underground: Underground = () => 0,
+): Map<string, ModelInstances> {
+  const out = new Map<string, ModelInstances>();
+  const add = (
+    key: string,
+    model: () => Float32Array,
+    [x, y, z]: Vec3,
+    yaw: number,
+    colour: Vec3,
+    dark: number,
+  ) => {
+    let group = out.get(key);
+    if (group === undefined) {
+      group = { model, data: [] };
+      out.set(key, group);
+    }
+    const place = [x - anchorX, y, z - anchorZ, yaw];
+    group.data.push(...place, ...colour, 1, dark, 0, 0, 0);
+  };
+  for (const { playerId, x, y, z, yaw, flags, held } of players) {
+    const crouched = (flags & MOVE_FLAGS.crouched) !== 0;
+    const name = avatarName({ crouched, holding: held !== null });
+    const dark = underground(x, y, z);
+    // heading 0 is north, -z, and the model faces +z
+    const turn = yaw + Math.PI;
+    add(
+      name,
+      () => avatarModel(name),
+      [x, y, z],
+      turn,
+      colourOf(playerId),
+      dark,
+    );
+    if (held === null) continue;
+    const item: ItemId = held;
+    const [hx, hy, hz] = heldAt(crouched);
+    const [s, c] = [Math.sin(turn), Math.cos(turn)];
+    const hand: Vec3 = [x + hx * c - hz * s, y + hy, z + hx * s + hz * c];
+    add(`held:${item}`, () => heldModel(item), hand, turn, [1, 1, 1], dark);
+  }
+  return out;
+}
+
 export class PresenceLayer implements RenderLayer {
-  private readonly pipeline: GPURenderPipeline;
-  private readonly uniformBuffer: GPUBuffer;
-  private readonly vertexBuffer: GPUBuffer;
-  private readonly bindGroup: GPUBindGroup;
-  private readonly vertexCount: number;
-  private instanceBuffer: GPUBuffer;
-  private instanceData: Float32Array;
-  private capacity = 16;
-  private count = 0;
+  private readonly batch: ModelBatch;
 
   constructor(
-    private readonly device: GPUDevice,
+    device: GPUDevice,
     format: GPUTextureFormat,
-    private readonly camera: Camera,
+    camera: Camera,
+    frame: FrameUniforms,
+    private readonly underground: Underground,
   ) {
-    const module = device.createShaderModule({
-      label: "presence shader",
-      code: shaderSource,
-    });
-
-    this.pipeline = device.createRenderPipeline({
-      label: "presence pipeline",
-      layout: "auto",
-      vertex: {
-        module,
-        entryPoint: "vs_main",
-        buffers: [
-          {
-            arrayStride: 6 * 4,
-            attributes: [
-              { shaderLocation: 0, offset: 0, format: "float32x3" },
-              { shaderLocation: 1, offset: 12, format: "float32x3" },
-            ],
-          },
-          {
-            arrayStride: INSTANCE_FLOATS * 4,
-            stepMode: "instance",
-            attributes: [
-              { shaderLocation: 2, offset: 0, format: "float32x4" },
-              { shaderLocation: 3, offset: 16, format: "float32x4" },
-            ],
-          },
-        ],
-      },
-      fragment: { module, entryPoint: "fs_main", targets: [{ format }] },
-      primitive: { topology: "triangle-list", cullMode: "back" },
-      depthStencil: {
-        format: DEPTH_FORMAT,
-        depthWriteEnabled: true,
-        depthCompare: "less",
-      },
-    });
-
-    const vertices = cube();
-    this.vertexCount = vertices.length / 6;
-    this.vertexBuffer = device.createBuffer({
-      label: "presence cube",
-      size: vertices.byteLength,
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-    });
-    device.queue.writeBuffer(this.vertexBuffer, 0, vertices);
-
-    this.instanceData = new Float32Array(this.capacity * INSTANCE_FLOATS);
-    this.instanceBuffer = this.createInstanceBuffer();
-
-    this.uniformBuffer = device.createBuffer({
-      label: "presence uniforms",
-      size: UNIFORM_SIZE,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-    });
-    this.bindGroup = device.createBindGroup({
-      label: "presence bind group",
-      layout: this.pipeline.getBindGroupLayout(0),
-      entries: [{ binding: 0, resource: { buffer: this.uniformBuffer } }],
-    });
+    this.batch = new ModelBatch(device, format, camera, frame, "players");
   }
 
   // the players to draw this frame, in world metres
   update(players: readonly RemotePlayer[]): void {
-    if (players.length > this.capacity) {
-      while (this.capacity < players.length) this.capacity *= 2;
-      this.instanceBuffer.destroy();
-      this.instanceData = new Float32Array(this.capacity * INSTANCE_FLOATS);
-      this.instanceBuffer = this.createInstanceBuffer();
-    }
-    const { camera } = this;
-    players.forEach((player, i) => {
-      const [r, g, b] = colorOf(player.playerId);
-      this.instanceData.set(
-        [
-          player.x - camera.x,
-          player.y - camera.y,
-          player.z - camera.z,
-          player.yaw,
-          r,
-          g,
-          b,
-          // crouching players are lower (#208)
-          ((player.flags & MOVE_FLAGS.crouched) !== 0
-            ? CROUCH_HEIGHT
-            : HEIGHT) / POSITION_SCALE,
-        ],
-        i * INSTANCE_FLOATS,
-      );
-    });
-    this.count = players.length;
+    this.batch.follow();
+    const { anchorX, anchorZ } = this.batch;
+    this.batch.upload(
+      playerInstances(players, anchorX, anchorZ, this.underground),
+    );
   }
 
-  draw(pass: GPURenderPassEncoder, frame: FrameInfo): void {
-    if (this.count === 0) return;
-    this.device.queue.writeBuffer(
-      this.uniformBuffer,
-      0,
-      this.camera.viewProjection(frame.width / frame.height),
-    );
-    this.device.queue.writeBuffer(
-      this.instanceBuffer,
-      0,
-      this.instanceData,
-      0,
-      this.count * INSTANCE_FLOATS,
-    );
-
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this.bindGroup);
-    pass.setVertexBuffer(0, this.vertexBuffer);
-    pass.setVertexBuffer(1, this.instanceBuffer);
-    pass.draw(this.vertexCount, this.count);
+  draw(pass: GPURenderPassEncoder): void {
+    this.batch.draw(pass);
   }
 
   destroy(): void {
-    this.uniformBuffer.destroy();
-    this.vertexBuffer.destroy();
-    this.instanceBuffer.destroy();
-  }
-
-  private createInstanceBuffer(): GPUBuffer {
-    return this.device.createBuffer({
-      label: "presence instances",
-      size: this.instanceData.byteLength,
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-    });
+    this.batch.destroy();
   }
 }
