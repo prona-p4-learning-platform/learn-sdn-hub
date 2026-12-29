@@ -226,6 +226,33 @@ describe("buildings collide (#104)", () => {
     }
   });
 
+  // it lets go of the keys in the air, so it comes down anywhere around the
+  // edge; then it must be able to walk away
+  it("let a body that comes down beside an edge slip off it", () => {
+    const world = withEntities(entity(1, "foundation", 0, 0, 0));
+    const ways = [
+      south,
+      east,
+      { ...NO_INPUT, wishZ: -ONE },
+      { ...NO_INPUT, wishX: -ONE },
+    ];
+    for (let start = 0; start < 12; start++) {
+      for (const run of [200, 300, 400]) {
+        const from = bodyAt(2 * M, 0, -2 * M - start * 23);
+        const up = play(world, from, { ...south, jump: true }, 50);
+        const over = play(world, up.body, south, run);
+        const down = play(world, over.body, NO_INPUT, 1000);
+        expect(down.refused).toEqual([]);
+        const { body } = down;
+        const walked = ways.map((input) => {
+          const left = play(world, body, input, 500).body;
+          return Math.abs(left.x - body.x) + Math.abs(left.z - body.z);
+        });
+        expect(Math.max(...walked)).toBeGreaterThan(M);
+      }
+    }
+  });
+
   it("refresh the physics' collider cache as they come and go", () => {
     const world = field({});
     const set = new EntitySet();

@@ -6,12 +6,13 @@
 // velocities 1/256 m per second, times milliseconds. The wanted direction
 // comes in as a Q16.16 vector, so this code needs no trigonometry.
 
+import type { Collider } from "../gen/colliders";
 import { ONE, clamp, floorDiv, isqrt } from "../math/fixed";
 import { type PhysicsWorld, UNIT } from "./world";
 
 // Math's functions bound once: under jest's sandbox every global lookup
 // is slow, and these run per lattice point (exactly the same elsewhere)
-const { max, min, abs, round } = Math;
+const { max, min, abs, round, sign } = Math;
 
 const m = (metres: number) => round(metres * UNIT);
 
@@ -293,6 +294,13 @@ function substep(
           b.grounded = true;
           break;
         }
+        const edge = clearEdge(world, b, b.y + step, height);
+        if (edge !== null) {
+          b.y = edge;
+          b.vy = 0;
+          b.grounded = true;
+          break;
+        }
         b.y += step;
       }
     }
@@ -315,6 +323,105 @@ function substep(
     }
   }
   return b;
+}
+
+// A falling body lands only on what lies under its middle, so one that
+// comes down just beside an edge has its side inside the block as soon as
+// the edge is above its step height, and could not move from there. It is
+// moved out sideways, at most by its radius. Over a gap narrower than the
+// body there is no way out, so it stands on the edge instead of falling in:
+// returns the height of that edge's top, and null if the body falls on to y.
+function clearEdge(
+  world: PhysicsWorld,
+  b: Body,
+  y: number,
+  height: number,
+): number | null {
+  const near = world.collidersNear(b.x, b.z);
+  // the edges it passes in this step, or that it is caught at already
+  let caught: Edge | null = null;
+  for (const c of near) {
+    const edge = edgeBeside(c, b.x, b.z);
+    if (edge === null || edge.top <= y || edge.bottom >= y + height) continue;
+    if (caught === null || edge.top > caught.top) caught = edge;
+  }
+  if (caught === null) return null;
+  const passing = caught.top > y && caught.top <= b.y;
+  const blocked = bodyBlocked(world, b.x, y, b.z, height);
+  if (!passing && !blocked) return null;
+
+  // where the sides would be caught, unless the ground comes before
+  const level = blocked ? y : caught.top - STEP - 1;
+  if (!blocked) {
+    if (world.groundBelow(b.x, caught.top, b.z, 0, STEP + 1) !== null) {
+      return null;
+    }
+    if (!bodyBlocked(world, b.x, level, b.z, height)) return null;
+  }
+  let x = b.x;
+  let z = b.z;
+  // a corner may take a push from each of its sides
+  for (let i = 0; i < 3 && bodyBlocked(world, x, level, z, height); i++) {
+    for (const c of near) {
+      const edge = edgeBeside(c, x, z);
+      if (edge === null) continue;
+      if (edge.top < level + STEP || edge.bottom >= level + height) continue;
+      const out = RADIUS + 2; // clear of the edge despite rounding
+      x = edge.x + floorDiv(edge.dx * out, edge.distance);
+      z = edge.z + floorDiv(edge.dz * out, edge.distance);
+    }
+  }
+  if (!bodyBlocked(world, x, level, z, height)) {
+    // a body that only passes the edge may still move clear by itself
+    if (blocked) {
+      b.x = x;
+      b.z = z;
+    }
+    return null;
+  }
+  // two units over the edge, so the ground is under its middle
+  const onX = caught.x - 2 * sign(caught.dx);
+  const onZ = caught.z - 2 * sign(caught.dz);
+  if (bodyBlocked(world, onX, caught.top, onZ, height)) return null;
+  b.x = onX;
+  b.z = onZ;
+  return caught.top;
+}
+
+// a collider the side of a body is over or in, while its middle is beside
+interface Edge {
+  x: number; // the point of the collider's outline nearest to the body
+  z: number;
+  dx: number; // from there to the body's middle
+  dz: number;
+  distance: number;
+  top: number;
+  bottom: number;
+}
+
+function edgeBeside(c: Collider, x: number, z: number): Edge | null {
+  const scale = ONE / UNIT; // Q16.16 to 1/256 m
+  let ex: number;
+  let ez: number;
+  if (c.kind === "cylinder") {
+    const cx = floorDiv(c.x, scale);
+    const cz = floorDiv(c.z, scale);
+    const r = floorDiv(c.radius, scale);
+    const from = isqrt((x - cx) * (x - cx) + (z - cz) * (z - cz));
+    if (from <= r) return null; // its middle is inside
+    ex = cx + floorDiv((x - cx) * r, from);
+    ez = cz + floorDiv((z - cz) * r, from);
+  } else {
+    ex = clamp(x, floorDiv(c.minX, scale), floorDiv(c.maxX, scale));
+    ez = clamp(z, floorDiv(c.minZ, scale), floorDiv(c.maxZ, scale));
+  }
+  const dx = x - ex;
+  const dz = z - ez;
+  const distance = isqrt(dx * dx + dz * dz);
+  if (distance === 0 || distance > RADIUS) return null;
+  const top = floorDiv(c.maxY, scale);
+  const bottom = floorDiv(c.minY, scale);
+  return { x: ex, z: ez, dx, dz, distance, top, bottom };
 }
 
 // one horizontal sub-step; steps up to STEP onto ground no steeper than
