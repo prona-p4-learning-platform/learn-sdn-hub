@@ -32,6 +32,7 @@ import {
   planDrag,
   plantVerdict,
   protectionRefusal,
+  riseConfig,
   runMetreCells,
   runShape,
 } from "@learn-sdn-hub/automata-core";
@@ -68,7 +69,8 @@ export interface PlacePlan {
   cell: { x: number; y: number; z: number };
   cost: ItemAmount[];
   collected: WorldObject[];
-  config: EntityConfig; // an extractor's deposit
+  // an extractor's deposit, a lantern's or railing's height (#258)
+  config: EntityConfig;
 }
 
 export interface BuildContext {
@@ -120,7 +122,7 @@ export function planPlace(
     cell: verdict.cell,
     cost,
     collected: verdict.collected,
-    config: depositConfig(verdict.deposit),
+    config: { ...depositConfig(verdict.deposit), ...riseConfig(verdict.rise) },
   };
 }
 

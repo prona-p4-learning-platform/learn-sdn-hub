@@ -148,7 +148,8 @@ are added on their own; the cost under the crosshair includes them. A belt
 rises at most 1 m every 2 m. The mouse wheel raises a belt's free ends, and
 sets the height of supports (up to 8 m) and vertical belts (up to 16 m) before
 you place them. On uneven ground a machine sinks in a little and its openings
-may end up in the grass; put it on foundations to avoid that.
+may end up in the grass; put it on foundations to avoid that. Lanterns and
+railings do not sink in.
 
 X removes the building under the crosshair and gives back its whole cost. On a
 belt, a tap removes the metre you aim at, and holding X removes everything up

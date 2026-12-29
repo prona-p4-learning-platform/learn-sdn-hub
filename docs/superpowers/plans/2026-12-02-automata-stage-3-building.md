@@ -220,7 +220,7 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 - [x] **Step 2:** Implement.
 - [x] **Step 3:** Browser check: every placeable building with its model or placeholder and collars; icons in the hotbar and inventory; the avatar and held tools; lanterns light a cave.
 - [x] **Step 4:** Record the model details in the decision log.
-- [x] **Step 5:** Gates (frontend). **Commit** `feat(automata): models, icons, avatar and cosmetic pieces` *(after a commit for core and the server, #254 and #256, and a fix for players caught beside an edge)*
+- [x] **Step 5:** Gates (frontend). **Commit** `feat(automata): models, icons, avatar and cosmetic pieces` *(after a commit for core and the server, #254 and #256, and a fix for players caught beside an edge; lanterns and railings standing on natural ground, #258, follow in their own)*
 
 ### Task 11: Verification
 

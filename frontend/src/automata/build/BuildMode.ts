@@ -41,6 +41,7 @@ import {
   pickUpYield,
   placeCost,
   placementVerdict,
+  riseConfig,
   takeItems,
 } from "@learn-sdn-hub/automata-core";
 
@@ -152,7 +153,7 @@ export function ghostFor(
     contextOf(input),
   );
   const code = codeFor(verdict.ok ? "ok" : verdict.code, kind, cost, input);
-  const { cell } = verdict;
+  const { cell, rise } = verdict;
   return {
     kind,
     rotation,
@@ -164,7 +165,7 @@ export function ghostFor(
       verdict.ok && code === "ok"
         ? lostItems(input.inventory, cost, verdict.collected)
         : 0,
-    pieces: [{ kind, cell, rotation, height, config: {} }],
+    pieces: [{ kind, cell, rotation, height, config: riseConfig(rise) }],
     stage: "place",
     metres: 0,
     drag: null,

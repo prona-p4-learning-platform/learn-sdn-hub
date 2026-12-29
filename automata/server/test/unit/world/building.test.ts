@@ -258,6 +258,19 @@ describe("placing (#1, #56)", () => {
     expect(messages(2, "EntityAdded").map((m) => m.entity)).toEqual([entity]);
   });
 
+  it("raises a lantern to the ground it stands on (#258)", () => {
+    const cost = placeCost("lantern").map(
+      ({ item, count: n }): [string, number] => [item, n],
+    );
+    runtime.join(1, alice, record(spawn, slots(...cost)));
+    const cell = siteFor("lantern", spawn);
+    const { min, max } = groundUnder(terrain, cell.x, cell.z, 1, 1);
+    const rise = Math.floor((min + max) / 2 / 256) - cell.y * M;
+    expect(rise).toBeGreaterThan(0); // the ground here is off the grid
+    const { config } = placed(1, placeAt(1, "lantern", cell));
+    expect(config).toEqual({ rise });
+  });
+
   it("refuses what the inventory cannot pay, and changes nothing", () => {
     runtime.join(1, alice, record(spawn, slots(["stoneBrick", 3])));
     const id = placeAt(1, "foundation", siteFor("foundation", spawn));

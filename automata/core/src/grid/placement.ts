@@ -15,7 +15,9 @@
 //    - otherwise on the ground: it may vary by at most 1 m under the
 //      footprint (build.slope), and the piece snaps to the grid level of
 //      its lowest point and sinks into the higher side. Under shallow
-//      water as on land (#132).
+//      water as on land (#132). Lanterns and railings, 1 m high, are
+//      raised from there to the ground (#258), unless something is built
+//      right above.
 // 5. build.bounds: from bedrock to the build ceiling.
 // 6. build.reach: the footprint within 24 m of the eyes (#52).
 // 7. build.depositTaken: one extractor per deposit (#72).
@@ -56,7 +58,15 @@ import {
   footprint,
   regionOfMetre,
 } from "./cells";
-import { type Entity, type EntitySet, MAX_FOOTPRINT } from "./entities";
+import {
+  type Entity,
+  type EntitySet,
+  MAX_FOOTPRINT,
+  MAX_RISE,
+  isRaised,
+  riseConfig,
+  riseOf,
+} from "./entities";
 import { isRunKind } from "./runs";
 
 export const BUILD_REACH = 24 * UNIT; // #52, _starting value_
@@ -123,10 +133,11 @@ export type Placement =
   | {
       ok: true;
       cell: GridCell; // where it stands: snapped to the ground or deposit
+      rise: number; // of a lantern or railing above its cell, 1/256 m (#258)
       collected: WorldObject[]; // loose stones and branches in the way
       deposit: Deposit | null; // an extractor's
     }
-  | { ok: false; code: PlacementCode; cell: GridCell };
+  | { ok: false; code: PlacementCode; cell: GridCell; rise: number };
 
 // the footprint as a box of 1/256 m
 export function footprintBox(
@@ -172,10 +183,22 @@ export function groundLevel(lowestQ: number): number {
   return floorDiv(lowestQ, ONE);
 }
 
-// what nothing stands on: belts, piles, death crates, saplings and trees
+// how far the ground lies above the grid level y, 1/256 m: its middle where
+// it varies
+export function groundRise(
+  { min, max }: { min: number; max: number },
+  y: number,
+): number {
+  const middle = floorDiv(min + max, 2);
+  return Math.min(MAX_RISE, floorDiv(middle - y * ONE, ONE / UNIT));
+}
+
+// what nothing stands on: belts, piles, death crates, saplings and trees,
+// and lanterns and railings whose top is off the grid (#258)
 function carriesNothing(entity: Entity): boolean {
   return (
     isRunKind(entity.kind) ||
+    (isRaised(entity.kind) && riseOf(entity.config) > 0) ||
     isPile(entity) ||
     isDeathCrate(entity) ||
     isPlanted(entity)
@@ -197,6 +220,22 @@ function onTop(
     }
   }
   return true;
+}
+
+// does an entity occupy any cell of this box?
+function taken(
+  entities: EntitySet,
+  { x, y, z }: GridCell,
+  size: { width: number; depth: number; height: number },
+): boolean {
+  for (let dy = 0; dy < size.height; dy++) {
+    for (let dz = 0; dz < size.depth; dz++) {
+      for (let dx = 0; dx < size.width; dx++) {
+        if (entities.occupancy.at(x + dx, y + dy, z + dz) !== null) return true;
+      }
+    }
+  }
+  return false;
 }
 
 // is every corner of the footprint within the world's radius?
@@ -397,10 +436,12 @@ export function placementVerdict(
   const height = request.height ?? shape.size[2];
   const size = footprint(shape, rotation, height);
   let cell: GridCell = { ...request.cell };
+  let rise = 0;
   const refuse = (code: PlacementCode): Placement => ({
     ok: false,
     code,
     cell,
+    rise,
   });
 
   // 1. what players place
@@ -433,6 +474,14 @@ export function placementVerdict(
       return refuse("build.slope");
     }
     cell = { ...cell, y: groundLevel(ground.min) };
+    if (isRaised(kind)) {
+      rise = groundRise(ground, cell.y);
+      const above = Math.ceil(rise / UNIT); // cells it would reach into
+      const top = { ...cell, y: cell.y + height };
+      if (above > 0 && taken(entities, top, { ...size, height: above })) {
+        rise = 0;
+      }
+    }
   }
 
   // 5. bedrock to the build ceiling
@@ -442,6 +491,7 @@ export function placementVerdict(
 
   // 6. reach
   const box = footprintBox(kind, cell, rotation, height);
+  box.maxY += rise;
   if (!boxWithinReach(context.eye, box, context.reach ?? BUILD_REACH)) {
     return refuse("build.reach");
   }
@@ -459,7 +509,7 @@ export function placementVerdict(
     rotation,
     height,
     teamId: 0,
-    config: {},
+    config: riseConfig(rise),
   };
   const obstacle = boxObstacle(
     [box],
@@ -470,7 +520,7 @@ export function placementVerdict(
   );
   if (!obstacle.ok) return refuse(obstacle.code);
 
-  return { ok: true, cell, collected: obstacle.collected, deposit };
+  return { ok: true, cell, rise, collected: obstacle.collected, deposit };
 }
 
 // the grid level a piece put on the ground here stands at (the ghost aims

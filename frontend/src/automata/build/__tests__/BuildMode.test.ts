@@ -118,6 +118,17 @@ describe("ghostFor", () => {
     expect(ghost).toMatchObject({ code: "ok", cell: { y: 1 } });
   });
 
+  it("raises a lantern to the ground, as the server will place it (#258)", () => {
+    const uneven = world(() => -0.5);
+    const lamp = { world: uneven, inventory: holding("copperSheet", 20) };
+    const ghost = ghostFor("lantern", 0, input(6, lamp));
+    expect(ghost?.cell.y).toBe(-1);
+    expect(ghost?.pieces).toMatchObject([{ config: { rise: 128 } }]);
+    expect(ghostFor("wall", 0, input(6, lamp))?.pieces).toMatchObject([
+      { config: {} },
+    ]);
+  });
+
   it("counts the stones in the way that would not fit (#99)", () => {
     const full = emptyInventory();
     for (let slot = 0; slot < full.slots.length; slot++) {

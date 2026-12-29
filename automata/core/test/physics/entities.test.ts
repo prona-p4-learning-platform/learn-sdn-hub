@@ -4,6 +4,7 @@ import type { Rotation } from "../../src/grid/cells";
 import {
   type Entity,
   EntitySet,
+  entityBounds,
   entityColliders,
   shapeBoxes,
 } from "../../src/grid/entities";
@@ -268,6 +269,28 @@ describe("buildings collide (#104)", () => {
       const into = play(world, bodyAt(0.5 * M, 0, -2 * M), south, 1500);
       expect(into.body.z).toBeLessThan(0.1 * M);
       expect([...past.refused, ...into.refused]).toEqual([]);
+    });
+
+    it("lanterns and railings block where they are raised to (#258)", () => {
+      const raised = (kind: "lantern" | "railing" | "wall") => {
+        const piece = { ...entity(1, kind, 0, 0, 0), config: { rise: 128 } };
+        return entityBounds(piece)[0];
+      };
+      expect(raised("lantern")).toMatchObject({
+        minY: ONE / 2,
+        maxY: 1.5 * ONE,
+      });
+      expect(raised("railing")).toMatchObject({
+        minY: ONE / 2,
+        maxY: 1.5 * ONE,
+      });
+      expect(raised("wall")).toMatchObject({ minY: 0, maxY: ONE });
+      const world = withEntities({
+        ...entity(1, "lantern", 0, 0, 0),
+        config: { rise: 128 },
+      });
+      expect(world.inCollider(M / 2, 1.4 * M, M / 2)).toBe(true);
+      expect(world.inCollider(M / 2, 0.4 * M, M / 2)).toBe(false);
     });
 
     it("a roof is stood on at the top of its cells, with room under it", () => {

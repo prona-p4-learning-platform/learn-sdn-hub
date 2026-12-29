@@ -62,6 +62,12 @@ describe("LanternLights", () => {
     // in the middle of its cell, at the height of its glass
     expect(lanterns.lights).toEqual([{ x: 3.5, y: 4.75, z: 0.5, strength: 1 }]);
 
+    // raised to the ground it stands on (#258)
+    entities.set.replace({ ...lantern(1, 3), config: { rise: 64 } });
+    entities.version++;
+    lanterns.update(EYE, 100);
+    expect(lanterns.lights).toMatchObject([{ y: 5 }]);
+
     lanterns.update({ x: 500, y: 0, z: 0 }, 100);
     expect(lanterns.lights).toEqual([]);
     lanterns.update(EYE, 100);

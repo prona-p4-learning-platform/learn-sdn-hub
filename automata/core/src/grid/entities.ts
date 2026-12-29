@@ -52,10 +52,24 @@ import {
 
 export type EntityConfig = { [key: string]: JsonValue };
 
-// how far above its cell's bottom a ground pile, a death crate or a planted
-// tree stands, 1/256 m: piles lie on the ground, not on the grid; under a sapling it may
-// vary by 1 m (Stage 3 Task 6)
+// how far above its cell's bottom a ground pile, a death crate, a planted
+// tree, a lantern or a railing (#258) stands, 1/256 m: they stand on the
+// ground, not on the grid; under a sapling it may vary by 1 m (Stage 3
+// Task 6)
 export const MAX_RISE = 511;
+
+// buildings raised to natural ground instead of sinking into it (#258);
+// they occupy the cells they would have sunk to
+const RAISED: ReadonlySet<BuildingId> = new Set(["lantern", "railing"]);
+
+export function isRaised(kind: BuildingId): boolean {
+  return RAISED.has(kind);
+}
+
+// the configuration of a building raised by this much, 1/256 m
+export function riseConfig(rise: number): EntityConfig {
+  return rise === 0 ? {} : { rise };
+}
 
 export interface Entity {
   entityId: number; // u32 per world, from 1
@@ -245,12 +259,17 @@ export function entityBoxes(
 }
 
 // an entity's model origin in world metres: the bottom centre of its
-// footprint, for a run of the whole run
+// footprint, for a run of the whole run, for a lantern or railing on the
+// ground it stands on (#258)
 export function entityOrigin(
   entity: Pick<Entity, "kind" | "cell" | "rotation" | "config">,
 ): ModelPoint {
   const { kind, cell, rotation } = entity;
-  if (!isRunKind(kind)) return modelOrigin(kind, cell, rotation);
+  if (!isRunKind(kind)) {
+    const [x, y, z] = modelOrigin(kind, cell, rotation);
+    const rise = isRaised(kind) ? riseOf(entity.config) : 0;
+    return [x, y + rise / UNITS_PER_METRE, z];
+  }
   const { width, depth } = runFootprint(entity);
   return [cell.x + width / 2, cell.y, cell.z + depth / 2];
 }

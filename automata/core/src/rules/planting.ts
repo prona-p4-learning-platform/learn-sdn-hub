@@ -18,18 +18,19 @@
 import type { WorldObject } from "../gen/objects";
 import type { GridCell } from "../grid/cells";
 import { GRID_MAX_Y } from "../grid/cells";
-import { type EntitySet, MAX_RISE } from "../grid/entities";
+import type { EntitySet } from "../grid/entities";
 import {
   GROUND_VARIATION,
   type PlacementWorld,
   boxObstacle,
   footprintBox,
   groundLevel,
+  groundRise,
   groundUnder,
   withinRadius,
 } from "../grid/placement";
 import { BUILDING_SHAPES } from "../catalog/shapes";
-import { ONE, floorDiv } from "../math/fixed";
+import { ONE } from "../math/fixed";
 import { UNIT } from "../physics/world";
 import type { ReasonCode } from "../protocol/codes";
 import { SEA_LEVEL } from "../terrain/water";
@@ -77,8 +78,7 @@ export function plantVerdict(
   const cell = { x, y: groundLevel(ground.min), z };
   const height = BUILDING_SHAPES[PLANT_KIND].size[2];
   if (cell.y + height > GRID_MAX_Y) return refuse("build.bounds");
-  const middle = floorDiv(ground.min + ground.max, 2);
-  const rise = Math.min(MAX_RISE, floorDiv(middle - cell.y * ONE, ONE / UNIT));
+  const rise = groundRise(ground, cell.y);
 
   const box = footprintBox(PLANT_KIND, cell, 0);
   const foot = { ...box, maxY: box.minY + UNIT };

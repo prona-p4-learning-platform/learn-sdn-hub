@@ -2090,6 +2090,27 @@ The browser part of Stage 3 Task 10; Task 10 is finished but for #258.
 - **Avatars** wear a work suit and a helmet in the player's colour and have no walking animation.
 - **Files**: until the team's PNGs exist, the browser draws the icons from the models. A GLB file replaces its placeholder by its name; one that cannot be read logs a warning and keeps the placeholder. Belts and pieces of adjustable height keep theirs until their parts are loaded one by one (#226).
 
+## 2026-12-29 — Lanterns and railings stand on natural ground (#258)
+
+### Done
+
+- **Core**: the placement verdict tells how far above its cell a lantern or railing stands (`rise`, in 1/256 m, as piles and saplings have it), and `entityOrigin` applies it, so collision, crosshair, reach, drawing and light all follow. On uneven ground it is the middle between the lowest and the highest corner, as for a sapling.
+- **Server**: keeps it in the entity's configuration, so it is stored and sent as before; no change to the protocol or the database.
+- **Browser**: the ghost shows the height the server will use.
+
+### Details
+
+- On top of buildings they stand on the grid as before.
+- If something is already built right above, they stay in their cells instead of reaching into it. Something built there later may overlap them, since they occupy only the cells they would have sunk to.
+- Nothing stands on a raised one, as its top is off the grid.
+- A player standing on the ground in its way is respected up to its raised top (#104).
+- Lanterns and railings placed before this change stay where they are.
+
+### Checks
+
+- **Gates**: core 65 suites, 1 895 tests; server 26 suites, 625 tests, and 53 integration tests; frontend 59 files, 478 tests, and the build; backend 124 tests, for the lab sheet; lint and type-check everywhere.
+- **Browser check** (as in Task 10): on a slope a lantern and a railing were placed in the build mode 1.07 m and 1.16 m above their cells, both standing on the grass where the ghost had shown them. The railing stopped a walking player at its front edge without a correction, and X removed it from close up.
+
 ## Where things stand (2026-12-29, Stage 3 Task 10)
 
 The design is complete and the plan is rewritten. Every open question up to 107 is answered except 93 (traversal gear) and 107 (a physics engine), both asked again at the end of Stage 3; #162–#176 record the technical decisions of the rewrite.
@@ -2121,7 +2142,8 @@ The design is complete and the plan is rewritten. Every open question up to 107 
    - Task 8: health, falls, hazard zones, healing, death and the death crate in core and on the server (#246–#249), and the health bar, the warnings, the death screen and the crate on the map in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-28).
    - Task 9: chat, pings, muting and going to a player in core and on the server (#250–#253), and the chat, the pings in the world and on the maps, the players list and the moderation in the browser (2026-12-29 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals are confirmed (2026-12-29).
    - Task 10: slim collision and held items in core and on the server (#254–#256), and the GLB reader, placeholder models, icons, avatars, held tools and the light of lanterns in the browser (2026-12-29 entries, parts 1 and 2); browser check passed with a platform admin and a second user. Its proposals are confirmed (2026-12-29).
-   Next: lanterns and railings standing on natural ground (#258), then Task 11 (verification).
+   - After Task 10: lanterns and railings stand on natural ground (#258).
+   Next: Task 11 (verification).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
 6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
 

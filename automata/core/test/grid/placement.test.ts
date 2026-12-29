@@ -295,3 +295,68 @@ describe("placement: bounds and reach (#52, #132)", () => {
     expect(BUILD_REACH).toBe(24 * UNIT);
   });
 });
+
+describe("placement: lanterns and railings on natural ground (#258)", () => {
+  const LANTERN = { x: 100, y: 10, z: 100 };
+
+  it("raises them from their cells to the ground", () => {
+    world.height = () => 10.5;
+    for (const kind of ["lantern", "railing"] as const) {
+      expect(verdict(kind, LANTERN)).toMatchObject({
+        ok: true,
+        cell: { y: 10 },
+        rise: 128,
+      });
+    }
+    expect(verdict("wall", LANTERN)).toMatchObject({ ok: true, rise: 0 });
+    world.height = () => 10;
+    expect(verdict("lantern", LANTERN)).toMatchObject({ ok: true, rise: 0 });
+  });
+
+  it("takes the middle where the ground varies", () => {
+    world.height = (x) => 10.25 + (x - 100) / 8; // 0.5 m along a railing
+    expect(verdict("railing", LANTERN)).toMatchObject({ rise: 128 });
+  });
+
+  it("tells a refused one's height too, for the ghost", () => {
+    world.height = () => 10.5;
+    eye = eyeAt(60, 95);
+    expect(verdict("lantern", LANTERN)).toMatchObject({
+      ok: false,
+      code: "build.reach",
+      rise: 128,
+    });
+  });
+
+  it("leaves them on the grid on top of a building", () => {
+    world.height = () => 10.5;
+    place("foundation", LANTERN);
+    expect(verdict("lantern", { x: 101, y: 11, z: 101 })).toMatchObject({
+      ok: true,
+      cell: { y: 11 },
+      rise: 0,
+    });
+  });
+
+  it("keeps them in their cells under something they would reach into", () => {
+    world.height = () => 10.5;
+    place("foundation", { ...LANTERN, y: 11 });
+    expect(verdict("lantern", LANTERN)).toMatchObject({ ok: true, rise: 0 });
+  });
+
+  it("refuses where a player stands on the ground above the cell", () => {
+    world.height = (x) => 10.75 + (x - 100); // the middle at 11.25
+    bodies = [
+      { x: 100.5 * UNIT, y: 11.25 * UNIT, z: 100.5 * UNIT, crouched: false },
+    ];
+    expect(code("lantern", LANTERN)).toBe("build.player");
+  });
+
+  it("lets nothing stand on a raised one", () => {
+    const above = { ...LANTERN, y: 11 };
+    const lantern = place("lantern", LANTERN);
+    expect(code("lantern", above)).toBe("ok");
+    entities.replace({ ...lantern, config: { rise: 128 } });
+    expect(code("lantern", above)).toBe("build.occupied");
+  });
+});
