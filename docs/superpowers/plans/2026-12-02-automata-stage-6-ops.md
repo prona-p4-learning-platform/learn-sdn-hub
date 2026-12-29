@@ -6,7 +6,7 @@
 
 **Spec:** sections 8.2, 8.5, 15–18, 21.
 **Decisions covered:** #25 (no grading), #44 (jobs), #109, #114, #115, #137 (optional), #170 (catch-up statistics); spec budgets; review A2 (images).
-**Depends on:** Stage 5 merged.
+**Depends on:** Stage 5 merged; vehicles and their plan (#263).
 **Target:** 2027-03-31.
 
 ## Global constraints
@@ -47,6 +47,7 @@ Internal routes of spec section 8.5; `backend/src/routes/admin.ts` proxies; `fro
 
 - 60 fps at the default view distance on an integrated GPU with a phase 5 factory in view; chunk meshing ≤ 5 ms on average in every browser and at the 95th percentile in Chromium (#235); tick ≤ 10 ms at 5 000 entities; network ≤ 50 KB/s per client. Profile and fix; numbers in the review comment.
 - Firefox's chunk-time tail (#234): first cheaper `biomeWeights` and density sampling, without changing their output (golden vectors); WebAssembly for the whole chunk path only after that, as its own decision under spec section 24. The 2026-12-11 "Chunk time" entries hold the profile and the benchmark method.
+- fps with 1 000 buildings in view on an integrated GPU, by day and at night (#266); the 2026-12-29 Task 11 entry has a console snippet that places them. The first thing to look at is the light of lanterns: every pixel adds up the 32 nearest ones (`shaders/frame.wgsl`).
 - Optional terrain LOD with skirts if the view distance needs it.
 - Accessibility: status never by colour alone (icons everywhere), readable nights, key rebinding complete, UI scale with the browser zoom.
 

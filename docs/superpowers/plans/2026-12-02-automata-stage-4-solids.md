@@ -6,7 +6,7 @@
 
 **Spec:** sections 13, 14, 7 (binary messages), 21.
 **Decisions covered:** #5, #8, #9, #63–#68, #73, #79, #80, #90, #110, #118, #123 (speed range, power curve for burner fuel, upgrades per kind), #124, #128, #129, #131, #134, #139, #150 (belts), #152, #155 (data), #156 (phase data); catalogue sections 1–10 as data.
-**Depends on:** Stage 3 merged.
+**Depends on:** Stage 3 merged; the physics engine and its plan (#264).
 **Target:** 2027-02-28.
 
 ## Global constraints
@@ -27,7 +27,7 @@
 
 ### Task 1: Catalogue in code
 
-`automata/core/src/catalog/*` (footprints, ports and wire anchors exist already in `shapes.ts`, #215–#220): every resource, item, tool, upgrade, machine, logistics and power building, building piece, recipe (incl. alternatives), engine phase, ruin and loot table of `catalogue.md`, with tiers, stacks, footprints, ports, costs and power. Tests: ratio identities (catalogue section 11), every recipe input is obtainable in its tier or earlier, entry recipes cost only earlier tiers (catalogue section 1), the reference factories of section 9 reproduce their raw inputs and power. `catalogue.md` gains the pointer.
+`automata/core/src/catalog/*` (footprints, ports and wire anchors exist already in `shapes.ts`, #215–#220): every resource, item, tool, the boots (#265, open question 109), upgrade, machine, logistics and power building, building piece, recipe (incl. alternatives), engine phase, ruin and loot table of `catalogue.md`, with tiers, stacks, footprints, ports, costs and power. Tests: ratio identities (catalogue section 11), every recipe input is obtainable in its tier or earlier, entry recipes cost only earlier tiers (catalogue section 1), the reference factories of section 9 reproduce their raw inputs and power. `catalogue.md` gains the pointer.
 
 ### Task 2: Simulation skeleton
 

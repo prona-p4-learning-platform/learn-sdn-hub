@@ -224,9 +224,9 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
 
 ### Task 11: Verification
 
-- [ ] **Step 1:** All gates in the four workspaces.
-- [ ] **Step 2:** Persistence across a restart (integration test): build, harvest, fill containers, drop piles, plant saplings, die; restart the world server with MongoDB; everything is in place, entities, occupancy, piles, crates, saplings, inventories and health.
-- [ ] **Step 3:** Manual check, two users in different teams and a platform admin, on an own stack:
+- [x] **Step 1:** All gates in the four workspaces.
+- [x] **Step 2:** Persistence across a restart (integration test): build, harvest, fill containers, drop piles, plant saplings, die; restart the world server with MongoDB; everything is in place, entities, occupancy, piles, crates, saplings, inventories and health.
+- [x] **Step 3:** Manual check, two users in different teams and a platform admin, on an own stack:
   - gather and craft stone tools, a workbench and a chest;
   - build next to each other and fail to open or remove the other's buildings;
   - share through a public container and a ground pile;
@@ -234,10 +234,12 @@ The old Task 10, moved to the front (#229): every later task places, changes or 
   - plant a sapling and see it grown after 10 minutes;
   - join one team and check what moved;
   - restart the server and find everything in place.
-- [ ] **Step 4:** Numbers for the review comment: bytes per second per client in a world with 1 000 buildings; time of a full region snapshot; fps with 1 000 buildings in view.
-- [ ] **Step 5:** Update the decision log's "Where things stand", ask the author again whether to change the build keys (Q, R, X, right click; Task 4 part 2 entry) and whether v1 gets traversal gear (open question 93) and a physics engine (open question 107), tick this plan's boxes, and draft the review comment for issue 443 (gates, manual check, screenshots, numbers, AI usage; spec section 25) for the author to post. **Commit** `docs(automata): stage 3 verification` (if docs changed)
+- [x] **Step 4:** Numbers for the review comment: bytes per second per client in a world with 1 000 buildings; time of a full region snapshot; fps with 1 000 buildings in view (left to Stage 6, #266).
+- [x] **Step 5:** Update the decision log's "Where things stand", ask the author again whether to change the build keys (Q, R, X, right click; Task 4 part 2 entry) and whether v1 gets traversal gear (open question 93) and a physics engine (open question 107), tick this plan's boxes, and draft the review comment for issue 443 (gates, manual check, screenshots, numbers, AI usage; spec section 25) for the author to post. **Commit** `docs(automata): stage 3 verification` (if docs changed)
 
 ## Acceptance criteria
+
+All met (2026-12-29 Task 11 entry).
 
 - Protection, team-change, conservation and occupancy tests green.
 - The ghost and the server agree on every placement (same core function), and the movement check collides with buildings on both sides.

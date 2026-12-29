@@ -14,7 +14,7 @@ A new assignment type `"game"` for learn-sdn-hub. Starting a game assignment ope
 
 - Terrain editing (#19); finite or respawning deposits; structural physics.
 - Combat and creatures (#143); hunger, drowning; day/night gameplay effects (#100).
-- Vehicles and trains (#105); programming or circuits (#6).
+- Trains (#105); programming or circuits (#6). Vehicles come after Stage 5 (#263).
 - Grading: no `WorldQuery`, no goals panel, no submit (#25).
 - Exam mode for game assignments; embedding the game as a terminal tab.
 - Several world-server processes (sharding). Worlds are addressed by id, so a `worldId → server` map stays possible.
@@ -190,7 +190,7 @@ The session WebSocket of the proxy is `/internal/session` (#180). `GET /internal
 
 ## 11. Players
 
-- **Movement:** capsule against the density field and the occupancy map (#104), walking 5 m/s, sprinting 8 m/s, jumping, wading and slow swimming (#105, #132); client prediction with `Move{seq}`.
+- **Movement:** capsule against the density field and the occupancy map (#104), walking 5 m/s, sprinting 8 m/s, jumping, wading and slow swimming (#105, #132); client prediction with `Move{seq}`. From the physics engine on (#261, #262), players and loose things live in one engine on both sides, with our movement rules on its character controller; the server checks moves with it and alone simulates loose things. Crouching while sprinting slides, and jumps out of slides chain (#265).
 - **Server check:** accepts moves within speed and penetration tolerance, otherwise `PositionCorrection`; a density cache (LRU of sampled chunks) keeps it cheap (review B7); measures falls (#143); stops swimmers beyond the radius; knows the player's team for ruin doors (#90).
 - **Health (#143–#149, #246–#249):** stored per player and world; falls and hazard zones; regeneration; healing items; death, the way back to the spawn after 5 s (a choice only once there are teleport beacons, #105) and the death crate per the world setting.
 - **Inventory (#112):** 40 slots, 8 of them hotbar, plus the suit slot (#145); stacks per catalogue section 1.
@@ -297,6 +297,8 @@ Each stage has its plan in `docs/superpowers/plans/2026-12-02-automata-stage-N-*
 | 5 | `…-stage-5-networks.md` | power, fluids, gases, electric machines, tiers 2–6, suits and hazard damage, teleport beacons, power, pressure and routing puzzles, ancient seal, phases 3–6 and the final rate test |
 | 6 | `…-stage-6-ops.md` | catch-up, lifecycle, world overview, platform admin tab, deletion jobs, Helm and compose, performance and accessibility pass, audio completion, optional weather |
 
+Two plans of their own join the stages (2026-12-29): the **physics engine** with slides, before Stage 4 (#261, #262, #264, #265), and **vehicles**, after Stage 5 (#263).
+
 **Schedule proposal** (about 17 weeks from 2026-12-02): Stage 1 to 2026-12-20, Stage 2 to 2027-01-17, Stage 3 to 2027-02-07, Stage 4 to 2027-02-28, Stage 5 to 2027-03-21, Stage 6 to 2027-03-31. **Parallel tracks** run beside the stages from Stage 2 on: art (models, textures, shaders, #111), audio (#114), UI overlays against the string table, and content entry into the catalogue code.
 
 ## 23. Risks
@@ -308,6 +310,7 @@ Each stage has its plan in `docs/superpowers/plans/2026-12-02-automata-stage-N-*
 | Client/server disagreement (float math) | fixed-point only in core, lint rule, golden vectors, checksums with resync |
 | Terrain load at 16 km worlds | chunk selection rule, worker pool, server density cache (B7) |
 | WebGPU on student machines | detection message, supported browsers named in the lab sheet |
+| The physics engine (#261) replaces a tuned and tested movement, and the server needs terrain shapes around every player | a trial on our terrain first, with numbers for both engines, before anything is replaced (#264); the movement tests are carried over |
 | Simulation cost of endgame factories | runs (#167), SoA, transport lines, benchmark in Stages 4 and 5 |
 | Generator changes break existing worlds | `generatorVersion` and golden vectors (B5) |
 | MongoDB-mode assignment bug (#171) gets fixed mid-project | game validation already runs in both paths |
@@ -321,6 +324,8 @@ Each stage has its plan in `docs/superpowers/plans/2026-12-02-automata-stage-N-*
 | `@webgpu/types` | frontend | dev | already added |
 | `vitest`, `@testing-library/react`, `jsdom` | frontend | dev | #172 |
 | `@testing-library/dom` | frontend | dev | peer dependency of `@testing-library/react` (#194) |
+
+A physics engine joins them (#261), in core, the server and the frontend: Jolt (`jolt-physics`, MIT) or Rapier (`@dimforge/rapier3d`, Apache-2.0), once the trial has compared them and the author has agreed to the package (#264).
 
 No other new dependencies: noise, math, meshing, GLB parsing, protocol and audio are written in-repo.
 

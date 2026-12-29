@@ -507,7 +507,7 @@ Also:
 |---|---|---|---|
 | 103 | Better tools and felling | As proposed (open question 46): each tool tier above the minimum a target requires cuts the mining time by 25 %, down to 1 s. Trees are felled: a player chops a tree with the axe until it falls and disappears, dropping its logs and at least one sapling (#41). One axe, without tiers. | Replaces "2 s per wood" for trees. Assumed: logs are the existing wood item. Chopping time and logs per tree come with the balance numbers. |
 | 104 | Player collision | As proposed (open question 48): players collide with every building except wires; foundations, ramps and machine tops are walkable; nothing can be placed where a player stands. | The server's movement check uses the occupancy map next to the terrain. |
-| 105 | Travel | As proposed (open question 49): sprinting from the start (walking 5 m/s, sprinting 8 m/s); from tier 3, powered teleport beacons between the own team's beacons and the spawn. No vehicles or trains in v1. | Beacons join tier 3's unlocks; their power draw comes with the machine roster. |
+| 105 | Travel | *(Vehicles join v1 after all: #263.)* As proposed (open question 49): sprinting from the start (walking 5 m/s, sprinting 8 m/s); from tier 3, powered teleport beacons between the own team's beacons and the spawn. No vehicles or trains in v1. | Beacons join tier 3's unlocks; their power draw comes with the machine roster. |
 | 106 | Map and minimap | As proposed (open question 50), plus a minimap in the top right corner. | Assumed: the minimap shows the same content around the player, north up, and can be hidden. |
 | 107 | Chat | As proposed (open question 51). | New protocol messages for chat and pings, size-limited and rate-limited like build actions. |
 | 108 | Display names | As proposed (open question 52). | Display names need length and character rules, as world and team names do; platform admins can reset one. They replace usernames in `PlayerJoined` and in default solo team names (#29). |
@@ -1041,7 +1041,7 @@ The author answered open question 92 in two rounds: stamina, crouching, climbing
 | # | Topic | Decision | Consequences |
 |---|---|---|---|
 | 207 | Sprinting | Unlimited, no stamina (open question 92). | No meter besides health (#143, #147); the server's check needs no sprint time. |
-| 208 | Crouching | Players crouch while holding a key: 1.2 m tall, 2.5 m/s, fitting under low gaps. While crouched on the ground they cannot walk off an edge (open question 92). | Safe building on foundation floors where falls over 5 m hurt (#57, #143). `Move` and `PlayerStates` carry a crouch flag, so others see the player lower and the server checks the shorter capsule. The edge guard is a client aid; the server does not enforce it. Assumed: the crouch key defaults to C, because browsers keep Ctrl+W and Ctrl+D even under pointer lock. Standing up needs room above. |
+| 208 | Crouching | *(While sprinting it becomes a slide: #265.)* Players crouch while holding a key: 1.2 m tall, 2.5 m/s, fitting under low gaps. While crouched on the ground they cannot walk off an edge (open question 92). | Safe building on foundation floors where falls over 5 m hurt (#57, #143). `Move` and `PlayerStates` carry a crouch flag, so others see the player lower and the server checks the shorter capsule. The edge guard is a client aid; the server does not enforce it. Assumed: the crouch key defaults to C, because browsers keep Ctrl+W and Ctrl+D even under pointer lock. Standing up needs room above. |
 | 209 | Climbing | None (open question 92): players get up by terrain, ramps and stairs (catalogue section 8); a jump clears one 1 m foundation. Terrain steeper than 45° cannot be walked; players slide down it. | Simplest capsule and server check: the rise rule stays at the jump plus a step. No ladders or mantling; the generator's walkable paths (cave tunnels at most 1:2, #69) are unaffected. |
 | 210 | Getting unstuck | An entry in the in-world menu returns the player to the spawn after they stand still for 10 s, keeping everything, like a respawn without dying (open question 92). Once Stage 4 brings engine links, it returns them to their team's engine link if there is one, as respawning does (#146). | Rescues players trapped in pits or walled in by buildings (no climbing, #209). A free trip home, as beacons give from tier 3 (#105). New in-world control message `ReturnToSpawn`; moving cancels it. |
 | 211 | Hold or toggle | Sprint and crouch each have a hold-or-toggle choice in the settings menu, hold by default, synced per user (#138; open question 92). | An accessibility setting; two more synced settings in Stage 2 Task 7. |
@@ -1050,7 +1050,7 @@ The author answered open question 92 in two rounds: stamina, crouching, climbing
 
 ### Open
 
-93. **Traversal gear.** Beyond teleport beacons from tier 3 (#105), should v1 have traversal gear in later tiers, such as jump boots, a jetpack or hover pack, zip lines along power poles or jump pads? Left open by the author (open question 92). Decided before Stage 4 Task 1 puts the catalogue into code; Stage 2 builds plain locomotion either way.
+93. **Traversal gear.** Beyond teleport beacons from tier 3 (#105), should v1 have traversal gear in later tiers, such as jump boots, a jetpack or hover pack, zip lines along power poles or jump pads? Left open by the author (open question 92). Decided before Stage 4 Task 1 puts the catalogue into code; Stage 2 builds plain locomotion either way. *(Answered by #265: slides for everyone, and boots.)*
 
 ## 2026-12-03 — Stage 2 Task 2: terrain
 
@@ -2032,7 +2032,7 @@ The rules and the protocol behind Stage 3 Task 10; the browser part follows. The
 
 ### Open question
 
-107. **A physics engine.** Would an engine such as Jolt be worth it for things that move by themselves: tumbling crates, falling trees, vehicles? v1 has none; only players move, in our own integer physics (about 1 100 lines in `automata/core/src/physics`), which the browser and the server share. An engine would be a WebAssembly dependency on both sides (spec section 24 has none), would need the streamed terrain as collision shapes, and the movement tuned in Stage 2 would have to be redone and tested again. Moving things only for show could also live in the browser alone. Asked again at the end of Stage 3, together with traversal gear (open question 93).
+107. **A physics engine.** Would an engine such as Jolt be worth it for things that move by themselves: tumbling crates, falling trees, vehicles? v1 has none; only players move, in our own integer physics (about 1 100 lines in `automata/core/src/physics`), which the browser and the server share. An engine would be a WebAssembly dependency on both sides (spec section 24 has none), would need the streamed terrain as collision shapes, and the movement tuned in Stage 2 would have to be redone and tested again. Moving things only for show could also live in the browser alone. Asked again at the end of Stage 3, together with traversal gear (open question 93). *(Answered by #261, #262 and #264: v1 gets one, for players and things.)*
 
 ### Done
 
@@ -2111,9 +2111,84 @@ The browser part of Stage 3 Task 10; Task 10 is finished but for #258.
 - **Gates**: core 65 suites, 1 895 tests; server 26 suites, 625 tests, and 53 integration tests; frontend 59 files, 478 tests, and the build; backend 124 tests, for the lab sheet; lint and type-check everywhere.
 - **Browser check** (as in Task 10): on a slope a lantern and a railing were placed in the build mode 1.07 m and 1.16 m above their cells, both standing on the grass where the ghost had shown them. The railing stopped a walking player at its front edge without a correction, and X removed it from close up.
 
-## Where things stand (2026-12-29, Stage 3 Task 10)
+## 2026-12-29 — Stage 3 Task 11: verification
 
-The design is complete and the plan is rewritten. Every open question up to 107 is answered except 93 (traversal gear) and 107 (a physics engine), both asked again at the end of Stage 3; #162–#176 record the technical decisions of the rewrite.
+All gates pass in the four workspaces. A new integration test restarts the real world server on MongoDB, and the manual check passed every item of the plan with two players in different teams and a platform admin, in headless Chromium (WebGPU on SwiftShader) against an own stack on ports 3100–3103. Stage 3 is finished. The author then answered what the plan left for its end: the build keys, traversal gear (open question 93) and a physics engine (open question 107).
+
+### Checks
+
+- **Gates**: core 65 suites, 1 895 tests; server 26 suites, 625 tests, and 55 integration tests; frontend 59 files, 478 tests, and the build; backend 13 suites, 124 tests; lint and type-check everywhere. With all four workspaces running at once, four frontend tests hit their 5 s limit; on their own all 478 passed, twice.
+- **Restart test** (`automata/server/test/integration/restart.test.ts`): starts `src/main.ts` as its own process with MongoDB; two players in their own teams act through the protocol only. One falls and is hurt, picks up a stone, places a chest and a foundation, drags a belt, plants a sapling, fills the chest, makes it private and drops a pile; the other dies and leaves a death crate. After SIGTERM and a new start, entities, harvested objects, inventories, poses, health, crates, access and contents are the same, the cells are taken, the stone stays gone and entity ids go on. A second test kills the server with SIGKILL: everything older than the batch (2 s) is there. Breaking the flush on unload or the writing of harvested objects makes the tests fail.
+- **Manual check**, Ada and Ben as students and the teacher as platform admin and owner of the world:
+  - Ada and Ben picked up stones and branches, crafted a stone axe and a stone pickaxe, felled seven trees each, and placed a workbench and a chest each, 3 m apart;
+  - neither could open or remove the other's chest or workbench, by key or by direct requests (`protected`);
+  - Ben made his chest public and Ada took his wood out of it, still unable to remove it; Ada dropped a pile and Ben took it;
+  - Ada fell 18 m and died, kept her hotbar, and got the rest back from the death crate her map showed;
+  - two saplings planted by hand were trees after 10 minutes, for both players;
+  - Ben joined Ada's team: his four things stayed with his solo team, his items with him (#86); he could open Ada's chest and his own private one, Ada could not open his (#28);
+  - during a restart both players read that the game server was not available, and reconnected to the main menu by themselves; everything was in place, but for a few more explored cells, which the server reveals on every move (Stage 2 Task 8);
+  - without `AUTOMATA_DEV_COMMANDS` the platform admin's menu has no Give items and the development requests answer `permission.denied`; a platform admin can look into a private chest but not take from it (#31).
+- No console errors in any tab.
+
+**Numbers:**
+
+| Measure | Value |
+|---|---|
+| Game socket per client, world with 1 000 buildings, two players standing | in 0.26 KiB/s (10 presence frames/s), out 0; the same as in an empty world |
+| The same while both move | in 0.26 KiB/s of presence, out 0.31 KiB/s (15 moves/s); another 0.21 KiB/s of corrections, as the scripted path ran into buildings |
+| The same while a third player places and removes 5 buildings a second | in 0.55 KiB/s |
+| Subscribing to all 137 regions within 384 m, 1 000 buildings | 27 KiB, complete after 4–6 ms on the same machine |
+| Snapshot of the densest region (321 buildings), server | 0.27 ms (p95 0.41 ms), 8.2 KiB |
+| Snapshot of one region with 1 000 buildings | server 0.84 ms (p95 1.13 ms), client decoding and adding 1.65 ms (p95 4.0 ms), 25.6 KiB in one part |
+| Loading 1 000 buildings with the world | 13 ms |
+| Main thread per frame in the browser, no buildings / 1 000 in view | 1.9 / 1.8 ms |
+| fps with 1 000 buildings in view on a GPU | not measured, Stage 6 (#266) |
+
+The software renderer's fps say nothing about a GPU, but they show where the work lies: 9.1 fps without buildings, 8.3 with 940 of them, 2.6 once 60 lanterns shine as well, since every pixel adds up the 32 nearest lanterns (`shaders/frame.wgsl`).
+
+For Stage 6: this places 500 foundations with a building on each, 71 of them lanterns, in front of a platform admin on a server with `AUTOMATA_DEV_COMMANDS=1` (browser console, development build); `automataDebug.stats.fps` then has the number, by day and at night (`automataDebug.setDayOffset(ms)`):
+
+```js
+const { x, z } = automataDebug.pose();
+const tops = ["furnace", "woodenChest", "splitter", "wall", "lantern", "railing", "workbench"];
+const placed = [];
+for (let i = 0; i < 500; i++) {
+  const cx = Math.floor(x) - 55 + (i % 23) * 5, cz = Math.floor(z) + 6 + Math.floor(i / 23) * 5;
+  const y = Math.floor(automataDebug.heightAt(cx, cz));
+  placed.push(await automataDebug.place("foundation", cx, y, cz), await automataDebug.place(tops[i % 7], cx, y + 1, cz));
+}
+placed.filter((r) => r.code === "ok").length;
+```
+
+### Decided (by the author)
+
+| # | Topic | Decision | Consequences |
+|---|---|---|---|
+| 260 | Build keys | They stay: Q build menu, R turn, X remove, right mouse button stops building. | Asked again as agreed on 2026-12-18. Q, R and X can be rebound. |
+| 261 | A physics engine (open question 107) | v1 gets one, and it is the only collision system: players and loose things live in it. Felled trees topple, crates and dropped items fall and roll, players push and are pushed. | Our own collision code (`automata/core/src/physics`) goes; our movement rules stay and run on the engine's character controller: speeds, jump, edge guard, swimming, flying, falls. The movement check and its tests are rebuilt and the feel (#213) is tuned again. Two systems, ours for players and an engine for things, would have to agree on the terrain and every building shape for good. The factory simulation of Stage 4 is no physics and stays apart, in integers. |
+| 262 | Where the engine runs | In the browser and on the server, and the server decides. The browser moves its own player at once and the server checks each move with the same engine and tolerances, as today; loose things are simulated on the server only and drawn smoothly in the browser. | No identical results needed on both sides, since the check accepts moves within tolerances instead of recalculating them. The server needs collision shapes of the terrain around the players; browsers download 2–3 MB more. |
+| 263 | Vehicles | v1 gets drivable vehicles, after Stage 5 and before Stage 6. | Lifts #105 for vehicles; trains stay out. Their parts and fuels exist from Stages 4 and 5 on. Their design is open question 108. |
+| 264 | When the engine comes | Now, before Stage 4, with a plan of its own, using the time gained (Stage 3 ends 40 days before its target). | The plan starts with a trial on our terrain that compares Jolt and Rapier (speed, memory, size, the feel of walking, a wheeled body for #263). The author agrees to the package (AGENTS.md) and decides from the trial's numbers before anything is replaced. |
+| 265 | Slides and boots (open question 93) | Everyone can slide: crouching while sprinting keeps the speed, which fades, and a jump out of a slide carries it into the air, so slides and jumps chain. Boots, as in Satisfactory, make the chains faster and longer, raise the jump and soften landings. | Built once, on the engine (#261). Crouching while sprinting no longer just crouches (#208). The boots join the catalogue in Stage 4 Task 1; their tier, cost, slot and numbers are open question 109. |
+| 266 | fps with 1 000 buildings | Measured in Stage 6's performance pass, not now. | Stage 6 Task 5 has it, with the light of lanterns as the first thing to look at. |
+
+### Open
+
+108. **Vehicles.** Which vehicles does v1 get (#263), from which tier, what do they cost and burn, how many seats and slots do they have, who may drive a team's vehicle (#72), and what happens to one left behind or stuck? Asked when their plan is written.
+
+109. **Boots.** From which tier (#265), at what cost, worn in the suit slot (#145) or in one of their own, and how much speed, jump height and fall protection do they add? The slide's own numbers (how fast it fades, how steep a slope keeps it going) come with it. Asked with the engine's plan, before Stage 4 Task 1.
+
+### Confirmed by the author (2026-12-29)
+
+All as written below.
+
+- **Slow frames in a jump:** a frame moves the player by at most 100 ms, while the server counts the real time in the air. From about 5 fps down, or after a stall of more than half a second in mid-jump, the server therefore sets a jumping player back to where they last were (`air`). It does no harm; the engine's movement check (#261) looks at it again.
+- **Planted trees count as buildings** in the join dialog's number, as they count towards the building limits.
+- **The restart test** starts the real server and makes the server's integration gate about 10 s longer.
+
+## Where things stand (2026-12-29, Stage 3 finished)
+
+The design is complete and the plan is rewritten. Every open question up to 107 is answered; 108 (vehicles) and 109 (boots) are asked when the plans that need them are written. #162–#176 record the technical decisions of the rewrite.
 
 1. **Review the new spec and plans:** [`docs/superpowers/specs/2026-12-02-automata-design.md`](../superpowers/specs/2026-12-02-automata-design.md) and the six `2026-12-02-automata-stage-*.md` plans. The schedule in spec section 22 is a proposal.
 2. **Stage 1** (`2026-12-02-automata-stage-1-platform.md`) is finished and reviewed. Tasks 1–7 built the workspaces, protocol in core, game assignment type with loader validation, access check and WebSocket proxy, world server with worker pool, stores and presence, lobby with worlds, invite codes and moderation, frontend with Vitest, string table, connection, main menu and dialogs, presence view with an in-world moderation menu, and lab sheet drawer (#165's check passed; #177, #179–#195); #171 is raised as [issue 457](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/457). Task 8 brought CI jobs and path filters for `automata/**`, frontend and all-in-one images from the repository root, the `automata-server` image and compose service, AGENTS.md and README (#196–#199); both workflows ran the new jobs on `2446896` and passed. Task 9 verified it end to end: all gates pass in the four workspaces, the manual check passed every item of the plan, the gap it found is fixed (#201), and README documents the local run. Stage 1's review comment (gates, manual check, screenshots, AI usage) is posted on [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), from the comparison of `ba44ee3` to `3b5e643` (#200); later stages are reviewed the same way, on the feature branch (#202).
@@ -2130,12 +2205,12 @@ The design is complete and the plan is rewritten. Every open question up to 107 
    Firefox on the desktop gives 180 fps, but its chunk time misses the 5 ms budget (p95 7 ms; the Task 8 entry has the plan, parked for now: a TypeScript rewrite of the mesher first, WebAssembly only if that is not enough).
    The laptop (Ryzen 7 5800H, integrated Radeon) is measured (2026-12-11): 142–144 fps in Firefox and Chromium at 384 m, the display's limit; chunk time p95 5.6 ms in Chromium and 10–14 ms in Firefox, so the mesher rewrite was unparked and done (#231–#233, 2026-12-11 "Chunk time" entry: about 2.6 → 1.3 ms per surface chunk in Node, output bit-identical; Firefox on the laptop standing p95 10 → 4 ms, moving p95 14 → 10 ms). 384 m stays the default view distance (confirmed by the author).
    The Firefox profile traced the rest of the moving p95 to Firefox discarding its workers' compiled code every 5 s; it is accepted until Stage 6's performance pass, and the budget is 5 ms on average in every browser, the p95 in Chromium (#234, #235).
-   The stage's review comment is on issue 443 (2026-12-17), and the proposals of its tasks are confirmed (2026-12-28). Traversal gear is asked again at the end of Stage 3 (open question 93).
-4. **Stage 3** (`2026-12-02-automata-stage-3-building.md`, target 2027-02-07) is refined to step level (2026-12-10 "Stage 3 plan refinement" entry): vertical slices with a browser check per task (#229), every tier 0–1 building but the engine link placeable while machines stay inert (#230), a give command for platform admins behind `AUTOMATA_DEV_COMMANDS` (#227), and "go to player" for platform admins (#228, answering open question 94). Its in-world requests by subject and its starting values are confirmed (2026-12-28). Done:
+   The stage's review comment is on issue 443 (2026-12-17), and the proposals of its tasks are confirmed (2026-12-28). Traversal gear was decided at the end of Stage 3 (#265).
+4. **Stage 3** (`2026-12-02-automata-stage-3-building.md`, target 2027-02-07) is implemented and verified. Its plan is refined to step level (2026-12-10 "Stage 3 plan refinement" entry): vertical slices with a browser check per task (#229), every tier 0–1 building but the engine link placeable while machines stay inert (#230), a give command for platform admins behind `AUTOMATA_DEV_COMMANDS` (#227), and "go to player" for platform admins (#228, answering open question 94). Its in-world requests by subject and its starting values are confirmed (2026-12-28). Done:
    - Task 1: items, inventory, solo teams and the HUD (2026-12-18 entry): protocol 3 with `Inventory` and `InventoryView`, the tier 0–1 catalogue subset in core, teams and their progress in the stores, the batched writer, the give command, hotbar, inventory window and give dialog; browser check passed. Its details are confirmed (2026-12-28), but for saved keys (#241).
    - Task 2: entities, region replication and the entity layer (2026-12-18 entry): the grid, occupancy and building colliders in core, harvested objects, region subscriptions with paced snapshots, presence by region, the development Build ops, and the client's entity store and placeholder layer; browser check passed with two users. Its proposals are confirmed (2026-12-28), loading a world's entities with the world among them.
    - Task 3: gathering, harvested state, crafting and unlocks (2026-12-18 entry): reach, gathering, crafting and unlock rules in core, `Gather`, `Craft`, `Unlocks`, `GatherProgress` and `ObjectHarvested` on the wire, held progress and partly mined formations on the server, the crosshair, aiming, progress bar and crafting list in the browser; browser check passed with two users. Its proposals are confirmed (2026-12-28), but for gathering with a full inventory (#240, built in Task 6).
-   - Task 4: placement, costs, protection and limits in core and on the server, and the build mode, ghost and build menu in the browser (2026-12-18 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-18); the build keys are asked again at the end of the stage.
+   - Task 4: placement, costs, protection and limits in core and on the server, and the build mode, ghost and build menu in the browser (2026-12-18 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-18); the build keys stay (#260).
    - Task 5: supports, runs and drags in core and on the server, and dragging, heights and cutting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users. Its proposals are confirmed (2026-12-28).
    - Task 6: chests with access settings, ground piles, crates and saplings in core and on the server, with #240, and the container window, dropping and planting in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals are confirmed (2026-12-28).
    - Task 7: teams: inviting, joining, leaving, roles, removal, succession and disbanding, and what a ban does, in core and on the server (#242–#245), and the team dialog, the invitation's banner and the removal of a banned player's buildings in the browser (2026-12-28 entries, parts 1 and 2); browser check passed with three users. Its proposals are confirmed (2026-12-28).
@@ -2143,7 +2218,9 @@ The design is complete and the plan is rewritten. Every open question up to 107 
    - Task 9: chat, pings, muting and going to a player in core and on the server (#250–#253), and the chat, the pings in the world and on the maps, the players list and the moderation in the browser (2026-12-29 entries, parts 1 and 2); browser check passed with two users and a platform admin. Its proposals are confirmed (2026-12-29).
    - Task 10: slim collision and held items in core and on the server (#254–#256), and the GLB reader, placeholder models, icons, avatars, held tools and the light of lanterns in the browser (2026-12-29 entries, parts 1 and 2); browser check passed with a platform admin and a second user. Its proposals are confirmed (2026-12-29).
    - After Task 10: lanterns and railings stand on natural ground (#258).
-   Next: Task 11 (verification).
+   - Task 11: verification (2026-12-29 entry): all gates pass; an integration test restarts the real server on MongoDB, by SIGTERM and by SIGKILL; the manual check passed every item with two teams and a platform admin; 1 000 buildings cost a client nothing beyond their 27 KiB snapshot. The fps with 1 000 buildings on a GPU are measured in Stage 6 (#266).
+   The stage's review comment is drafted for the author to post on issue 443.
+   **Next: the physics engine** (#261, #262, #264), before Stage 4: a plan of its own, which starts with a trial of Jolt and Rapier on our terrain, then moves players and loose things onto the engine and adds slides (#265). Vehicles follow after Stage 5 (#263).
 5. **Art pre-production** can start: the asset brief ([`automata/assets/README.md`](../../automata/assets/README.md)) and the blockouts generated from core's footprints and ports (#215–#226, 2026-12-04 "Asset brief" entry). Its implementation details are confirmed (2026-12-28).
 6. **Still open from Stage 1**: when [issue 443](https://github.com/prona-p4-learning-platform/learn-sdn-hub/issues/443), which tracks Automata (#178), closes is proposed in the 2026-12-02 tracking-issue entry. The proposals of its tasks are confirmed (2026-12-28); the two hardening notes of its review are done (2026-12-28 entry).
 
